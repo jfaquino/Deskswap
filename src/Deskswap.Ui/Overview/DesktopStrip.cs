@@ -601,6 +601,18 @@ internal sealed class DesktopStrip : Canvas
 
     private static double Lerp(double a, double b, double t) => a + ((b - a) * t);
 
+    /// <summary>Moves a rectangle's edges to the nearest device pixels.</summary>
+    /// <param name="r">The rectangle, in DIPs.</param>
+    /// <param name="pixel">One device pixel, in DIPs.</param>
+    private static Rect Snap(Rect r, double pixel)
+    {
+        double left = Math.Round(r.Left / pixel) * pixel;
+        double top = Math.Round(r.Top / pixel) * pixel;
+        double right = Math.Round(r.Right / pixel) * pixel;
+        double bottom = Math.Round(r.Bottom / pixel) * pixel;
+        return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+    }
+
     private static Rect Lerp(Rect a, Rect b, double t) =>
         new(Lerp(a.X, b.X, t), Lerp(a.Y, b.Y, t), Lerp(a.Width, b.Width, t), Lerp(a.Height, b.Height, t));
 
@@ -1161,6 +1173,7 @@ internal sealed class DesktopStrip : Canvas
 
         double p = _progress;
         double eased = 1 - Math.Pow(1 - p, 3);
+        double pixel = 1 / VisualTreeHelper.GetDpi(this).PixelsPerDip; // One device pixel, in DIPs.
         UpdateRow();
         double viewport = RowViewport;
         int n = RowCount;
@@ -1196,7 +1209,7 @@ internal sealed class DesktopStrip : Canvas
                 ? new Rect(item.Slot - _scroll, TopPadding, _cardWidth, _cardHeight)
                 : new Rect(grown[i].Left, TopPadding, grown[i].Width, grown[i].Width / aspect);
             pillX += item.PillWidth + PillGap;
-            Place(item, collapsed, expanded, p, eased);
+            Place(item, collapsed, expanded, p, eased, pixel);
         }
 
         // + stays put at the right end, whatever the number of desktops or the scroll: a round button beside the names
@@ -1234,10 +1247,14 @@ internal sealed class DesktopStrip : Canvas
         SetTop(_arrowRight, arrowTop);
     }
 
-    /// <summary>Puts an item between its collapsed (name) and expanded (card) places for the expansion progress.</summary>
-    private static void Place(Item item, Rect collapsed, Rect expanded, double p, double eased)
+    /// <summary>
+    /// Puts an item between its collapsed (name) and expanded (card) places for the expansion progress. The card's edges
+    /// land on whole device pixels: a thin outline that falls between pixels is drawn as a fainter, wider line, so a card
+    /// that moves or grows by fractions of a pixel each frame would shimmer along its edges.
+    /// </summary>
+    private static void Place(Item item, Rect collapsed, Rect expanded, double p, double eased, double pixel)
     {
-        var r = Lerp(collapsed, expanded, eased);
+        var r = Snap(Lerp(collapsed, expanded, eased), pixel);
         SetLeft(item.Container, r.X);
         SetTop(item.Container, r.Y);
         item.Container.Width = r.Width;
