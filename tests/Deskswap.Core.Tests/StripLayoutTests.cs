@@ -385,9 +385,74 @@ public class StripLayoutTests
             Assert.All(slots, s => Assert.True(double.IsFinite(s.Left) && s.Width >= 0));
             if (Array.FindLastIndex(resting, s => s.Left <= focus) is var under and >= 0 && focus < resting[under].Right)
             {
-                // A pointer over a card stays at the same fraction across it.
-                double fraction = (focus - resting[under].Left) / resting[under].Width;
-                Assert.Equal(focus, slots[under].Left + (fraction * slots[under].Width), 6);
+                Assert.InRange(focus, slots[under].Left, slots[under].Right); // The card under the pointer stays under it.
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(9)]
+    public void A_focus_on_a_cards_center_grows_that_card_around_it(int pointed)
+    {
+        double focus = 200 + (pointed * 106.5) + 49;
+
+        var slots = StripLayout.Magnify(10, 200, 98, 8.5, 1.6, Radius, focus, minLeft: 48, maxRight: 1416);
+
+        Assert.Equal(focus, slots[pointed].Left + (slots[pointed].Width / 2), 6);
+    }
+
+    [Theory]
+    [InlineData(2, 3, 1.6)]
+    [InlineData(3, 2, 1.6)]
+    [InlineData(0, 1, 1.6)]
+    [InlineData(8, 9, 1.6)]
+    [InlineData(1, 7, 1.6)]
+    [InlineData(4, 5, 2.2)]
+    [InlineData(0, 9, 2.2)]
+    public void A_focus_gliding_between_cards_moves_every_card_one_way(int from, int to, double magnification)
+    {
+        // The strip glides magnification's focus from card to card; an edge that stopped or turned back on the way, even
+        // for a frame, made the cards look like they flickered (overview-ux.md §3.1).
+        const double origin = 200;
+        const double width = 98;
+        const double pitch = 106.5;
+        double start = origin + (from * pitch) + (width / 2);
+        double end = origin + (to * pitch) + (width / 2);
+        var rows = Enumerable.Range(0, 401)
+            .Select(step => StripLayout.Magnify(10, origin, width, pitch - width, magnification, Radius, start + ((end - start) * step / 400.0), minLeft: 0, maxRight: 2400))
+            .ToList();
+
+        for (int card = 0; card < 10; card++)
+        {
+            foreach (Func<StripSlot, double> edge in (Func<StripSlot, double>[])[s => s.Left, s => s.Right])
+            {
+                double[] places = [.. rows.Select(r => edge(r[card]))];
+                double way = Math.Sign(places[^1] - places[0]);
+                for (int i = 1; i < places.Length; i++)
+                {
+                    Assert.True((places[i] - places[i - 1]) * way >= -1e-9, $"card {card} turned back at step {i}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Cards_beyond_the_magnified_ones_stay_still_as_the_focus_glides()
+    {
+        const double origin = 300; // Room on both sides: the row is never held in by its bounds here.
+        const double pitch = 88;
+        var first = StripLayout.Magnify(16, origin, 80, 8, 2.2, Radius, origin + (7 * pitch) + 40, minLeft: 0, maxRight: 2400);
+
+        for (int step = 1; step <= 50; step++)
+        {
+            double focus = origin + (7 * pitch) + 40 + (pitch * step / 50.0);
+            var slots = StripLayout.Magnify(16, origin, 80, 8, 2.2, Radius, focus, minLeft: 0, maxRight: 2400);
+
+            foreach (int card in (int[])[0, 1, 2, 3, 13, 14, 15])
+            {
+                Assert.Equal(first[card].Left, slots[card].Left, 6);
             }
         }
     }

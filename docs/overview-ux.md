@@ -138,6 +138,15 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      place is under the pointer (which, magnified, is under the pointer too, so it never flips back). The row
      spreads out from the magnified card and stays inside the margins; the room the grown cards need is left free
      when the cards are sized, so the magnified row never runs off the monitor.
+   - As magnification **glides from one card to the next**, every card moves one way only, smoothly, and cards
+     beyond the magnified ones don't move at all. The row is placed by how much of its growth lies before the
+     magnification's center: all of a card's growth when the center is half a card or more past it, none when the
+     center is half a card or more before it, and for the card in between the share that keeps the growth before the
+     center at half the row's growth. With the center on a card, that card is exactly centered on it, as before.
+     (The row used to keep the point under the center fixed, with the gaps not growing. That works for a pointer, but
+     a gliding center crosses a gap in a frame or two, and each time every card stopped or turned back for those
+     frames and then went on, cards far away jumping several pixels: moving slowly from card to card, the cards
+     flickered.)
    - Cards hang from the top and grow downward. The strip always keeps room for a card at its preferred size (the
      most a card grows to), so it is **the same height whatever the number of desktops**: the window area doesn't
      move while magnifying, nor when desktops are added or removed (live previews are drawn above the overview's
@@ -174,6 +183,10 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      centered under its growing card (only a name too long for its card takes the card's width, to be shortened),
      and what can't be seen (the collapsed names once expanded, the picture while collapsed) is out of layout.
    - The animation stops once it is within a quarter pixel of rest, since cards land on whole pixels anyway.
+   - Animations move by the time **each frame is drawn for** (WPF's rendering time, as its own animations do), not
+     by the time the frame's handler happens to run: that varies by several milliseconds from frame to frame, most of
+     all in the first frames after a pause, when a glide is fastest, and gave evenly shown frames uneven steps (one
+     frame moved 3 ms worth, the next 28). A frame handled twice moves once.
    - An animation's first frame moves it by one frame of the display as measured while animating (not a fixed
      1/60 s, which on a 120 Hz display made the first step twice the size of the next ones).
 3. **Scroll (last resort):** if even resting cards don't fit (e.g. a narrow portrait monitor), nothing magnifies and
@@ -270,8 +283,13 @@ will switch desktops. (Design §3.4.)
 - **Shape:** windows 8 px corner radius, cards 6 px, buttons 4 px. A card's picture fills it to its rounded edge
   and the **outline is drawn over it**, so the picture's corners always follow the outline's curve and no sliver of
   the card's background shows between them (which flickers as a card grows and moves). Every frame, a card's
-  edges land on **whole device pixels**, outline and picture together: a thin outline between pixels is drawn
-  fainter and wider, so a card moving or growing by fractions of a pixel would shimmer along its edges.
+  edges (outline and clip) land on **whole device pixels**: a thin outline between pixels is drawn fainter and wider,
+  so a card moving or growing by fractions of a pixel would shimmer along its edges. Its picture starts at the card's
+  whole-pixel corner and is as wide as the card's exact width rounded to whole pixels, running on a few pixels past
+  the right and bottom edges (cut off by the clip), so it always covers the card. It changes size only when the card's
+  size changes by a pixel, never back and forth: with both edges rounded, a card sliding along at about one size is a
+  pixel wider one frame and narrower the next, and a picture filling the rounded card was scaled anew each time and
+  flickered.
 - **Elevation:** window tiles shadow 8 (hover 16); cards shadow 4; dragged item shadow 28.
 - **Selection/focus:** 2 px accent outline + 1 px inner contrast stroke (visible on any content).
 - **Spacing:** 8 px grid; strip cards 16 px apart (down to 8 px with many desktops, §3.1); window tiles at least 24 px apart.
@@ -290,7 +308,7 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Open | The first frame is the screen itself: wallpaper, and live previews exactly over their windows. Each window then shrinks to its tile (280 ms, ease-out) while the wallpaper blurs and dims and the taskbar fades; the strip slides down 12 px while fading in. Timed from the first frame drawn. |
 | Close | Reverse (180 ms, ease-in "accelerate"). Choosing a window: it grows back to its real place; the others fade. |
 | Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). Strip cards scale to 1.04, unless they magnify (§3.1). |
-| Strip magnification | The card under the pointer and its neighbours grow. Every move starts fast and eases out (exponential, 95 % in ≈200 ms), with no overshoot; a move already going the same way keeps its speed. |
+| Strip magnification | The card under the pointer and its neighbours grow. Every move starts fast and eases out (exponential, 95 % in ≈200 ms), with no overshoot; a move already going the same way keeps its speed. Moving from card to card, every card moves one way only and cards beyond the magnified ones stay still (§3.1). |
 | New desktop | Its card grows in from half size and fades in (≈280 ms, slight overshoot). |
 | Card size step | When adding or removing a desktop changes the size step (§3.1), cards and gaps ease to the new size (≈200 ms, fast start, soft end), the pointed-at card's size included. |
 | Removed desktop | Its card fades out (120 ms) while shrinking away in place with its gap; the cards on either side slide together (≈200 ms, fast start, soft end). |

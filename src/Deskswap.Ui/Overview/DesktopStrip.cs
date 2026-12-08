@@ -183,6 +183,9 @@ internal sealed class DesktopStrip : Canvas
     private double _frameSeconds = 1 / 60.0;
     private long _lastFrame;
 
+    /// <summary>The time the last frame handled was drawn for (WPF can raise <c>Rendering</c> more than once for a frame).</summary>
+    private TimeSpan _lastRenderingTime;
+
     /// <summary>The card height with few desktops; the strip always keeps this much room, whatever the count.</summary>
     private double _preferredHeight = 90;
     private double _gap = CardGap;
@@ -686,7 +689,7 @@ internal sealed class DesktopStrip : Canvas
 
     private static double Lerp(double a, double b, double t) => a + ((b - a) * t);
 
-    /// <summary>Moves a rectangle's edges to the nearest device pixels.</summary>
+    /// <summary>Moves a rectangle's edges to the nearest device pixels (an edge moving one way never steps back).</summary>
     /// <param name="r">The rectangle, in DIPs.</param>
     /// <param name="pixel">One device pixel, in DIPs.</param>
     private static Rect Snap(Rect r, double pixel)
@@ -1130,8 +1133,15 @@ internal sealed class DesktopStrip : Canvas
 
     private Item CreateItem(StripTarget target, OverviewDesktop? desktop, FrameworkElement pill, FrameworkElement preview, Grid overlay, Border? remove, bool here, bool pinned = false)
     {
-        // The preview is drawn at card size; the viewbox scales it to whatever size the item has mid-animation.
-        var previewBox = new Viewbox { Stretch = Stretch.UniformToFill, Child = preview };
+        // The preview is drawn at card size; the viewbox scales it to whatever size the item has mid-animation (the card's
+        // exact size, not its whole-pixel one: see Fit).
+        var previewBox = new Viewbox
+        {
+            Stretch = Stretch.UniformToFill,
+            Child = preview,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
         // The outline is a ring drawn over the content rather than the container's own border: the content then fills
         // the card to its rounded edge and the ring covers that edge, so no sliver of the card's background can show
         // between outline and picture (it would flicker brighter as the card grows and moves, and the hovered card's
@@ -1461,11 +1471,7 @@ internal sealed class DesktopStrip : Canvas
         // A removed desktop's card fades out on its stand-in, shrinking with it.
         if (_holeIndex >= 0 && _holeGhost is { } ghost)
         {
-            var r = Snap(Card(_holeIndex), pixel);
-            SetLeft(ghost.Container, r.X);
-            SetTop(ghost.Container, r.Y);
-            ghost.Container.Width = r.Width;
-            ghost.Container.Height = r.Height;
+            var r = Fit(ghost, Card(_holeIndex), pixel);
             ghost.Clip.Rect = new Rect(0, 0, r.Width, r.Height);
         }
 
@@ -1505,17 +1511,50 @@ internal sealed class DesktopStrip : Canvas
     }
 
     /// <summary>
+    /// Puts a card at a place: its edges (the outline and the clip) on whole device pixels, and its picture at that
+    /// whole-pixel corner, sized by the card's exact width rounded to whole pixels. Rounding the edges keeps the outline
+    /// sharp; but with both edges rounded, a card sliding along at (nearly) one size is a pixel wider one frame and
+    /// narrower the next as one edge and then the other crosses a pixel. A picture filling the rounded card was scaled
+    /// anew each time, and flickered (overview-ux.md §7). Sized this way, it changes size only when the card's size
+    /// changes by a pixel, never back and forth, and in between it moves by whole pixels, unchanged.
+    /// </summary>
+    /// <param name="item">The card.</param>
+    /// <param name="exact">Its place, in DIPs.</param>
+    /// <param name="pixel">One device pixel, in DIPs.</param>
+    /// <returns>The card's place on whole device pixels.</returns>
+    private static Rect Fit(Item item, Rect exact, double pixel)
+    {
+        var r = Snap(exact, pixel);
+        SetLeft(item.Container, r.X);
+        SetTop(item.Container, r.Y);
+        item.Container.Width = r.Width;
+        item.Container.Height = r.Height;
+        if (exact.Width <= 0 || exact.Height <= 0)
+        {
+            item.Preview.Width = r.Width;
+            item.Preview.Height = r.Height;
+            return r;
+        }
+
+        // Whole pixels wide, with the card's own shape. The rounded edges can lie up to a pixel beyond the exact ones, and
+        // the outline is faint: the picture runs on past the card's right and bottom by a few pixels (cut off by its
+        // clip), so it always covers the card and no strip of the card's background ever shows at an edge.
+        double tall = exact.Height / exact.Width;
+        double overhang = Math.Ceiling(Math.Max(1.5, 0.5 + (1 / tall))) * pixel;
+        double width = (Math.Round(exact.Width / pixel) * pixel) + overhang;
+        item.Preview.Width = width;
+        item.Preview.Height = width * tall;
+        return r;
+    }
+
+    /// <summary>
     /// Puts an item between its collapsed (name) and expanded (card) places for the expansion progress. The card's edges
     /// land on whole device pixels: a thin outline that falls between pixels is drawn as a fainter, wider line, so a card
     /// that moves or grows by fractions of a pixel each frame would shimmer along its edges.
     /// </summary>
     private static void Place(Item item, Rect collapsed, Rect expanded, double p, double eased, double pixel)
     {
-        var r = Snap(Lerp(collapsed, expanded, eased), pixel);
-        SetLeft(item.Container, r.X);
-        SetTop(item.Container, r.Y);
-        item.Container.Width = r.Width;
-        item.Container.Height = r.Height;
+        var r = Fit(item, Lerp(collapsed, expanded, eased), pixel);
         double radius = Lerp(PillHeight / 2, 8, eased);
         item.Container.CornerRadius = new CornerRadius(radius);
         item.Clip.Rect = new Rect(0, 0, r.Width, r.Height);
@@ -1890,7 +1929,25 @@ internal sealed class DesktopStrip : Canvas
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        long now = Stopwatch.GetTimestamp();
+        // Everything moves by the time the frame is drawn for, as WPF's own animations do. The time this handler happens to
+        // run varies by several milliseconds from frame to frame (most of all in the first frames after a pause, when a
+        // glide is fastest), and moving by it put uneven steps between evenly shown frames: a judder.
+        long now;
+        if (e is RenderingEventArgs { RenderingTime: var time })
+        {
+            if (time == _lastRenderingTime)
+            {
+                return; // Raised again for the same frame.
+            }
+
+            _lastRenderingTime = time;
+            now = Math.Max(1, (long)(time.TotalSeconds * Stopwatch.Frequency));
+        }
+        else
+        {
+            now = Stopwatch.GetTimestamp();
+        }
+
         if (_lastFrame != 0 && Stopwatch.GetElapsedTime(_lastFrame, now).TotalSeconds is var frame and > 0.003 and < 0.035)
         {
             _frameSeconds = frame; // The display's frame time, as last seen while animating.
@@ -2394,7 +2451,7 @@ internal sealed class DesktopStrip : Canvas
         /// <summary>Gets or sets how far the name has faded in: 0 hidden, 1 shown.</summary>
         public double LabelAlpha { get; set; } = 1;
 
-        /// <summary>Gets or sets when a name that should show starts fading in (a <see cref="Stopwatch"/> time stamp).</summary>
+        /// <summary>Gets or sets when a name that should show starts fading in (a frame's time, in <see cref="Stopwatch"/> ticks).</summary>
         public long LabelShowAt { get; set; }
 
         /// <summary>Gets the width the name needs in full.</summary>

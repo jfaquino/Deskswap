@@ -260,9 +260,10 @@ public static class StripLayout
 
     /// <summary>
     /// Lays out a magnified row (Dock-style): each card grows by how close its resting center is to the pointer,
-    /// smoothly falling off to its resting size <paramref name="radius"/> cards away. The point under the pointer
-    /// stays under it, so the card you point at stays under the pointer as it grows, and the row is kept between
-    /// <paramref name="minLeft"/> and <paramref name="maxRight"/>.
+    /// smoothly falling off to its resting size <paramref name="radius"/> cards away. With the focus on a card's resting
+    /// center, that card grows around it, so the card you point at stays under the pointer as it grows; as the focus
+    /// glides between cards, every card moves one way, smoothly, and cards beyond the magnified ones stay still. The row is
+    /// kept between <paramref name="minLeft"/> and <paramref name="maxRight"/>.
     /// </summary>
     /// <param name="count">How many cards.</param>
     /// <param name="origin">The resting row's left edge.</param>
@@ -298,8 +299,8 @@ public static class StripLayout
     /// <summary>
     /// Lays out a magnified row whose cards rest at the given places and widths rather than evenly spaced and equal, such
     /// as a row where a removed card is shrinking away. Otherwise the same as the evenly spaced overload: each card grows
-    /// by how close its resting center is to the pointer, the spaces between cards keep their width, and the point under
-    /// the pointer stays under it.
+    /// by how close its resting center is to the pointer, the spaces between cards keep their width, and a card with the
+    /// focus on its resting center grows around it.
     /// </summary>
     /// <param name="resting">Each card's resting place and width, in order.</param>
     /// <param name="pitch">A usual card's width plus the usual space between cards (how far magnification reaches is
@@ -339,35 +340,7 @@ public static class StripLayout
 
         double span = resting[count - 1].Right - origin;
         double total = span + growth;
-
-        // Where the pointer's point of the resting row ends up in the magnified row (measured from the row's start).
-        double along = focus - origin;
-        double mapped;
-        if (along <= 0)
-        {
-            mapped = along;
-        }
-        else if (along >= span)
-        {
-            mapped = total + (along - span);
-        }
-        else
-        {
-            int k = 0;
-            double grownBefore = 0;
-            while (k + 1 < count && resting[k + 1].Left - origin <= along)
-            {
-                grownBefore += widths[k] - resting[k].Width;
-                k++;
-            }
-
-            double within = along - (resting[k].Left - origin);
-            double width = resting[k].Width;
-            mapped = resting[k].Left - origin + grownBefore
-                + (within <= width ? (width > 0 ? within / width * widths[k] : 0) : widths[k] + (within - width));
-        }
-
-        double left = focus - mapped;
+        double left = origin - GrowthBefore(resting, widths, pitch, radius, focus);
         left = maxRight - total < minLeft ? (minLeft + maxRight - total) / 2 : Math.Clamp(left, minLeft, maxRight - total);
         if (magnification <= 1)
         {
@@ -383,6 +356,80 @@ public static class StripLayout
         }
 
         return slots;
+    }
+
+    /// <summary>
+    /// Gets how much of the row's growth goes before (left of) the focus, which sets where the magnified row starts. Cards
+    /// whose resting center is half a card or more before the focus count fully, those half a card or more after it not
+    /// at all, and the card under the focus counts by <see cref="ShareBefore"/>. With the focus on a card's center, half
+    /// that card's growth counts, so the card is centered there (and grows around the pointer); between centers, the
+    /// share keeps cards beyond the magnified ones still, so a focus gliding from card to card moves every card one way,
+    /// smoothly. (Keeping the resting point under the focus fixed, with the spaces between cards not growing, made the
+    /// whole row jolt back and forth each time a gliding focus crossed a space: overview-ux.md §3.1.)
+    /// </summary>
+    /// <param name="resting">Each card's resting place and width, in order.</param>
+    /// <param name="widths">Each card's magnified width.</param>
+    /// <param name="pitch">A usual card's width plus the usual space between cards.</param>
+    /// <param name="radius">How far magnification reaches on each side of the focus, in cards.</param>
+    /// <param name="focus">The focus, along the resting row.</param>
+    /// <returns>The growth before the focus.</returns>
+    private static double GrowthBefore(IReadOnlyList<StripSlot> resting, double[] widths, double pitch, double radius, double focus)
+    {
+        double before = 0;
+        for (int i = 0; i < resting.Count; i++)
+        {
+            double center = resting[i].Left + (resting[i].Width / 2);
+            before += (widths[i] - resting[i].Width) * ShareBefore((focus - center) / pitch, radius);
+        }
+
+        return before;
+    }
+
+    /// <summary>
+    /// Gets how much of a card's growth counts as before the focus, for a focus <paramref name="past"/> cards past the
+    /// card's center: 0 half a card or more before it, 1 half a card or more past it, and in between the share that keeps
+    /// the growth before the focus exactly half of an evenly spaced row's (its total doesn't change as the focus moves,
+    /// so cards beyond the magnified ones then never move). It runs from 0 to 1 almost evenly.
+    /// </summary>
+    /// <param name="past">How far the focus is past the card's center, in cards.</param>
+    /// <param name="radius">How far magnification reaches on each side of the focus, in cards.</param>
+    /// <returns>The share, from 0 to 1.</returns>
+    private static double ShareBefore(double past, double radius)
+    {
+        if (past <= -0.5)
+        {
+            return 0;
+        }
+
+        if (past >= 0.5)
+        {
+            return 1;
+        }
+
+        // In an evenly spaced row, the cards after this one grow by Bump(j - past) each, those before it by Bump(j + past):
+        // this card's share makes the growth before the focus half the total.
+        double here = Bump(past, radius);
+        if (here <= 0)
+        {
+            return past + 0.5; // Magnification too narrow to reach a card's edge: no growth beside it to balance.
+        }
+
+        double after = 0;
+        double before = 0;
+        for (int j = 1; j <= radius + 1; j++)
+        {
+            after += Bump(j - past, radius);
+            before += Bump(j + past, radius);
+        }
+
+        return Math.Clamp(0.5 + ((after - before) / (2 * here)), 0, 1);
+    }
+
+    /// <summary>How much a card grows, from 0 (not at all) to 1 (fully), <paramref name="distance"/> cards from the focus.</summary>
+    private static double Bump(double distance, double radius)
+    {
+        double t = Math.Abs(distance) / radius;
+        return t >= 1 ? 0 : (Math.Cos(Math.PI * t) + 1) / 2;
     }
 
     /// <summary>How much card <paramref name="index"/> grows for a pointer at <paramref name="focus"/> (row coordinates).</summary>
