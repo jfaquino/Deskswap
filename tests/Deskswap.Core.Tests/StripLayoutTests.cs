@@ -337,6 +337,61 @@ public class StripLayoutTests
         Assert.True(slots[15].Right <= 1872 + 1e-9);
     }
 
+    [Theory]
+    [InlineData(-1000)]
+    [InlineData(240)]
+    [InlineData(500)]
+    [InlineData(887)]
+    [InlineData(5000)]
+    public void Evenly_spaced_places_give_the_same_row_as_the_even_overload(double focus)
+    {
+        StripSlot[] resting = [.. Enumerable.Range(0, 12).Select(i => new StripSlot(200 + (i * 88.0), 80))];
+
+        var even = StripLayout.Magnify(12, 200, 80, 8, 2.2, Radius, focus, minLeft: 48, maxRight: 1872);
+        var placed = StripLayout.Magnify(resting, 88, 2.2, Radius, focus, minLeft: 48, maxRight: 1872);
+
+        for (int i = 0; i < even.Count; i++)
+        {
+            Assert.Equal(even[i].Left, placed[i].Left, 9);
+            Assert.Equal(even[i].Width, placed[i].Width, 9);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    [InlineData(50)]
+    public void A_card_shrinking_away_keeps_the_spaces_and_the_point_under_the_pointer(double shrinking)
+    {
+        // The fifth card was removed and is shrinking away (with the gap after it): the cards after it close up.
+        const double width = 80;
+        const double gap = 8;
+        double hole = shrinking / width * (width + gap);
+        StripSlot[] resting =
+        [
+            new(200, width), new(288, width), new(376, width), new(464, width), new(552, shrinking),
+            new(552 + hole, width), new(640 + hole, width), new(728 + hole, width),
+        ];
+
+        foreach (double focus in (double[])[300, 520, 560, 600])
+        {
+            var slots = StripLayout.Magnify(resting, width + gap, 2.2, Radius, focus, minLeft: 48, maxRight: 1872);
+
+            for (int i = 1; i < slots.Count; i++)
+            {
+                Assert.Equal(resting[i].Left - resting[i - 1].Right, slots[i].Left - slots[i - 1].Right, 6);
+            }
+
+            Assert.All(slots, s => Assert.True(double.IsFinite(s.Left) && s.Width >= 0));
+            if (Array.FindLastIndex(resting, s => s.Left <= focus) is var under and >= 0 && focus < resting[under].Right)
+            {
+                // A pointer over a card stays at the same fraction across it.
+                double fraction = (focus - resting[under].Left) / resting[under].Width;
+                Assert.Equal(focus, slots[under].Left + (fraction * slots[under].Width), 6);
+            }
+        }
+    }
+
     [Fact]
     public void Growth_is_largest_with_the_pointer_inside_the_row()
     {

@@ -108,8 +108,8 @@ Mission Control, the strip **shrinks before it scrolls**, and, as in the macOS D
 cards nearest the pointer **grow** so small cards are easy to read, aim at and drop on.
 
 1. **Preferred size:** cards are 12 % of the monitor's height (76–140 DIPs tall) with the monitor's shape, 16 DIPs
-   apart, and the row is centered on the monitor (or, if that would reach the `+`, in the room left of it). A few
-   desktops always get this size, and nothing magnifies.
+   apart, and the row is centered on the monitor (or, if that would reach the `+`, as near the middle as it can be
+   while clear of it). A few desktops always get this size, and nothing magnifies.
 2. **Rest small, magnify near the pointer:** when the row (cards, gaps and a 48 DIP margin at each end) no longer
    fits at the preferred size, cards and gaps shrink in **a few fixed steps** and the cards rest smaller.
    - The steps run from the preferred size down to the size that fits 16 desktops, evenly spaced by ratio, with as
@@ -119,7 +119,16 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      shift all the time; going straight from full size to the size for 16 is a drastic jump and leaves cards tiny
      with only a few more desktops.
    - A change of step is **animated** like magnification: cards and gaps ease to the new size (≈200 ms, fast start,
-     soft end), and pictures are drawn for the new size.
+     soft end). The card under the pointer eases from its magnified size at the old step to the one at the new step
+     (it doesn't first jump to the new step's magnification and grow back), and the row moves smoothly between being
+     centered on the monitor and centered left of the `+`. Cards keep their pictures through the change; pictures
+     are redrawn for the new size once the cards are still.
+   - A **removed desktop's card shrinks away** in its place (with its gap), on the same ease, while it fades out
+     (120 ms). It magnifies like any card while it shrinks, so at first the row is exactly as it was and nothing
+     jumps; the cards on either side then slide together. Magnification holds still where the pointer is while the
+     row closes up, so the next card slides under the pointer and grows there. Cards of desktops that didn't change
+     are kept as they are (only a new or changed desktop's card is drawn again), so the frames as cards start to
+     move are not slowed by redrawing every picture.
    - The card under the pointer grows back toward the preferred size, at most 2.2×; its neighbours grow less,
      falling off smoothly (a raised cosine) to resting size 2.5 cards away on each side. Gaps don't grow.
    - Magnification is centered on **the card under the pointer** and stays on it while the pointer is anywhere on
@@ -133,6 +142,10 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      move while magnifying, nor when desktops are added or removed (live previews are drawn above the overview's
      content, so a card must never grow into them).
    - Names under the cards are as wide as their card: shortened with an ellipsis at rest, readable when magnified.
+     **While cards magnify, only the pointed-at card's name shows**: it fades in (120 ms) 150 ms after that card
+     becomes the pointed-at one, once it has about stopped growing, so text never moves with the animation; the
+     other names fade out (80 ms) and come back the same way when the cards settle. A name being edited always
+     shows.
    - Motion **starts fast and eases out softly**, with no overshoot: each move (to another card, growing in,
      settling back) begins at full speed and slows into place along an exponential curve, over about **200 ms**
      (95 % of the way; time constant ≈67 ms). It runs on critically damped springs, so a move already under way in the same direction
@@ -157,6 +170,8 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      centered under its growing card (only a name too long for its card takes the card's width, to be shortened),
      and what can't be seen (the collapsed names once expanded, the picture while collapsed) is out of layout.
    - The animation stops once it is within a quarter pixel of rest, since cards land on whole pixels anyway.
+   - An animation's first frame moves it by one frame of the display as measured while animating (not a fixed
+     1/60 s, which on a 120 Hz display made the first step twice the size of the next ones).
 3. **Scroll (last resort):** if even resting cards don't fit (e.g. a narrow portrait monitor), nothing magnifies and
    the row scrolls sideways:
    - an edge with more desktops beyond it **fades out** (40 DIPs) and shows a round **arrow** button; clicking it
@@ -270,7 +285,8 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). Strip cards scale to 1.04, unless they magnify (§3.1). |
 | Strip magnification | The card under the pointer and its neighbours grow. Every move starts fast and eases out (exponential, 95 % in ≈200 ms), with no overshoot; a move already going the same way keeps its speed. |
 | New desktop | Its card grows in from half size and fades in (≈280 ms, slight overshoot). |
-| Card size step | When adding or removing a desktop changes the size step (§3.1), cards and gaps ease to the new size (≈200 ms, fast start, soft end). |
+| Card size step | When adding or removing a desktop changes the size step (§3.1), cards and gaps ease to the new size (≈200 ms, fast start, soft end), the pointed-at card's size included. |
+| Removed desktop | Its card fades out (120 ms) while shrinking away in place with its gap; the cards on either side slide together (≈200 ms, fast start, soft end). |
 | `+` | Grows from 30 to 44 DIPs as the strip expands; pointing at it brightens it and grows it to 1.08× (120 ms). |
 | Strip expand | Each name morphs into its card: the pill grows into the card's size and corners while the name fades out and the desktop picture fades in; names reappear under the cards (260 ms ease-out). The window area moves down in step. |
 | Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |

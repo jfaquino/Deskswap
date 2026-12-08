@@ -18,13 +18,13 @@ namespace Deskswap.Ui.Overview;
 internal readonly record struct StripTarget(bool IsAdd, DesktopId Desktop);
 
 /// <summary>
-/// The desktop strip at the top of each monitor's overview (overview-ux.md §3). It opens as a row of names; when the
+/// The desktop strip at the top of each monitor's overview (overview-ux.md Â§3). It opens as a row of names; when the
 /// pointer reaches it, each name grows into a card showing that desktop (its wallpaper and its windows in miniature)
 /// and stays that way until the overview closes. Cards can be dragged sideways to reorder desktops.
 /// <para>
 /// With many desktops, cards (and their gaps) shrink to fit the monitor down to a minimum size; past that the row
 /// scrolls sideways, with faded edges and arrows showing there is more, and follows the selection and drags
-/// (overview-ux.md §3.1). The sizing math is <see cref="StripLayout"/>.
+/// (overview-ux.md Â§3.1). The sizing math is <see cref="StripLayout"/>.
 /// </para>
 /// </summary>
 internal sealed class DesktopStrip : Canvas
@@ -95,6 +95,17 @@ internal sealed class DesktopStrip : Canvas
     private const double ArrowInset = 8;
     private const double LabelGap = 6;
     private const double LabelHeight = 20;
+    /// <summary>
+    /// While cards magnify, only the pointed-at card's name shows: names are text, costly to move and draw every frame,
+    /// and the pointed-at card is the one being read. A name shows once its card has (nearly) stopped growing, fading in,
+    /// so it never moves with the animation; names that go fade out faster.
+    /// </summary>
+    private const double LabelDelayMs = 150;
+    private const double LabelFadeInMs = 120;
+    private const double LabelFadeOutMs = 80;
+
+    /// <summary>How long a removed desktop's card takes to fade out (its space closes with the size-change ease).</summary>
+    private const double GoneCardMs = 120;
     private const double ExpandMs = 260;
     private const double ShiftMs = 170;
     private const double ScrollMs = 220;
@@ -127,11 +138,49 @@ internal sealed class DesktopStrip : Canvas
     private double _fitWidth = 160;
     private double _fitHeight = 90;
     private double _aspect = 16 / 9.0;
-    private (double Width, double Gap) _sizeFrom;
-    private (double Width, double Gap) _sizeTo;
+    /// <summary>
+    /// A size change runs from one size step to the next: the card width and gap, the width a pointed-at card grows to
+    /// (<c>Peak</c>, so that card changes size smoothly too, rather than jumping to the new step's magnification and
+    /// growing back), and how a row that fits is placed (<c>Centered</c>: 1 centered on the monitor, 0 in the room left
+    /// of the <c>+</c>, where magnified rows go).
+    /// </summary>
+    private (double Width, double Gap, double Peak, double Centered) _sizeFrom;
+    private (double Width, double Gap, double Peak, double Centered) _sizeTo;
     private double _sizeProgress = 1;
     private double _sizeVelocity;
     private long _lastSizeTick;
+
+    /// <summary>
+    /// A removed desktop's card stays in the row, before card <see cref="_holeIndex"/>, as a stand-in that shrinks away
+    /// (with its gap) on the same ease as a size change and magnifies like any card: at first the row is exactly as it
+    /// was, so nothing jumps, and the cards on either side then slide together. <see cref="_holeSize"/> is its size in
+    /// cards (more than one when removed next to another still shrinking).
+    /// </summary>
+    private int _holeIndex = -1;
+    private double _holeSize;
+    private double _holeProgress = 1;
+    private double _holeVelocity;
+    private long _lastHoleTick;
+
+    /// <summary>The removed desktop's card, fading out on its shrinking stand-in.</summary>
+    private Item? _holeGhost;
+
+    /// <summary>Where the pointer was when the desktop was removed: magnification holds still there while the row closes up.</summary>
+    private double _holdX;
+
+    /// <summary>Where the pointer last was along the strip.</summary>
+    private double _pointerX;
+
+    /// <summary>Each card's resting place and width, with the stand-in of a removed card while it shrinks.</summary>
+    private StripSlot[] _resting = [];
+    private long _lastLabelTick;
+
+    /// <summary>
+    /// How long a frame of the display lasts, measured while animating: an animation's first frame moves it this far in
+    /// time. A fixed 1/60 s would make that first step twice the size of the next ones on a 120 Hz display (a jolt).
+    /// </summary>
+    private double _frameSeconds = 1 / 60.0;
+    private long _lastFrame;
 
     /// <summary>The card height with few desktops; the strip always keeps this much room, whatever the count.</summary>
     private double _preferredHeight = 90;
@@ -210,8 +259,8 @@ internal sealed class DesktopStrip : Canvas
         }
 
         Children.Add(_track);
-        _arrowLeft = Arrow("", -1);
-        _arrowRight = Arrow("", 1);
+        _arrowLeft = Arrow("î«", -1);
+        _arrowRight = Arrow("î¬", 1);
         Children.Add(_arrowLeft);
         Children.Add(_arrowRight);
 
@@ -273,7 +322,26 @@ internal sealed class DesktopStrip : Canvas
     public Size CardSize => new(_fitWidth * _magnification, _fitHeight * _magnification);
 
     /// <summary>Gets a value indicating whether cards near the pointer grow (many desktops, animations on).</summary>
-    private bool Magnifies => _magnification > 1;
+    private bool Magnifies => ShownMagnification > 1;
+
+    /// <summary>
+    /// Gets how much the pointed-at card grows now: the size step's magnification, or mid-way through a size change, what
+    /// makes that card's size move smoothly from the old step's to the new one's.
+    /// </summary>
+    private double ShownMagnification => _sizeProgress >= 1
+        ? _magnification
+        : Math.Max(1, Lerp(_sizeFrom.Peak, _sizeTo.Peak, _sizeProgress) / Math.Max(1, _cardWidth));
+
+    /// <summary>Gets how a row that fits is placed now: 1 centered on the monitor, 0 in the room left of the <c>+</c>.</summary>
+    private double CenterWeight => _sizeProgress >= 1
+        ? (_magnification > 1 ? 0 : 1)
+        : Lerp(_sizeFrom.Centered, _sizeTo.Centered, _sizeProgress);
+
+    /// <summary>Gets how much of a card a removed card's stand-in still is (0 when there is none).</summary>
+    private double HolePresence => _holeIndex >= 0 ? _holeSize * (1 - _holeProgress) : 0;
+
+    /// <summary>Gets where card <paramref name="index"/> is in <see cref="_resting"/> (after a removed card's stand-in).</summary>
+    private int RestingIndex(int index) => _holeIndex >= 0 && index >= _holeIndex ? index + 1 : index;
 
     /// <summary>Gets how many desktop cards are in the row (the items before <c>+</c>).</summary>
     private int RowCount => _addItem is null ? _items.Count : _items.Count - 1;
@@ -395,6 +463,10 @@ internal sealed class DesktopStrip : Canvas
         _track.Children.Clear();
         _items.Clear();
         _known.Clear();
+        _holeGhost = null;
+        _holeIndex = -1;
+        _holeProgress = 1;
+        _holeVelocity = 0;
         _scroll = 0;
         _scrollStart = -1;
         _edgeSpeed = 0;
@@ -407,6 +479,7 @@ internal sealed class DesktopStrip : Canvas
         {
             CompositionTarget.Rendering -= OnRendering;
             _rendering = false;
+            _lastFrame = 0;
         }
     }
 
@@ -526,6 +599,9 @@ internal sealed class DesktopStrip : Canvas
         };
         _renameBox.LostKeyboardFocus += (_, _) => CommitRename();
         item.LabelHost.Child = _renameBox;
+        item.LabelWanted = true;
+        item.LabelAlpha = 1; // The name box shows at once, even while names are hidden for magnification.
+        Layout();
         _renameBox.Focus();
         _renameBox.SelectAll();
     }
@@ -646,7 +722,7 @@ internal sealed class DesktopStrip : Canvas
 
     // ------------------------------------------------------------------ building
 
-    /// <summary>Sizes the cards for the number of desktops and the monitor (overview-ux.md §3.1).</summary>
+    /// <summary>Sizes the cards for the number of desktops and the monitor (overview-ux.md Â§3.1).</summary>
     private void Refit()
     {
         if (_state is null || _monitor is null)
@@ -668,6 +744,8 @@ internal sealed class DesktopStrip : Canvas
         // A few size steps only (usually three: preferred, one between, and the size that fits the most desktops), so
         // cards don't change size with every desktop added or removed; a change of step is animated.
         int count = _state.Desktops.Count;
+        double shownPeak = _cardWidth * ShownMagnification;
+        double shownCentered = CenterWeight;
         var fit = StripLayout.FitStepped(
             count,
             DesktopPool.MaxDesktops,
@@ -694,8 +772,8 @@ internal sealed class DesktopStrip : Canvas
         else if (_sizeProgress >= 1 || Math.Abs(_sizeTo.Width - fit.CardWidth) > 0.5)
         {
             // From the size shown now to the new step, starting fast and easing out, like magnification.
-            _sizeFrom = (_cardWidth, _gap);
-            _sizeTo = (fit.CardWidth, fit.Gap);
+            _sizeFrom = (_cardWidth, _gap, shownPeak, shownCentered);
+            _sizeTo = (fit.CardWidth, fit.Gap, fit.CardWidth * _magnification, _magnification > 1 ? 0 : 1);
             _sizeProgress = 0;
             _sizeVelocity = Spring.EaseOut(0, 0, 1, SizeFrequency);
             EnsureRendering();
@@ -732,20 +810,70 @@ internal sealed class DesktopStrip : Canvas
     private void Rebuild()
     {
         _pendingRebuild = false;
+        List<Item> previous = [.. _items.Where(i => i.Desktop is not null)];
         RemovePinned();
-        _track.Children.Clear();
         _items.Clear();
         if (_state is null || _monitor is null)
         {
+            _track.Children.Clear();
             SetArrows(false, false);
             return;
         }
 
         bool first = _known.Count == 0;
+        bool quiet = Magnifies && _amountTarget > 0;
+
+        // Cards whose desktop looks the same are kept as they are, in place: a new card's picture must be drawn again
+        // (its cached bitmap with it), and redrawing every card at once, as a desktop is added or removed, drops frames
+        // right as the cards start to move.
+        var kept = new Dictionary<DesktopId, Item>();
+        foreach (var old in previous)
+        {
+            var desktop = _state.Desktops.FirstOrDefault(d => d.Id == old.Desktop!.Id);
+            if (desktop is not null && Unchanged(old, desktop))
+            {
+                kept[desktop.Id] = old;
+            }
+        }
+
+        var shown = _state.Desktops.Select(d => d.Id).ToHashSet();
+        var gone = previous.Where(i => !shown.Contains(i.Desktop!.Id)).ToList();
+        bool closeUp = gone.Count == 1 && !first && IsExpanded && _progress >= 1 && SystemParameters.ClientAreaAnimation;
+        foreach (var old in previous.Where(i => !kept.ContainsValue(i)))
+        {
+            _track.Children.Remove(old.LabelHost);
+            if (!(closeUp && old == gone[0]))
+            {
+                _track.Children.Remove(old.Container); // A removed card that closes up fades out where it is instead.
+            }
+        }
+
         List<Item> added = [];
         foreach (var desktop in _state.Desktops)
         {
-            var item = CreateDesktopItem(desktop);
+            if (kept.TryGetValue(desktop.Id, out var item))
+            {
+                item.ShiftStart = -1;
+                item.Shift.X = 0;
+            }
+            else
+            {
+                item = CreateDesktopItem(desktop);
+                if (previous.FirstOrDefault(i => i.Desktop!.Id == desktop.Id) is { } old)
+                {
+                    // The name keeps showing (or staying hidden, or waiting to show) as it was.
+                    item.LabelWanted = old.LabelWanted;
+                    item.LabelAlpha = old.LabelAlpha;
+                    item.LabelShowAt = old.LabelShowAt;
+                    item.Hover = old.Hover;
+                }
+                else
+                {
+                    item.LabelWanted = !quiet;
+                    item.LabelAlpha = quiet ? 0 : 1;
+                }
+            }
+
             _items.Add(item);
             if (!first && !_known.Contains(desktop.Id))
             {
@@ -754,7 +882,17 @@ internal sealed class DesktopStrip : Canvas
         }
 
         _known.Clear();
-        _known.UnionWith(_state.Desktops.Select(d => d.Id));
+        _known.UnionWith(shown);
+        if (closeUp)
+        {
+            CloseSpace(previous.IndexOf(gone[0]), gone[0]);
+        }
+        else if (gone.Count > 0)
+        {
+            _holeIndex = -1;
+            _holeGhost = null;
+            _holeProgress = 1;
+        }
 
         // + is always there, pinned at the right end; at the limit it is dimmed and says why.
         _addItem = CreateAddItem(_state.CanAddDesktop);
@@ -778,6 +916,77 @@ internal sealed class DesktopStrip : Canvas
         foreach (var item in added)
         {
             GrowIn(item);
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a card still shows a desktop as it is now. Mid-way through a size change its
+    /// picture may be drawn for the old size; it is drawn again once the cards stop (see <see cref="OnRendering"/>).
+    /// </summary>
+    private bool Unchanged(Item item, OverviewDesktop desktop) =>
+        item.Desktop is { } shown
+        && shown.Title == desktop.Title
+        && shown.ShownOn == desktop.ShownOn
+        && shown.PreviewMonitor == desktop.PreviewMonitor
+        && shown.Windows.SequenceEqual(desktop.Windows)
+        && item.Here == (desktop.Id == _monitor!.Shown)
+        && item.CanRemove == _state!.CanRemoveDesktop
+        && item.LabelHost.Child == item.Label
+        && (_sizeProgress < 1 || Math.Abs(item.PreviewSize - (_fitWidth * _magnification)) < 0.5);
+
+    /// <summary>
+    /// A removed desktop's card fades out where it was, and the space it leaves closes with the size-change ease, so the
+    /// cards on either side slide together (and, with the pointer there, the next card slides under it and grows).
+    /// </summary>
+    /// <param name="index">Where the card was in the row.</param>
+    /// <param name="gone">The removed desktop's card.</param>
+    private void CloseSpace(int index, Item gone)
+    {
+        // Removing the card just after one still shrinking makes one wider stand-in (a stand-in elsewhere just goes).
+        double left = _holeIndex == index ? HolePresence : 0;
+        _holeIndex = index;
+        _holeSize = 1 + left;
+        _holeProgress = 0;
+        _holeVelocity = Spring.EaseOut(0, 0, 1, SizeFrequency);
+        _lastHoleTick = 0;
+        _holdX = _pointerX;
+        if (_focusIndex > index)
+        {
+            _focusIndex--; // Magnification stays on the same desktop.
+        }
+
+        var ghost = gone.Container; // Still in the track, where it was.
+        ghost.IsHitTestVisible = false;
+        _holeGhost = gone;
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(GoneCardMs));
+        fade.Completed += (_, _) =>
+        {
+            _track.Children.Remove(ghost);
+            if (_holeGhost == gone)
+            {
+                _holeGhost = null;
+            }
+        };
+        ghost.BeginAnimation(OpacityProperty, fade);
+        EnsureRendering();
+    }
+
+    /// <summary>Once a removed card's stand-in is gone, magnification centers on a card again (the one pointed at).</summary>
+    private void RefocusAfterRemoval()
+    {
+        if (_amountTarget <= 0)
+        {
+            return;
+        }
+
+        if (_keyboardFocus && _selected >= 0 && _selected < RowCount)
+        {
+            FocusOn(_selected);
+        }
+        else
+        {
+            _focusIndex = -1;
+            FocusAt(_pointerX);
         }
     }
 
@@ -818,7 +1027,7 @@ internal sealed class DesktopStrip : Canvas
         pill.Children.Add(name);
         if (desktop.ShownOn is { } other && other != _monitor.Id)
         {
-            pill.Children.Add(new TextBlock { Text = "", FontFamily = Theme.IconFont, FontSize = 11, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75 });
+            pill.Children.Add(new TextBlock { Text = "îŸ´", FontFamily = Theme.IconFont, FontSize = 11, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75 });
         }
 
         // Expanded face: the desktop in miniature.
@@ -842,6 +1051,8 @@ internal sealed class DesktopStrip : Canvas
         }
 
         var item = CreateItem(new StripTarget(false, desktop.Id), desktop, pill, preview, overlay, remove, here);
+        item.PreviewSize = preview.Width;
+        item.CanRemove = _state.CanRemoveDesktop;
         item.Name = name;
         item.NameNatural = name.DesiredSize.Width; // Measured with the pill, before any shortening.
         item.Label.Text = desktop.Title;
@@ -855,7 +1066,7 @@ internal sealed class DesktopStrip : Canvas
             }
         };
 
-        string state = desktop.ShownOn == _monitor.Id ? " (✓)" : desktop.ShownOn is { } monitor
+        string state = desktop.ShownOn == _monitor.Id ? " (âœ“)" : desktop.ShownOn is { } monitor
             ? ", " + string.Format(CultureInfo.CurrentCulture, _text.ShownOn, LabelOf(monitor))
             : string.Empty;
         AutomationProperties.SetName(item.Container, desktop.Title + state);
@@ -1066,7 +1277,7 @@ internal sealed class DesktopStrip : Canvas
             Opacity = 0,
             Cursor = Cursors.Hand,
             ToolTip = _text.Remove,
-            Child = new TextBlock { Text = "", FontFamily = Theme.IconFont, FontSize = 8, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Child = new TextBlock { Text = "î¢»", FontFamily = Theme.IconFont, FontSize = 8, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         };
         AutomationProperties.SetName(button, _text.Remove);
         button.MouseEnter += (_, _) => button.Background = CloseHoverBrush;
@@ -1115,7 +1326,7 @@ internal sealed class DesktopStrip : Canvas
     private Border MonitorBadge(MonitorId monitor)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal };
-        content.Children.Add(new TextBlock { Text = "", FontFamily = Theme.IconFont, FontSize = 10, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new TextBlock { Text = "îŸ´", FontFamily = Theme.IconFont, FontSize = 10, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
         content.Children.Add(new TextBlock { Text = LabelOf(monitor), FontFamily = Theme.TextFont, FontSize = 10.5, Foreground = Brushes.White, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         return new Border
         {
@@ -1156,24 +1367,49 @@ internal sealed class DesktopStrip : Canvas
     {
         int n = RowCount;
         double viewport = RowViewport;
-        double cardsWidth = (n * _cardWidth) + (Math.Max(0, n - 1) * _gap);
+        if (_holeIndex > n)
+        {
+            _holeIndex = -1;
+        }
+
+        double presence = HolePresence;
+        double hole = presence * (_cardWidth + _gap);
+        double cardsWidth = (n * _cardWidth) + (Math.Max(0, n - 1) * _gap) + hole;
         _cardRow = StripLayout.RowWidth(cardsWidth, SideMargin);
         _cardsOverflow = _cardRow > viewport + 0.5;
         _cardOrigin = _cardsOverflow ? SideMargin : RowStart(cardsWidth, viewport);
+        int slots = _holeIndex >= 0 ? n + 1 : n;
+        if (_resting.Length != slots)
+        {
+            _resting = new StripSlot[slots];
+        }
+
         for (int i = 0; i < n; i++)
         {
-            _items[i].Slot = _cardOrigin + (i * (_cardWidth + _gap));
+            _items[i].Slot = _cardOrigin + (i * (_cardWidth + _gap)) + (_holeIndex >= 0 && i >= _holeIndex ? hole : 0);
+            _resting[RestingIndex(i)] = new StripSlot(_items[i].Slot, _cardWidth);
+        }
+
+        if (_holeIndex >= 0)
+        {
+            // Its gap shrinks with it: after it, or (the last card's stand-in) before it.
+            double left = _holeIndex < n
+                ? _cardOrigin + (_holeIndex * (_cardWidth + _gap))
+                : _cardOrigin + (n * (_cardWidth + _gap)) - _gap + (presence * _gap);
+            _resting[_holeIndex] = new StripSlot(left, presence * _cardWidth);
         }
     }
 
     /// <summary>
-    /// Where a row that fits starts: centered on the monitor when that leaves the + clear, else centered in the room left
-    /// of the +. Magnified rows always use the room left of the +, so the room kept for growth is the same on both sides.
+    /// Where a row that fits starts: as near the middle of the monitor as it can be while leaving the + clear (centered on
+    /// the monitor when it is short enough). Magnified rows are centered in the room left of the +, so the room kept for
+    /// growth is the same on both sides; a size change between the two moves the row smoothly from one to the other.
     /// </summary>
     private double RowStart(double rowWidth, double viewport)
     {
-        double centered = (_width - rowWidth) / 2;
-        return !Magnifies && centered + rowWidth <= viewport - SideMargin ? centered : (viewport - rowWidth) / 2;
+        double inView = (viewport - rowWidth) / 2;
+        double onMonitor = Math.Max(inView, Math.Min((_width - rowWidth) / 2, viewport - SideMargin - rowWidth));
+        return Lerp(inView, onMonitor, CenterWeight);
     }
 
     /// <summary>Places every item for the current expansion progress and scroll: names morph into cards.</summary>
@@ -1206,23 +1442,34 @@ internal sealed class DesktopStrip : Canvas
         }
 
         // Cards near the pointer grow (Dock-style), hanging from the top; the strip keeps room for the largest.
-        // Mid-way through a size change, a magnified card never grows past what it will be at the new size.
-        double magnification = 1 + ((Math.Min(_magnification, _fitWidth * _magnification / Math.Max(1, _cardWidth)) - 1) * _amount);
+        // Mid-way through a size change, the pointed-at card's size moves smoothly from the old step's to the new one's.
+        double magnification = 1 + ((ShownMagnification - 1) * _amount);
         var grown = !_cardsOverflow && magnification > 1.001
-            ? StripLayout.Magnify(n, _cardOrigin, _cardWidth, _gap, magnification, MagnifyRadius, _focusX, SideMargin, viewport - SideMargin)
+            ? StripLayout.Magnify(_resting, _cardWidth + _gap, magnification, MagnifyRadius, _focusX, SideMargin, viewport - SideMargin)
             : null;
         double aspect = _cardWidth / Math.Max(1, _cardHeight);
+        Rect Card(int restingIndex) => grown is null
+            ? new Rect(_resting[restingIndex].Left - _scroll, TopPadding, _resting[restingIndex].Width, _resting[restingIndex].Width / aspect)
+            : new Rect(grown[restingIndex].Left, TopPadding, grown[restingIndex].Width, grown[restingIndex].Width / aspect);
 
         // Mid-expansion each name moves from its place in the names row to its card's place in the cards row.
         for (int i = 0; i < n; i++)
         {
             var item = _items[i];
             var collapsed = new Rect(pillX - pillScroll, TopPadding, item.PillWidth, PillHeight);
-            var expanded = grown is null
-                ? new Rect(item.Slot - _scroll, TopPadding, _cardWidth, _cardHeight)
-                : new Rect(grown[i].Left, TopPadding, grown[i].Width, grown[i].Width / aspect);
             pillX += item.PillWidth + PillGap;
-            Place(item, collapsed, expanded, p, eased, pixel);
+            Place(item, collapsed, Card(RestingIndex(i)), p, eased, pixel);
+        }
+
+        // A removed desktop's card fades out on its stand-in, shrinking with it.
+        if (_holeIndex >= 0 && _holeGhost is { } ghost)
+        {
+            var r = Snap(Card(_holeIndex), pixel);
+            SetLeft(ghost.Container, r.X);
+            SetTop(ghost.Container, r.Y);
+            ghost.Container.Width = r.Width;
+            ghost.Container.Height = r.Height;
+            ghost.Clip.Rect = new Rect(0, 0, r.Width, r.Height);
         }
 
         // + stays put at the right end, whatever the number of desktops or the scroll: a round button beside the names
@@ -1285,6 +1532,14 @@ internal sealed class DesktopStrip : Canvas
         item.Pill.Visibility = item.Pill.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
         item.Preview.Visibility = item.Preview.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
         item.Overlay.Visibility = item.Overlay.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
+        item.Ring.CornerRadius = new CornerRadius(radius);
+
+        // A hidden name (while cards magnify, all but the pointed-at card's) is left where it is: it is placed again
+        // before it shows.
+        if (!ApplyLabelOpacity(item, p))
+        {
+            return;
+        }
 
         // The name under the card. Text is formatted again whenever the width it is given changes, which for a growing
         // card would be every frame; so a name that fits keeps its own width and is just centered under the card (moving
@@ -1310,9 +1565,69 @@ internal sealed class DesktopStrip : Canvas
         SetLeft(item.LabelHost, labelLeft);
         SetTop(item.LabelHost, expanded.Bottom + LabelGap + ((1 - eased) * -8));
         item.LabelHost.Width = labelWidth;
-        item.LabelHost.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
         item.LabelHost.IsHitTestVisible = p >= 1;
-        item.Ring.CornerRadius = new CornerRadius(radius);
+    }
+
+    /// <summary>Shows a card's name as far as the expansion and the name's own fade allow.</summary>
+    /// <returns>Whether the name can be seen (and so needs placing).</returns>
+    private static bool ApplyLabelOpacity(Item item, double progress)
+    {
+        double opacity = Math.Clamp((progress * 2) - 1, 0, 1) * item.LabelAlpha;
+        item.LabelHost.Opacity = opacity;
+        item.LabelHost.Visibility = opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
+        return opacity > 0;
+    }
+
+    /// <summary>
+    /// Fades names in and out: while cards magnify, only the pointed-at card's name shows (and a name being edited), and
+    /// it shows only after <see cref="LabelDelayMs"/>, once its card has about stopped growing; otherwise every name shows.
+    /// </summary>
+    /// <param name="now">The frame's time stamp.</param>
+    /// <param name="appeared">Set when a hidden name starts to show, so it must be placed.</param>
+    /// <returns>Whether a name is still waiting or fading.</returns>
+    private bool UpdateLabels(long now, out bool appeared)
+    {
+        appeared = false;
+        double dt = _lastLabelTick == 0 ? _frameSeconds : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastLabelTick, now).TotalSeconds);
+        bool quiet = Magnifies && _amountTarget > 0;
+        bool busy = false;
+        for (int i = 0; i < RowCount; i++)
+        {
+            var item = _items[i];
+            bool editing = item.LabelHost.Child != item.Label;
+            bool wanted = editing || !quiet || i == _focusIndex;
+            if (wanted != item.LabelWanted)
+            {
+                item.LabelWanted = wanted;
+                item.LabelShowAt = now + (long)(LabelDelayMs / 1000 * Stopwatch.Frequency);
+            }
+
+            double alpha = item.LabelAlpha;
+            if (editing)
+            {
+                alpha = 1;
+            }
+            else if (!wanted)
+            {
+                alpha = Math.Max(0, alpha - (dt * 1000 / LabelFadeOutMs));
+            }
+            else if (now >= item.LabelShowAt)
+            {
+                alpha = Math.Min(1, alpha + (dt * 1000 / LabelFadeInMs));
+            }
+
+            if (alpha != item.LabelAlpha)
+            {
+                appeared |= item.LabelAlpha <= 0;
+                item.LabelAlpha = alpha;
+                ApplyLabelOpacity(item, _progress);
+            }
+
+            busy |= wanted ? alpha < 1 : alpha > 0;
+        }
+
+        _lastLabelTick = busy ? now : 0;
+        return busy;
     }
 
     /// <summary>Fades the track's edges: 1 hides what passes under that edge, 0 leaves it as is.</summary>
@@ -1446,6 +1761,7 @@ internal sealed class DesktopStrip : Canvas
     /// </summary>
     private void FocusAt(double x)
     {
+        _pointerX = x;
         if (!Magnifies || RowCount == 0)
         {
             return;
@@ -1457,18 +1773,31 @@ internal sealed class DesktopStrip : Canvas
             return;
         }
 
+        if (_holeIndex >= 0 && _amountTarget > 0 && Math.Abs(x - _holdX) < 8)
+        {
+            // A desktop was just removed under the pointer: magnification holds still while the row closes up, so the
+            // next card slides under the pointer and grows there (re-centering on a card now would swing it aside first).
+            return;
+        }
+
         UpdateRow();
         if (_focusIndex >= 0 && _focusIndex < RowCount && _amountTarget > 0)
         {
-            var held = StripLayout.Magnify(RowCount, _cardOrigin, _cardWidth, _gap, _magnification, MagnifyRadius, RestingCenter(_focusIndex), SideMargin, RowViewport - SideMargin)[_focusIndex];
+            var held = StripLayout.Magnify(_resting, _cardWidth + _gap, ShownMagnification, MagnifyRadius, RestingCenter(_focusIndex), SideMargin, RowViewport - SideMargin)[RestingIndex(_focusIndex)];
             if (x >= held.Left - (_gap / 2) && x <= held.Right + (_gap / 2))
             {
                 return;
             }
         }
 
-        double pitch = _cardWidth + _gap;
-        FocusOn(Math.Clamp((int)Math.Floor((x - _cardOrigin + (_gap / 2)) / pitch), 0, RowCount - 1));
+        // The card whose resting place (with half the gap on each side) is under the pointer.
+        int index = 0;
+        while (index + 1 < RowCount && _items[index + 1].Slot - (_gap / 2) <= x)
+        {
+            index++;
+        }
+
+        FocusOn(index);
     }
 
     private double RestingCenter(int index) => _items[index].Slot - _scroll + (_cardWidth / 2);
@@ -1537,9 +1866,39 @@ internal sealed class DesktopStrip : Canvas
         }
     }
 
+    /// <summary>
+    /// Moves a 0-to-1 progress one frame along the size-change ease (an ease-out spring started by
+    /// <see cref="Spring.EaseOut"/>).
+    /// </summary>
+    /// <param name="progress">The progress.</param>
+    /// <param name="velocity">Its velocity, per second.</param>
+    /// <param name="lastTick">When it last moved (0: this is its first frame).</param>
+    /// <param name="now">The frame's time stamp.</param>
+    /// <param name="firstStep">How far in time the first frame moves it, in seconds (one frame).</param>
+    /// <returns>Whether it is still under way.</returns>
+    private static bool Ease(ref double progress, ref double velocity, ref long lastTick, long now, double firstStep)
+    {
+        double dt = lastTick == 0 ? firstStep : Math.Min(0.05, Stopwatch.GetElapsedTime(lastTick, now).TotalSeconds);
+        lastTick = now;
+        (progress, velocity) = Spring.Step(progress, velocity, 1, SizeFrequency, 1, dt);
+        if (progress >= 1 || Spring.IsSettled(progress, velocity, 1, 0.001))
+        {
+            (progress, velocity, lastTick) = (1, 0, 0);
+            return false;
+        }
+
+        return true;
+    }
+
     private void OnRendering(object? sender, EventArgs e)
     {
         long now = Stopwatch.GetTimestamp();
+        if (_lastFrame != 0 && Stopwatch.GetElapsedTime(_lastFrame, now).TotalSeconds is var frame and > 0.003 and < 0.035)
+        {
+            _frameSeconds = frame; // The display's frame time, as last seen while animating.
+        }
+
+        _lastFrame = now;
         bool busy = false;
         bool layout = false;
 
@@ -1585,26 +1944,45 @@ internal sealed class DesktopStrip : Canvas
             layout = true;
         }
 
+        bool reshaping = false;
         if (_sizeProgress < 1)
         {
             // Cards move to another size step (a desktop was added or removed).
-            double dt = _lastSizeTick == 0 ? 1 / 60.0 : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastSizeTick, now).TotalSeconds);
-            _lastSizeTick = now;
-            (_sizeProgress, _sizeVelocity) = Spring.Step(_sizeProgress, _sizeVelocity, 1, SizeFrequency, 1, dt);
-            if (_sizeProgress >= 1 || Spring.IsSettled(_sizeProgress, _sizeVelocity, 1, 0.001))
+            if (!Ease(ref _sizeProgress, ref _sizeVelocity, ref _lastSizeTick, now, _frameSeconds)
+                && _items.Any(i => i.Desktop is not null && Math.Abs(i.PreviewSize - (_fitWidth * _magnification)) >= 0.5))
             {
-                (_sizeProgress, _sizeVelocity) = (1, 0);
+                RebuildWhenIdle(); // Cards kept through the change have pictures drawn for the old size: redraw them, now that nothing moves.
             }
 
             _cardWidth = Lerp(_sizeFrom.Width, _sizeTo.Width, _sizeProgress);
             _gap = Lerp(_sizeFrom.Gap, _sizeTo.Gap, _sizeProgress);
             _cardHeight = _cardWidth / _aspect;
+            reshaping = true;
+        }
+
+        if (_holeIndex >= 0)
+        {
+            // The space a removed desktop's card left closes.
+            if (!Ease(ref _holeProgress, ref _holeVelocity, ref _lastHoleTick, now, _frameSeconds))
+            {
+                _holeIndex = -1;
+                _holeGhost = null;
+                RefocusAfterRemoval();
+            }
+
+            reshaping = true;
+        }
+
+        if (reshaping)
+        {
             busy = true;
             layout = true;
-        }
-        else
-        {
-            _lastSizeTick = 0;
+            if (_holeIndex < 0 && _focusIndex >= 0 && _focusIndex < RowCount && _amountTarget > 0)
+            {
+                // Magnification stays on its card as the row resizes or closes up under it.
+                UpdateRow();
+                AimFocus(RestingCenter(_focusIndex));
+            }
         }
 
         bool focusMoving = !Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, FocusSettle);
@@ -1613,7 +1991,7 @@ internal sealed class DesktopStrip : Canvas
         {
             // Magnification rides springs: it glides from card to card and grows in or settles back, and a new target
             // bends the motion under way rather than restarting it.
-            double dt = _lastMagnifyTick == 0 ? 1 / 60.0 : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastMagnifyTick, now).TotalSeconds);
+            double dt = _lastMagnifyTick == 0 ? _frameSeconds : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastMagnifyTick, now).TotalSeconds);
             _lastMagnifyTick = now;
             (_focusX, _focusVelocity) = Spring.Step(_focusX, _focusVelocity, _focusTarget, FocusFrequency, 1, dt);
             (_amount, _amountVelocity) = Spring.Step(_amount, _amountVelocity, _amountTarget, AmountFrequency, 1, dt);
@@ -1648,7 +2026,12 @@ internal sealed class DesktopStrip : Canvas
             layout |= moved;
         }
 
-        if (layout)
+        if (UpdateLabels(now, out bool appeared))
+        {
+            busy = true;
+        }
+
+        if (layout || appeared)
         {
             Layout();
             if (_reordering)
@@ -1689,6 +2072,7 @@ internal sealed class DesktopStrip : Canvas
         {
             CompositionTarget.Rendering -= OnRendering;
             _rendering = false;
+            _lastFrame = 0;
         }
     }
 
@@ -1994,6 +2378,21 @@ internal sealed class DesktopStrip : Canvas
 
         /// <summary>Gets or sets the width the name needs untrimmed (measured once, in whole device pixels).</summary>
         public double LabelNatural { get; set; } = double.NaN;
+
+        /// <summary>Gets or sets the width the card's picture is drawn at (the magnified card width at the time).</summary>
+        public double PreviewSize { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the card was made with a close button.</summary>
+        public bool CanRemove { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the name should show (see <see cref="UpdateLabels"/>).</summary>
+        public bool LabelWanted { get; set; } = true;
+
+        /// <summary>Gets or sets how far the name has faded in: 0 hidden, 1 shown.</summary>
+        public double LabelAlpha { get; set; } = 1;
+
+        /// <summary>Gets or sets when a name that should show starts fading in (a <see cref="Stopwatch"/> time stamp).</summary>
+        public long LabelShowAt { get; set; }
 
         /// <summary>Gets the width the name needs in full.</summary>
         public double PillNatural { get; init; }

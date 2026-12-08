@@ -285,34 +285,85 @@ public static class StripLayout
         double maxRight)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(radius);
-        double pitch = cardWidth + gap;
-        var widths = new double[count];
+        var resting = new StripSlot[count];
         for (int i = 0; i < count; i++)
         {
-            widths[i] = magnification <= 1 ? cardWidth : cardWidth * Scale(i, focus - origin, cardWidth, pitch, magnification, radius);
+            resting[i] = new StripSlot(origin + (i * (cardWidth + gap)), cardWidth);
         }
 
-        double resting = (count * cardWidth) + (Math.Max(0, count - 1) * gap);
-        double total = widths.Sum() + (Math.Max(0, count - 1) * gap);
+        return Magnify(resting, cardWidth + gap, magnification, radius, focus, minLeft, maxRight);
+    }
+
+    /// <summary>
+    /// Lays out a magnified row whose cards rest at the given places and widths rather than evenly spaced and equal, such
+    /// as a row where a removed card is shrinking away. Otherwise the same as the evenly spaced overload: each card grows
+    /// by how close its resting center is to the pointer, the spaces between cards keep their width, and the point under
+    /// the pointer stays under it.
+    /// </summary>
+    /// <param name="resting">Each card's resting place and width, in order.</param>
+    /// <param name="pitch">A usual card's width plus the usual space between cards (how far magnification reaches is
+    /// <paramref name="radius"/> of these).</param>
+    /// <param name="magnification">How much the card under the pointer grows; 1 gives the resting row.</param>
+    /// <param name="radius">How far magnification reaches on each side of the pointer, in cards.</param>
+    /// <param name="focus">The pointer's position along the row.</param>
+    /// <param name="minLeft">The leftmost the row may start.</param>
+    /// <param name="maxRight">The rightmost the row may end.</param>
+    /// <returns>Each card's place and width, in order.</returns>
+    public static IReadOnlyList<StripSlot> Magnify(
+        IReadOnlyList<StripSlot> resting,
+        double pitch,
+        double magnification,
+        double radius,
+        double focus,
+        double minLeft,
+        double maxRight)
+    {
+        ArgumentNullException.ThrowIfNull(resting);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(radius);
+        int count = resting.Count;
+        if (count == 0)
+        {
+            return [];
+        }
+
+        double origin = resting[0].Left;
+        var widths = new double[count];
+        double growth = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var slot = resting[i];
+            widths[i] = magnification <= 1 ? slot.Width : slot.Width * Scale(slot.Left + (slot.Width / 2), focus, pitch, magnification, radius);
+            growth += widths[i] - slot.Width;
+        }
+
+        double span = resting[count - 1].Right - origin;
+        double total = span + growth;
 
         // Where the pointer's point of the resting row ends up in the magnified row (measured from the row's start).
         double along = focus - origin;
         double mapped;
-        if (along <= 0 || count == 0)
+        if (along <= 0)
         {
             mapped = along;
         }
-        else if (along >= resting)
+        else if (along >= span)
         {
-            mapped = total + (along - resting);
+            mapped = total + (along - span);
         }
         else
         {
-            int k = Math.Min(count - 1, (int)(along / pitch));
-            double within = along - (k * pitch);
-            mapped = widths.Take(k).Sum() + (k * gap)
-                + (within <= cardWidth ? within / cardWidth * widths[k] : widths[k] + (within - cardWidth));
+            int k = 0;
+            double grownBefore = 0;
+            while (k + 1 < count && resting[k + 1].Left - origin <= along)
+            {
+                grownBefore += widths[k] - resting[k].Width;
+                k++;
+            }
+
+            double within = along - (resting[k].Left - origin);
+            double width = resting[k].Width;
+            mapped = resting[k].Left - origin + grownBefore
+                + (within <= width ? (width > 0 ? within / width * widths[k] : 0) : widths[k] + (within - width));
         }
 
         double left = focus - mapped;
@@ -323,19 +374,23 @@ public static class StripLayout
         }
 
         var slots = new StripSlot[count];
+        double grown = 0;
         for (int i = 0; i < count; i++)
         {
-            slots[i] = new StripSlot(left, widths[i]);
-            left += widths[i] + gap;
+            slots[i] = new StripSlot(left + (resting[i].Left - origin) + grown, widths[i]);
+            grown += widths[i] - resting[i].Width;
         }
 
         return slots;
     }
 
     /// <summary>How much card <paramref name="index"/> grows for a pointer at <paramref name="focus"/> (row coordinates).</summary>
-    private static double Scale(int index, double focus, double cardWidth, double pitch, double magnification, double radius)
+    private static double Scale(int index, double focus, double cardWidth, double pitch, double magnification, double radius) =>
+        Scale((index * pitch) + (cardWidth / 2), focus, pitch, magnification, radius);
+
+    /// <summary>How much a card resting with its center at <paramref name="center"/> grows for a pointer at <paramref name="focus"/>.</summary>
+    private static double Scale(double center, double focus, double pitch, double magnification, double radius)
     {
-        double center = (index * pitch) + (cardWidth / 2);
         double t = Math.Abs(center - focus) / (radius * pitch);
         return t >= 1 ? 1 : 1 + ((magnification - 1) * (Math.Cos(Math.PI * t) + 1) / 2);
     }
