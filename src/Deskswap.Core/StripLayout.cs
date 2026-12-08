@@ -4,13 +4,26 @@ namespace Deskswap.Core;
 /// <param name="CardWidth">The width of each card.</param>
 /// <param name="Gap">The space between cards.</param>
 /// <param name="Overflows">Whether the row is wider than the space even at the smallest card size, so it scrolls.</param>
-public readonly record struct StripFit(double CardWidth, double Gap, bool Overflows);
+/// <param name="Magnification">
+/// How much the card nearest the pointer grows (1 = not at all); the space it takes is already left free.
+/// </param>
+public readonly record struct StripFit(double CardWidth, double Gap, bool Overflows, double Magnification = 1);
+
+/// <summary>Where one card of the strip goes along the row, and how wide it is.</summary>
+/// <param name="Left">The card's left edge.</param>
+/// <param name="Width">The card's width.</param>
+public readonly record struct StripSlot(double Left, double Width)
+{
+    /// <summary>Gets the card's right edge.</summary>
+    public double Right => Left + Width;
+}
 
 /// <summary>
 /// Sizes and scrolls the overview's desktop strip (overview-ux.md §3.1). Cards shrink, with their gaps, to fit the
 /// monitor's width down to a minimum size; only past that does the row scroll sideways. Names in the collapsed strip
 /// are shortened, longest first, before that row scrolls. Units are whatever the caller uses (DIPs in the overview).
-/// Pure and deterministic.
+/// With many desktops, cards rest small and the ones nearest the pointer grow, as icons do in the macOS Dock with
+/// magnification on (<see cref="FitMagnified"/>, <see cref="Magnify"/>). Pure and deterministic.
 /// </summary>
 /// <remarks>
 /// Scroll offsets are measured in "row" coordinates: the row includes a margin on each side, so an offset of 0 shows
@@ -61,6 +74,207 @@ public static class StripLayout
         }
 
         return new StripFit(minWidth, GapFor(minWidth), RowFor(minWidth) > available);
+    }
+
+    /// <summary>
+    /// The smallest magnification worth having: below it, cards stay still (a few percent of growth reads as jitter).
+    /// </summary>
+    public const double MinMagnification = 1.2;
+
+    /// <summary>
+    /// Sizes the cards of the expanded strip when the cards near the pointer grow (Dock-style). Cards keep their preferred
+    /// size while they fit; otherwise they rest smaller and the one under the pointer grows back toward the preferred
+    /// size (at most <paramref name="maxMagnification"/> times). The room the grown cards need is left free, so the row
+    /// never runs past <paramref name="available"/> while magnified.
+    /// </summary>
+    /// <param name="count">How many cards.</param>
+    /// <param name="available">The width the cards may take, margins excluded.</param>
+    /// <param name="preferredWidth">The card width to use when there is room (and the most a card grows to).</param>
+    /// <param name="minWidth">The smallest resting card width.</param>
+    /// <param name="gap">The space between cards at the preferred width.</param>
+    /// <param name="minGap">The smallest space between cards.</param>
+    /// <param name="maxMagnification">The most the card under the pointer grows; 1 turns magnification off.</param>
+    /// <param name="radius">How far magnification reaches on each side of the pointer, in cards.</param>
+    /// <returns>The resting card width and gap, the magnification, and whether the row overflows anyway.</returns>
+    public static StripFit FitMagnified(
+        int count,
+        double available,
+        double preferredWidth,
+        double minWidth,
+        double gap,
+        double minGap,
+        double maxMagnification,
+        double radius)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(radius);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxMagnification, 1);
+        if (maxMagnification < MinMagnification || count <= 1)
+        {
+            return FitCards(count, available, preferredWidth, minWidth, gap, minGap);
+        }
+
+        var plain = FitCards(count, available, preferredWidth, preferredWidth / MinMagnification, gap, minGap);
+        if (!plain.Overflows)
+        {
+            return plain; // Cards fit at (nearly) their preferred size: no need to magnify.
+        }
+
+        if (minWidth >= preferredWidth / MinMagnification)
+        {
+            return FitCards(count, available, preferredWidth, minWidth, gap, minGap); // Too little to grow into.
+        }
+
+        double GapFor(double width) => Math.Clamp(gap * width / preferredWidth, minGap, gap);
+        double Row(double width) => (count * width) + ((count - 1) * GapFor(width));
+        double MagnificationFor(double width) => Math.Min(maxMagnification, preferredWidth / width);
+        double Total(double width) => Row(width) + MagnifiedGrowth(count, width, GapFor(width), MagnificationFor(width), radius);
+
+        if (Total(minWidth) <= available)
+        {
+            // Largest resting width whose magnified row still fits. Below preferred / MinMagnification the total grows
+            // with the width (each card adds more than the magnification takes back), so bisection is sound.
+            double low = minWidth;
+            double high = preferredWidth / MinMagnification;
+            for (int i = 0; i < 48; i++)
+            {
+                double mid = (low + high) / 2;
+                if (Total(mid) <= available)
+                {
+                    low = mid;
+                }
+                else
+                {
+                    high = mid;
+                }
+            }
+
+            return new StripFit(low, GapFor(low), false, MagnificationFor(low));
+        }
+
+        // Even the smallest cards leave too little room for full magnification: magnify less, if that is still worth it.
+        double growthPerUnit = MagnifiedGrowth(count, minWidth, GapFor(minWidth), 2, radius);
+        double magnification = 1 + ((available - Row(minWidth)) / Math.Max(1e-9, growthPerUnit));
+        if (magnification >= MinMagnification)
+        {
+            return new StripFit(minWidth, GapFor(minWidth), false, Math.Min(magnification, MagnificationFor(minWidth)));
+        }
+
+        return FitCards(count, available, preferredWidth, minWidth, gap, minGap);
+    }
+
+    /// <summary>The most a row of cards widens when magnified, wherever the pointer is.</summary>
+    /// <param name="count">How many cards.</param>
+    /// <param name="cardWidth">The resting card width.</param>
+    /// <param name="gap">The space between cards.</param>
+    /// <param name="magnification">How much the card under the pointer grows.</param>
+    /// <param name="radius">How far magnification reaches on each side of the pointer, in cards.</param>
+    /// <returns>The largest extra width.</returns>
+    public static double MagnifiedGrowth(int count, double cardWidth, double gap, double magnification, double radius)
+    {
+        if (count <= 0 || magnification <= 1)
+        {
+            return 0;
+        }
+
+        // The pointer over a card's center or over a gap's middle gives the widest rows; try every one.
+        double pitch = cardWidth + gap;
+        double most = 0;
+        for (int i = 0; i < 2 * count; i++)
+        {
+            double focus = (cardWidth / 2) + (i * pitch / 2);
+            double growth = 0;
+            for (int j = 0; j < count; j++)
+            {
+                growth += cardWidth * (Scale(j, focus, cardWidth, pitch, magnification, radius) - 1);
+            }
+
+            most = Math.Max(most, growth);
+        }
+
+        return most;
+    }
+
+    /// <summary>
+    /// Lays out a magnified row (Dock-style): each card grows by how close its resting center is to the pointer,
+    /// smoothly falling off to its resting size <paramref name="radius"/> cards away. The point under the pointer
+    /// stays under it, so the card you point at stays under the pointer as it grows, and the row is kept between
+    /// <paramref name="minLeft"/> and <paramref name="maxRight"/>.
+    /// </summary>
+    /// <param name="count">How many cards.</param>
+    /// <param name="origin">The resting row's left edge.</param>
+    /// <param name="cardWidth">The resting card width.</param>
+    /// <param name="gap">The space between cards (it doesn't grow).</param>
+    /// <param name="magnification">How much the card under the pointer grows; 1 gives the resting row.</param>
+    /// <param name="radius">How far magnification reaches on each side of the pointer, in cards.</param>
+    /// <param name="focus">The pointer's position along the row.</param>
+    /// <param name="minLeft">The leftmost the row may start.</param>
+    /// <param name="maxRight">The rightmost the row may end.</param>
+    /// <returns>Each card's place and width, in order.</returns>
+    public static IReadOnlyList<StripSlot> Magnify(
+        int count,
+        double origin,
+        double cardWidth,
+        double gap,
+        double magnification,
+        double radius,
+        double focus,
+        double minLeft,
+        double maxRight)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(radius);
+        double pitch = cardWidth + gap;
+        var widths = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            widths[i] = magnification <= 1 ? cardWidth : cardWidth * Scale(i, focus - origin, cardWidth, pitch, magnification, radius);
+        }
+
+        double resting = (count * cardWidth) + (Math.Max(0, count - 1) * gap);
+        double total = widths.Sum() + (Math.Max(0, count - 1) * gap);
+
+        // Where the pointer's point of the resting row ends up in the magnified row (measured from the row's start).
+        double along = focus - origin;
+        double mapped;
+        if (along <= 0 || count == 0)
+        {
+            mapped = along;
+        }
+        else if (along >= resting)
+        {
+            mapped = total + (along - resting);
+        }
+        else
+        {
+            int k = Math.Min(count - 1, (int)(along / pitch));
+            double within = along - (k * pitch);
+            mapped = widths.Take(k).Sum() + (k * gap)
+                + (within <= cardWidth ? within / cardWidth * widths[k] : widths[k] + (within - cardWidth));
+        }
+
+        double left = focus - mapped;
+        left = maxRight - total < minLeft ? (minLeft + maxRight - total) / 2 : Math.Clamp(left, minLeft, maxRight - total);
+        if (magnification <= 1)
+        {
+            left = origin;
+        }
+
+        var slots = new StripSlot[count];
+        for (int i = 0; i < count; i++)
+        {
+            slots[i] = new StripSlot(left, widths[i]);
+            left += widths[i] + gap;
+        }
+
+        return slots;
+    }
+
+    /// <summary>How much card <paramref name="index"/> grows for a pointer at <paramref name="focus"/> (row coordinates).</summary>
+    private static double Scale(int index, double focus, double cardWidth, double pitch, double magnification, double radius)
+    {
+        double center = (index * pitch) + (cardWidth / 2);
+        double t = Math.Abs(center - focus) / (radius * pitch);
+        return t >= 1 ? 1 : 1 + ((magnification - 1) * (Math.Cos(Math.PI * t) + 1) / 2);
     }
 
     /// <summary>

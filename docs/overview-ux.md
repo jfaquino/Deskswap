@@ -1,6 +1,7 @@
 # Overview (`Win+Tab`) — UX specification
 
-Status: v5 (2026-12-08). v5: the strip fits many desktops (§3.1): cards shrink to fit, then the row scrolls.
+Status: v5 (2026-12-08). v5: the strip fits many desktops (§3.1): cards rest small and magnify near the pointer
+(Dock-style); the row scrolls only when even small cards don't fit.
 v4 (2026-11-20): wallpaper backdrop, desktop cards drawn from their windows, names that morph
 into cards, reordering by dragging cards, a dragged window that shrinks near the strip. v3: the strip stays expanded once
 reached, dragging never switches desktops, windows get captions and a larger macOS-style layout.
@@ -87,16 +88,35 @@ overview looks, moves and responds. Where they disagree, update both.
 
 Up to 16 desktops (design §3.2) share one strip per monitor, so the strip must look deliberate with 2 desktops
 and with 16, on a laptop and on a wide monitor, and every desktop and `+` must always be reachable. As in macOS
-Mission Control, the strip **shrinks before it scrolls**:
+Mission Control, the strip **shrinks before it scrolls**, and, as in the macOS Dock with magnification on, the
+cards nearest the pointer **grow** so small cards are easy to read, aim at and drop on.
 
 1. **Preferred size:** cards are 12 % of the monitor's height (76–140 DIPs tall) with the monitor's shape, 16 DIPs
-   apart, and the row is centered. A few desktops always get this size.
-2. **Shrink to fit:** when the row (cards, gaps and a 48 DIP margin at each end) is wider than the monitor, cards
-   and gaps shrink together until it fits exactly. Gaps stop at 8 DIPs; cards stop when their longer side is
-   96 DIPs (a card still shows its windows' shapes and a readable name). On a 1920×1080 monitor at 100 %, 16
-   desktops fit without scrolling (≈106 DIP cards).
-3. **Scroll:** past that minimum (e.g. 16 desktops at 1280 DIPs wide, which is 1920 px at 150 %), the row keeps
-   that size and scrolls sideways:
+   apart, and the row is centered. A few desktops always get this size, and nothing magnifies.
+2. **Rest small, magnify near the pointer:** when the row (cards, gaps and a 48 DIP margin at each end) no longer
+   fits at about the preferred size (above 1/1.2 of it), cards and gaps shrink together and the cards rest small.
+   - The card under the pointer grows back toward the preferred size, at most 2.2×; its neighbours grow less,
+     falling off smoothly (a raised cosine) to resting size 2.5 cards away on each side. Gaps don't grow.
+   - The point under the pointer stays under it, so the card you point at doesn't slide away as it grows; the row
+     spreads out from there and stays inside the margins. The room the grown cards need is left free when the
+     cards are sized, so the magnified row never runs off the monitor.
+   - Cards hang from the top and grow downward; the strip keeps room for a fully magnified card, so it is as tall
+     with 16 desktops as with 2, and the window area never moves while magnifying (live previews are drawn above
+     the overview's content, so a card must never grow into them).
+   - Names under the cards are as wide as their card: shortened with an ellipsis at rest, readable when magnified.
+   - Magnification eases after the pointer (≈45 ms) and grows in or settles back (≈90 ms); it settles when the
+     pointer leaves the strip.
+   - It follows attention, not only the mouse: a **dragged window** near the strip magnifies the cards it passes
+     (the drop target is the magnified card under it); the **keyboard selection** (`Tab`, arrows) and a desktop
+     being **renamed** are magnified as if the pointer were on them. While a **card is dragged to reorder**, the
+     cards settle to their resting size so slots stay put.
+   - Cards rest no smaller than 56 DIPs on their longer side. Examples: 16 desktops on 1920×1080 at 100 % rest at
+     ≈90 DIPs and grow to ≈197; at 150 % (1280 DIPs wide) they rest at 56 and grow to ≈123; 12 desktops at 100 %
+     rest at ≈122 and grow to the preferred 230.
+   - With little room for full magnification, cards magnify less; below 1.2× they don't magnify at all.
+   - Card pictures are drawn at magnified size and shown smaller at rest, so they stay sharp as they grow.
+3. **Scroll (last resort):** if even resting cards don't fit (e.g. a narrow portrait monitor), nothing magnifies and
+   the row scrolls sideways:
    - an edge with more desktops beyond it **fades out** (40 DIPs) and shows a round **arrow** button; clicking it
      pages the row (everything visible but one card, which stays in sight for context);
    - the **mouse wheel** over the strip scrolls it a card per notch (down/toward you = later desktops); tilting the
@@ -106,14 +126,16 @@ Mission Control, the strip **shrinks before it scrolls**:
    - **dragging** a window or a card near either end (72 DIPs) scrolls the row, faster the closer to the edge, so
      the last desktop and `+` can be reached in one drag. The card under a still pointer keeps updating as the row
      moves, and a drop lands on the card highlighted at that moment. Cards scrolled out of view are not drop targets.
-4. **Collapsed names** follow the same rule: names keep their full width while they fit; otherwise the longest are
+4. **Animation effects off:** nothing magnifies (growth that follows the pointer is motion). Cards shrink to fit
+   down to 96 DIPs on their longer side, and past that the row scrolls as in 3.
+5. **Collapsed names** follow the same rule: names keep their full width while they fit; otherwise the longest are
    shortened (with an ellipsis) to a common width, never below 56 DIPs. If they still don't fit, the row is
-   scrolled to keep this monitor's desktop in the middle, with faded edges. The names row is not scrolled by hand:
-   pointing at it expands it.
+   scrolled to keep this monitor's desktop in the middle, with faded edges. The names row is not scrolled by hand
+   and doesn't magnify: pointing at it expands it.
 
 The strip's width is what the overview window really lays out on its monitor (not a value computed from a cached
 DPI scale), so each monitor's strip is right at its own DPI, and it refits when a monitor's scale changes while the
-overview is open. The sizing and scrolling math is pure and unit-tested (`StripLayout` in Core).
+overview is open. The sizing, magnification and scrolling math is pure and unit-tested (`StripLayout` in Core).
 
 ## 4. App windows view (`Win+Ctrl+↓`)
 
@@ -197,7 +219,8 @@ All durations halve to fades if Windows "Animation effects" is off.
 |---|---|
 | Open | The first frame is the screen itself: wallpaper, and live previews exactly over their windows. Each window then shrinks to its tile (280 ms, ease-out) while the wallpaper blurs and dims and the taskbar fades; the strip slides down 12 px while fading in. Timed from the first frame drawn. |
 | Close | Reverse (180 ms, ease-in "accelerate"). Choosing a window: it grows back to its real place; the others fade. |
-| Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). |
+| Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). Strip cards scale to 1.04, unless they magnify (§3.1). |
+| Strip magnification | Cards near the pointer grow and shrink as it moves (eases after it in ≈45 ms; grows in or settles back in ≈90 ms). |
 | Strip expand | Each name morphs into its card: the pill grows into the card's size and corners while the name fades out and the desktop picture fades in; names reappear under the cards (260 ms ease-out). The window area moves down in step. |
 | Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
@@ -282,7 +305,7 @@ How Deskswap compares with macOS Mission Control and Spaces (Apple Support, curr
 | Rearrange by recent use | Option; many users turn it off because numbers shift | Not planned |
 | Full-screen apps as Spaces | Yes | Deferred (not M3) |
 | Limit | 16 desktops | 16 desktops |
-| Many Spaces in the bar | Thumbnails shrink to fit the display's width | Same, down to a minimum size; past it the strip scrolls with faded edges, arrows, wheel and edge-drag (§3.1) |
+| Many Spaces in the bar | Thumbnails shrink to fit the display's width; no magnification (that is the Dock's) | Shrink to fit, resting small, and the cards near the pointer grow as Dock icons do with magnification; scroll only as a last resort (§3.1) |
 
 Decided from the prototype review: strip on top; clicking a desktop switches **and closes** (as macOS);
 indicator with dots. After trying the first build: no spring-loaded switch while dragging (dragging only

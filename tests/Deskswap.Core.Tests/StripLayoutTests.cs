@@ -155,4 +155,135 @@ public class StripLayoutTests
     {
         Assert.Equal(0, StripLayout.EdgeScrollSpeed(10, 150, 80, 1000));
     }
+    private const double MaxMagnification = 2.2;
+    private const double Radius = 2.5;
+    private const double MagnifiedMin = 56;
+
+    private static StripFit FitMagnified(int count, double available, double preferred = Preferred) =>
+        StripLayout.FitMagnified(count, available, preferred, MagnifiedMin, Gap, MinGap, MaxMagnification, Radius);
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(6)]
+    public void Cards_that_fit_at_their_preferred_size_are_not_magnified(int count)
+    {
+        var fit = FitMagnified(count, 1824);
+
+        Assert.Equal(1, fit.Magnification);
+        Assert.False(fit.Overflows);
+    }
+
+    [Theory]
+    [InlineData(16, 1824, Preferred)] // 1080p at 100 %.
+    [InlineData(17, 1824, Preferred)]
+    [InlineData(16, 1184, 153.6)] // 1080p at 150 %: 1280 DIPs wide, 720 tall.
+    public void Many_cards_rest_small_and_magnify_without_running_past_the_monitor(int count, double available, double preferred)
+    {
+        var fit = FitMagnified(count, available, preferred);
+
+        Assert.False(fit.Overflows);
+        Assert.True(fit.Magnification >= StripLayout.MinMagnification, $"magnification {fit.Magnification}");
+        Assert.True(fit.CardWidth * fit.Magnification <= preferred + 1e-6, "a magnified card never exceeds the preferred size");
+        double row = (count * fit.CardWidth) + ((count - 1) * fit.Gap);
+        double growth = StripLayout.MagnifiedGrowth(count, fit.CardWidth, fit.Gap, fit.Magnification, Radius);
+        Assert.True(row + growth <= available + 1e-6, $"{row} + {growth} > {available}");
+        Assert.InRange(fit.CardWidth, MagnifiedMin, preferred);
+    }
+
+    [Fact]
+    public void Magnification_off_fits_like_plain_cards()
+    {
+        var fit = StripLayout.FitMagnified(16, 1184, Preferred, MinWidth, Gap, MinGap, 1, Radius);
+
+        Assert.Equal(StripLayout.FitCards(16, 1184, Preferred, MinWidth, Gap, MinGap), fit);
+    }
+
+    [Fact]
+    public void Too_little_room_even_for_small_cards_scrolls_without_magnifying()
+    {
+        var fit = FitMagnified(16, 700);
+
+        Assert.True(fit.Overflows);
+        Assert.Equal(1, fit.Magnification);
+        Assert.Equal(MagnifiedMin, fit.CardWidth);
+    }
+
+    [Fact]
+    public void Far_from_the_pointer_the_row_rests()
+    {
+        var slots = StripLayout.Magnify(16, 100, 80, 8, 2.2, Radius, focus: -1000, minLeft: 48, maxRight: 1872);
+
+        for (int i = 0; i < slots.Count; i++)
+        {
+            Assert.Equal(new StripSlot(100 + (i * 88), 80), slots[i]);
+        }
+    }
+
+    [Fact]
+    public void A_magnification_of_one_gives_the_resting_row()
+    {
+        var slots = StripLayout.Magnify(4, 300, 80, 8, 1, Radius, focus: 400, minLeft: 0, maxRight: 2000);
+
+        Assert.Equal([new(300, 80), new(388, 80), new(476, 80), new(564, 80)], slots);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(8)]
+    [InlineData(15)]
+    public void The_card_under_the_pointer_grows_most_and_stays_under_the_pointer(int pointed)
+    {
+        const double origin = 200;
+        const double width = 80;
+        const double gap = 8;
+        double focus = origin + (pointed * (width + gap)) + (width / 2);
+
+        var slots = StripLayout.Magnify(16, origin, width, gap, 2.2, Radius, focus, minLeft: 48, maxRight: 1872);
+
+        Assert.Equal(width * 2.2, slots[pointed].Width, 6);
+        Assert.All(slots, s => Assert.True(s.Width <= slots[pointed].Width + 1e-9));
+        Assert.InRange(focus, slots[pointed].Left, slots[pointed].Right);
+    }
+
+    [Fact]
+    public void Magnified_cards_never_overlap_and_shrink_smoothly_away_from_the_pointer()
+    {
+        var slots = StripLayout.Magnify(16, 200, 80, 8, 2.2, Radius, focus: 200 + (7 * 88) + 40, minLeft: 48, maxRight: 1872);
+
+        for (int i = 1; i < slots.Count; i++)
+        {
+            Assert.Equal(slots[i - 1].Right + 8, slots[i].Left, 6);
+        }
+
+        for (int i = 8; i < slots.Count; i++)
+        {
+            Assert.True(slots[i].Width <= slots[i - 1].Width + 1e-9);
+        }
+
+        Assert.Equal(80, slots[0].Width, 6);
+        Assert.Equal(80, slots[15].Width, 6);
+    }
+
+    [Fact]
+    public void The_magnified_row_is_kept_inside_its_bounds()
+    {
+        // Pointing at the last card of a row that ends at the right bound: the row grows to the left instead.
+        double origin = 1872 - ((16 * 80) + (15 * 8));
+        var slots = StripLayout.Magnify(16, origin, 80, 8, 2.2, Radius, focus: 1872 - 40, minLeft: 48, maxRight: 1872);
+
+        Assert.True(slots[0].Left >= 48 - 1e-9);
+        Assert.True(slots[15].Right <= 1872 + 1e-9);
+    }
+
+    [Fact]
+    public void Growth_is_largest_with_the_pointer_inside_the_row()
+    {
+        double growth = StripLayout.MagnifiedGrowth(16, 80, 8, 2.2, Radius);
+        double single = StripLayout.MagnifiedGrowth(1, 80, 8, 2.2, Radius);
+
+        Assert.Equal(80 * 1.2, single, 6);
+        Assert.True(growth > single);
+        Assert.Equal(0, StripLayout.MagnifiedGrowth(16, 80, 8, 1, Radius));
+    }
 }
