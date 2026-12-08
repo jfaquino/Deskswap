@@ -295,9 +295,15 @@ will switch desktops. (Design §3.4.)
 - **Spacing:** 8 px grid; strip cards 16 px apart (down to 8 px with many desktops, §3.1); window tiles at least 24 px apart.
 - **Strip arrows:** 28 px round buttons, dark translucent like the close button (accent on hover), centered on the
   cards 8 px from the row's edge (the right one left of the `+`); only on an edge with more desktops beyond it.
-- **Desktop indicator** (restyled, design §6.2): an Acrylic pill near the top center of the switching
-  monitor showing the desktop name or number and a row of dots (one per desktop; filled = this one,
-  ring = shown on another monitor). Fades after ~1 s.
+- **Desktop indicator** (restyled, design §6.2): a translucent, Acrylic-like pill 40 px below the top of the
+  switching monitor's work area, centered, showing the desktop name or number, an optional second line (e.g.
+  "New desktop") and a row of dots, one per desktop (at most 16): filled accent = shown on this monitor,
+  ring = shown on another monitor, faint = hidden. The surface is the theme's base color, slightly translucent,
+  with a soft shadow; there is no live blur behind it (the pill is a layered window, and blurring what is behind
+  it would mean capturing the screen on every switch). High contrast: opaque system colors, a 2 px border, no
+  shadow. Fades after ~1 s. The elevated-window message (design §6.4) uses the same surface as a wider panel
+  without dots (8 px corners, left-aligned wrapped text, stays several seconds). One reusable window per monitor;
+  it never takes focus or the mouse and stays topmost. Screen readers hear its text (UI Automation live region).
 
 ## 7. Motion
 
@@ -318,6 +324,7 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
 | Switch desktop (in overview) | Window area cross-slides in the direction of the desktop's position (200 ms). |
 | Switch desktop (no overview) | The monitor's content slides horizontally (≈200 ms) and the indicator pill appears. A new shortcut finishes the current animation instantly. |
+| Indicator pill | Fades in (150 ms) while dropping 6 px into place, stays ~1.1 s, fades out (250 ms). A new indicator on the same monitor replaces the text at once and restarts the timer (no queue; during a fade-out it comes straight back). With animation effects off it just appears and disappears. |
 
 ## 8. Accessibility
 
