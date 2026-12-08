@@ -60,9 +60,12 @@ internal sealed class DesktopStrip : Canvas
     private const double AmountFrequency = 20;
     private const double AmountDamping = 1;
 
-    /// <summary>The <c>+</c> card, pinned at the right end of the strip as on macOS: its width and its inset from the edge.</summary>
-    private const double AddWidth = 56;
-    private const double AddInset = 24;
+    /// <summary>
+    /// The <c>+</c> button, pinned at the right end of the strip as on macOS: its diameter expanded (collapsed it is a
+    /// name's height) and its inset from the monitor's edge. Its size and place never depend on the number of desktops.
+    /// </summary>
+    private const double AddSize = 44;
+    private const double AddInset = 28;
 
     /// <summary>How long a newly added desktop's card takes to grow in.</summary>
     private const double NewCardMs = 280;
@@ -145,10 +148,6 @@ internal sealed class DesktopStrip : Canvas
 
     /// <summary>The desktops the strip has shown since the overview opened, so a new one can grow in.</summary>
     private readonly HashSet<DesktopId> _known = [];
-
-    /// <summary>When adding was last started and how long until it may be again (the <c>+</c> refills meanwhile).</summary>
-    private long _coolStart;
-    private TimeSpan _coolLength;
 
     /// <summary>Whether magnification follows the keyboard selection (or a rename) rather than the pointer.</summary>
     private bool _keyboardFocus;
@@ -255,16 +254,7 @@ internal sealed class DesktopStrip : Canvas
     private int RowCount => _addItem is null ? _items.Count : _items.Count - 1;
 
     /// <summary>Gets the width the row of desktops may use: the strip, less the <c>+</c> pinned at its right end.</summary>
-    private double RowViewport => Math.Max(0, _width - AddWidth - AddInset);
-
-    /// <summary>Lets adding start again only after a moment, and shows it: <c>+</c> dims and refills.</summary>
-    /// <param name="length">How long until adding is possible again.</param>
-    public void CoolDownAdd(TimeSpan length)
-    {
-        _coolStart = Stopwatch.GetTimestamp();
-        _coolLength = length;
-        ApplyCooling();
-    }
+    private double RowViewport => Math.Max(0, _width - AddSize - AddInset);
 
     /// <summary>Gets how long expanding takes, so the window area can move in step.</summary>
     public static double ExpandDuration => ExpandMs;
@@ -704,7 +694,6 @@ internal sealed class DesktopStrip : Canvas
         // + is always there, pinned at the right end; at the limit it is dimmed and says why.
         _addItem = CreateAddItem(_state.CanAddDesktop);
         _items.Add(_addItem);
-        ApplyCooling(); // Still refilling after the add that led to this rebuild.
 
         if (_selected >= _items.Count)
         {
@@ -753,29 +742,6 @@ internal sealed class DesktopStrip : Canvas
         }
     }
 
-    /// <summary>Shows how long until + can add again: dimmed right after adding, refilling to full.</summary>
-    private void ApplyCooling()
-    {
-        if (_addItem is not { } add)
-        {
-            return;
-        }
-
-        double elapsed = _coolStart == 0 ? double.MaxValue : Stopwatch.GetElapsedTime(_coolStart).TotalMilliseconds;
-        double length = _coolLength.TotalMilliseconds;
-        foreach (var part in add.Glyphs)
-        {
-            if (elapsed >= length)
-            {
-                part.BeginAnimation(OpacityProperty, null);
-                part.Opacity = 1;
-                continue;
-            }
-
-            double from = 0.3 + (0.7 * elapsed / length);
-            part.BeginAnimation(OpacityProperty, new DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(length - elapsed)));
-        }
-    }
 
     private Item CreateDesktopItem(OverviewDesktop desktop)
     {
@@ -837,15 +803,14 @@ internal sealed class DesktopStrip : Canvas
         return item;
     }
 
+    /// <summary>
+    /// The + button: a round, glassy button with a single glyph that stays the same through the expand (no card picture
+    /// fading in), at the same size and place whatever the number of desktops.
+    /// </summary>
     private Item CreateAddItem(bool enabled)
     {
-        var pillGlyph = Glyph("", 12);
-        var pill = new Grid { Children = { pillGlyph } };
-        var faceGlyph = Glyph("", 20);
-        var face = new Grid { Width = AddWidth, Height = Math.Max(1, _cardHeight), Background = _theme.Surface, Children = { faceGlyph } };
-        var item = CreateItem(new StripTarget(true, default), null, pill, face, new Grid(), null, here: false, pinned: true);
-        item.Glyphs.Add(pillGlyph);
-        item.Glyphs.Add(faceGlyph);
+        var glyph = Glyph("", 15);
+        var item = CreateItem(new StripTarget(true, default), null, glyph, new Grid(), new Grid(), null, here: false, pinned: true);
         string name = enabled ? _text.NewDesktop : _text.MaximumReached;
         item.Container.ToolTip = name;
         AutomationProperties.SetName(item.Container, name);
@@ -1159,14 +1124,22 @@ internal sealed class DesktopStrip : Canvas
             Place(item, collapsed, expanded, p, eased);
         }
 
-        // + stays put at the right end, whatever the number of desktops or the scroll: a round + while collapsed, a
-        // narrow card as tall as the resting cards once expanded.
+        // + stays put at the right end, whatever the number of desktops or the scroll: a round button beside the names
+        // while collapsed, then a larger one centered on the cards' band (which is as tall as a card at its preferred
+        // size, so the same for any number of desktops).
         if (_addItem is { } add)
         {
-            double right = _width - AddInset;
-            var collapsed = new Rect(right - PillHeight, TopPadding, PillHeight, PillHeight);
-            var expanded = new Rect(right - AddWidth, TopPadding, AddWidth, _cardHeight);
-            Place(add, collapsed, expanded, p, eased);
+            double center = _width - AddInset - (AddSize / 2);
+            var collapsed = new Rect(center - (PillHeight / 2), TopPadding, PillHeight, PillHeight);
+            var expanded = new Rect(center - (AddSize / 2), TopPadding + ((_preferredHeight - AddSize) / 2), AddSize, AddSize);
+            var r = Lerp(collapsed, expanded, eased);
+            SetLeft(add.Container, r.X);
+            SetTop(add.Container, r.Y);
+            add.Container.Width = r.Width;
+            add.Container.Height = r.Height;
+            add.Container.CornerRadius = new CornerRadius(r.Width / 2);
+            add.Clip.Rect = new Rect(0, 0, r.Width, r.Height);
+            add.Clip.RadiusX = add.Clip.RadiusY = r.Width / 2;
             add.LabelHost.Opacity = 0;
             add.LabelHost.IsHitTestVisible = false;
         }
@@ -1582,6 +1555,12 @@ internal sealed class DesktopStrip : Canvas
         {
             var item = _items[i];
             bool marked = _highlight == item.Target || i == _selected;
+            if (item.Target.IsAdd)
+            {
+                StyleAdd(item, marked);
+                continue;
+            }
+
             item.Container.Background = item.Here ? _theme.AccentBrush : item.Hover || marked ? _theme.SurfaceHover : _theme.Surface;
             item.Container.BorderBrush = item.Here || marked ? _theme.AccentBrush : _theme.Stroke;
             item.Container.BorderThickness = new Thickness(item.Here || marked ? 2 : 1);
@@ -1607,6 +1586,37 @@ internal sealed class DesktopStrip : Canvas
                 AnimateScale(item, 1);
             }
         }
+    }
+
+    /// <summary>
+    /// + is glass rather than a card: a faint tint of the text color with a fine ring, so it sits lightly on any wallpaper
+    /// in light or dark mode. Pointing at it, selecting it or dragging a window over it fills it with the accent color
+    /// (as the strip's arrows do) and grows it a little. At the limit it stays faint and doesn't fill.
+    /// </summary>
+    private void StyleAdd(Item item, bool marked)
+    {
+        bool enabled = _state?.CanAddDesktop ?? false;
+        bool active = (item.Hover || marked) && enabled;
+        item.Container.Background = active ? _theme.AccentBrush : Tint(item.Hover || marked ? 0.2 : 0.1);
+        item.Container.BorderBrush = active ? _theme.AccentBrush : Tint(0.32);
+        item.Container.BorderThickness = new Thickness(1);
+        if (item.Pill is TextBlock glyph)
+        {
+            glyph.Foreground = active ? _theme.OnAccent : _theme.Text;
+        }
+
+        if (_reordering)
+        {
+            return;
+        }
+
+        AnimateScale(item, !IsExpanded ? 1 : _highlight == item.Target ? 1.12 : item.Hover && enabled ? 1.08 : 1);
+    }
+
+    private SolidColorBrush Tint(double alpha)
+    {
+        var color = _theme.Text.Color;
+        return Frozen(Color.FromArgb((byte)Math.Round(alpha * 255), color.R, color.G, color.B));
     }
 
     // ------------------------------------------------------------------ clicking and reordering (macOS: drag a card sideways)
@@ -1812,9 +1822,6 @@ internal sealed class DesktopStrip : Canvas
 
         /// <summary>Gets or sets the width the name gets, shortened when the names don't all fit.</summary>
         public double PillWidth { get; set; }
-
-        /// <summary>Gets the + glyphs, which dim and refill while adding cools down.</summary>
-        public List<UIElement> Glyphs { get; } = [];
 
         /// <summary>Gets or sets the desktop's name in the collapsed face (not for <c>+</c>).</summary>
         public TextBlock? Name { get; set; }

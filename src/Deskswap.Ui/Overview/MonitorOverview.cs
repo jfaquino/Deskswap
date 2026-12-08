@@ -136,7 +136,7 @@ internal sealed class MonitorOverview : Window
 
         _strip = new DesktopStrip(theme, text);
         _strip.DesktopClicked += (_, desktop) => _host.Actions.ShowDesktop(Monitor.Id, desktop, close: true);
-        _strip.AddClicked += (_, _) => _host.AddDesktop(Monitor.Id);
+        _strip.AddClicked += (_, _) => _host.Actions.AddDesktop(Monitor.Id);
         _strip.RemoveClicked += (_, desktop) => _host.Actions.RemoveDesktop(desktop, Monitor.Id);
         _strip.Renamed += (_, e) => _host.Actions.RenameDesktop(e.Desktop, e.Name);
         _strip.RenameEnded += (_, _) => Keyboard.Focus(_root);
@@ -222,10 +222,6 @@ internal sealed class MonitorOverview : Window
 
     /// <summary>Gets the desktop selected in the strip with the keyboard, or else the one shown here.</summary>
     public DesktopId FocusedDesktop => _stripFocused && _strip.SelectedTarget is { IsAdd: false } target ? target.Desktop : Monitor.Shown;
-
-    /// <summary>Shows on the strip's <c>+</c> that adding waits a moment after the last add.</summary>
-    /// <param name="length">How long until adding is possible again.</param>
-    internal void CoolDownAdd(TimeSpan length) => _strip.CoolDownAdd(length);
 
     /// <summary>Shows the overview.</summary>
     /// <param name="state">What to show.</param>
@@ -621,7 +617,7 @@ internal sealed class MonitorOverview : Window
             switch (_strip.SelectedTarget)
             {
                 case { IsAdd: true }:
-                    _host.AddDesktop(Monitor.Id);
+                    _host.Actions.AddDesktop(Monitor.Id);
                     break;
                 case { } target:
                     _host.Actions.ShowDesktop(Monitor.Id, target.Desktop, close: true);

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Deskswap.Core;
@@ -15,15 +14,6 @@ public sealed class OverviewHost : IDisposable
 {
     /// <summary>A dragged window shrinks a little, like a lifted card.</summary>
     private const double DragScale = 0.95;
-
-    /// <summary>
-    /// How soon a desktop can be added after the last one. Adding hides and shows windows and rebuilds every strip, so a
-    /// held key or a burst of clicks shouldn't queue up a run of them; one deliberate add after another still works.
-    /// </summary>
-    private static readonly TimeSpan AddCooldown = TimeSpan.FromMilliseconds(800);
-
-    private readonly Cooldown _addCooldown = new(AddCooldown);
-    private readonly long _epoch = Stopwatch.GetTimestamp();
 
     private readonly OverviewText _text;
     private readonly Dictionary<MonitorId, MonitorOverview> _windows = [];
@@ -390,25 +380,6 @@ public sealed class OverviewHost : IDisposable
     }
 
     /// <summary>
-    /// Adds a desktop (from the strip's <c>+</c>, Enter on it or Ctrl+N) unless one was just added; every strip's <c>+</c>
-    /// then shows the wait.
-    /// </summary>
-    internal void AddDesktop(MonitorId monitor)
-    {
-        if (!_addCooldown.TryStart(Stopwatch.GetElapsedTime(_epoch)))
-        {
-            return;
-        }
-
-        foreach (var window in _windows.Values)
-        {
-            window.CoolDownAdd(AddCooldown);
-        }
-
-        Actions.AddDesktop(monitor);
-    }
-
-    /// <summary>
     /// Esc from the keyboard hook: cancels a rename or a drag, otherwise closes the overview. Works whichever window
     /// has the keyboard.
     /// </summary>
@@ -480,7 +451,7 @@ public sealed class OverviewHost : IDisposable
             case Key.N when ctrl:
                 if (!e.IsRepeat)
                 {
-                    AddDesktop(window.Monitor.Id); // Holding the keys adds one desktop, not one per repeat.
+                    Actions.AddDesktop(window.Monitor.Id); // Holding the keys adds one desktop, not one per repeat.
                 }
 
                 break;
