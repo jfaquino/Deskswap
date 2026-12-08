@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using Deskswap.App.Resources;
 using Deskswap.Core;
 using Deskswap.Platform;
 using Deskswap.Ui.Overview;
+using Deskswap.Ui.Slide;
 
 namespace Deskswap.App;
 
@@ -134,6 +136,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <summary>Opens the overview on every monitor (<c>Win+Tab</c>, tray click), or closes it.</summary>
     public void ToggleOverview()
     {
+        FinishSlides(); // Win+Tab during a slide: the overview's first frame is the screen as it really is.
         if (IsOverviewOpen && !Overview.IsAppView)
         {
             Dismiss();
@@ -169,7 +172,7 @@ internal sealed partial class DeskswapController : IOverviewActions
             _wallpapers = Wallpapers.Read(_layout);
 
             // Deskswap's windows are visible to screenshots and recordings, so its own snapshot waits until they're gone.
-            if (_indicators.HideAll() | wasShown)
+            if (_indicators.HideAll() | wasShown || CoverMayBeOnScreen)
             {
                 ScreenCapture.WaitForCompositor();
             }
@@ -342,6 +345,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// </summary>
     public void ToggleAppWindows()
     {
+        FinishSlides();
         if (IsOverviewOpen && Overview.IsAppView)
         {
             Dismiss();
@@ -383,7 +387,7 @@ internal sealed partial class DeskswapController : IOverviewActions
                 Overview.Close(animate: false);
             }
 
-            if (_indicators.HideAll() | wasShown)
+            if (_indicators.HideAll() | wasShown || CoverMayBeOnScreen)
             {
                 ScreenCapture.WaitForCompositor();
             }
@@ -501,30 +505,38 @@ internal sealed partial class DeskswapController : IOverviewActions
 
     /// <summary>
     /// Takes a picture of each monitor whose desktop is about to be hidden and keeps each of its windows' part, for
-    /// that desktop's card in the overview (overview-ux.md §9). Call before applying changes. Monitors under the
-    /// overview keep the pictures taken as it opened; indicators on screen are left out of the capture.
+    /// that desktop's card in the overview (overview-ux.md §9); and covers each monitor that slides with its picture
+    /// (design §6.2). Call before applying changes. Monitors under the overview keep the pictures taken as it opened;
+    /// indicators on screen are left out of the capture, and a slide still on screen is taken away first.
     /// </summary>
-    private void CaptureOutgoingDesktops(PoolChanges changes)
+    /// <remarks>
+    /// One capture serves both: a sliding monitor's picture is full size, and the card pictures are cut from a smaller
+    /// copy of it once the switch is done (<see cref="CutPendingPictures"/>), so they never delay the switch. Without a
+    /// slide, the capture is card-sized as before and costs nothing more.
+    /// </remarks>
+    /// <returns>Card pictures still to cut out of slide pictures after the switch; the caller disposes them.</returns>
+    private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides)
     {
-        if (changes.Hide.Count == 0)
-        {
-            return;
-        }
-
-        var monitors = _layout.Monitors
+        var pending = new List<PendingPictures>();
+        var forCards = changes.Hide.Count == 0 ? [] : _layout.Monitors
             .Where(m => !_picturedByOverview.Contains(m.Id)
                 && _lastShown.TryGetValue(m.Id, out var before) && before != _pool.GetShownDesktop(m.Id))
-            .ToList();
+            .Select(m => m.Id)
+            .ToHashSet();
+        var monitors = _layout.Monitors.Where(m => forCards.Contains(m.Id) || slides.Exists(s => s.Monitor == m.Id)).ToList();
         if (monitors.Count == 0)
         {
-            return;
+            return pending;
         }
+
+        var covers = new List<SlideCover>(); // Slides still on screen carry on or are gone (Apply); either way, out of captures.
+        long capturedFrom = Stopwatch.GetTimestamp();
 
         // Only for this snapshot: screenshots and recordings still see the indicators.
         bool hidIndicators = _indicators.SetHiddenFromCapture(true);
         try
         {
-            if (hidIndicators)
+            if (hidIndicators || CoverMayBeOnScreen)
             {
                 ScreenCapture.WaitForCompositor();
             }
@@ -532,11 +544,49 @@ internal sealed partial class DeskswapController : IOverviewActions
             var hiding = changes.Hide.ToHashSet();
             foreach (var monitor in monitors)
             {
-                if (ScreenCapture.Capture(monitor.Bounds, SnapshotWidth) is { } snapshot)
+                var windows = forCards.Contains(monitor.Id)
+                    ? WindowFrames(hiding.Where(w => _layout.MonitorOf((nint)w.Handle)?.Id == monitor.Id))
+                    : [];
+
+                // The work area only: the taskbar stays where it is while the desktop slides.
+                var slide = slides.Find(s => s.Monitor == monitor.Id);
+                if (slide is not null && ScreenImage.Capture(monitor.WorkArea) is { } picture)
                 {
-                    RememberWindowImages(snapshot, monitor, hiding.Where(w => _layout.MonitorOf((nint)w.Handle)?.Id == monitor.Id));
+                    // In a swap the desktop travels to the other monitor, if that one is covered too.
+                    ScreenRect? travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other)
+                        && _layout.TryGet(other, out var destination)
+                        ? destination.WorkArea
+                        : null;
+                    covers.Add(new SlideCover(picture, slide.Direction, travelTo));
+                    if (windows.Count > 0)
+                    {
+                        pending.Add(new PendingPictures(picture.Retain(), windows));
+                    }
+                }
+                else if (windows.Count > 0 && ScreenCapture.Capture(monitor.Bounds, SnapshotWidth) is { } snapshot)
+                {
+                    CutWindowImages(snapshot, monitor.Bounds, windows);
                 }
             }
+
+            if (hidIndicators)
+            {
+                _indicators.SetHiddenFromCapture(false);
+                hidIndicators = false;
+            }
+
+            // The desktop arriving under the mouse (where the shortcut acted) crosses in front.
+            var acting = _layout.MonitorUnderCursor()?.WorkArea;
+            CoverForSlides([.. covers.OrderBy(c => c.TravelTo is { } to && to == acting)], capturedFrom);
+        }
+        catch
+        {
+            foreach (var item in pending)
+            {
+                item.Image.Dispose();
+            }
+
+            throw;
         }
         finally
         {
@@ -544,22 +594,46 @@ internal sealed partial class DeskswapController : IOverviewActions
             {
                 _indicators.SetHiddenFromCapture(false);
             }
+
+            foreach (var cover in covers)
+            {
+                cover.Image.Dispose(); // The covers hold their own references.
+            }
         }
+
+        return pending;
     }
 
     /// <summary>Cuts each window's visible frame out of a monitor image and keeps it as that window's picture.</summary>
-    private void RememberWindowImages(PixelImage capture, DisplayMonitor monitor, IEnumerable<WindowId> windows)
+    private void RememberWindowImages(PixelImage capture, DisplayMonitor monitor, IEnumerable<WindowId> windows) =>
+        CutWindowImages(capture, monitor.Bounds, WindowFrames(windows));
+
+    /// <summary>The visible frames of the windows that are on screen (not minimized or hidden).</summary>
+    private static List<(WindowId Window, ScreenRect Frame)> WindowFrames(IEnumerable<WindowId> windows)
     {
-        double scale = capture.Width / (double)Math.Max(1, monitor.Bounds.Width);
+        var frames = new List<(WindowId, ScreenRect)>();
         foreach (var window in windows)
         {
             nint handle = (nint)window.Handle;
-            if (WindowInspector.IsMinimized(handle) || !WindowInspector.IsVisible(handle) || !WindowInspector.TryGetFrame(handle, out var frame, out _))
+            if (!WindowInspector.IsMinimized(handle) && WindowInspector.IsVisible(handle) && WindowInspector.TryGetFrame(handle, out var frame, out _))
             {
-                continue;
+                frames.Add((window, frame));
             }
+        }
 
-            var relative = frame.Offset(-monitor.Bounds.Left, -monitor.Bounds.Top);
+        return frames;
+    }
+
+    /// <summary>Cuts windows' frames out of an image of a screen area and keeps each as that window's picture.</summary>
+    /// <param name="capture">The image.</param>
+    /// <param name="source">The screen area the image shows.</param>
+    /// <param name="frames">The windows and their frames on screen.</param>
+    private void CutWindowImages(PixelImage capture, ScreenRect source, List<(WindowId Window, ScreenRect Frame)> frames)
+    {
+        double scale = capture.Width / (double)Math.Max(1, source.Width);
+        foreach (var (window, frame) in frames)
+        {
+            var relative = frame.Offset(-source.Left, -source.Top);
             var area = new ScreenRect(
                 (int)(relative.Left * scale),
                 (int)(relative.Top * scale),
@@ -589,11 +663,11 @@ internal sealed partial class DeskswapController : IOverviewActions
 
     /// <summary>
     /// Takes a card-sized picture of the window in use, from the screen (it is in front, so that is its content).
-    /// Skipped while the overview or an indicator is on screen, which would be in the picture.
+    /// Skipped while the overview, an indicator or a slide is on screen, which would be in the picture.
     /// </summary>
     private void TakeActiveWindowPicture()
     {
-        if (IsPaused || _displaysSettling || _overview?.IsOnScreen == true || _indicators.AnyVisible)
+        if (IsPaused || _displaysSettling || _overview?.IsOnScreen == true || _indicators.AnyVisible || CoverMayBeOnScreen)
         {
             return;
         }

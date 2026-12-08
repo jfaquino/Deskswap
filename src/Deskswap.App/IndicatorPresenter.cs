@@ -49,6 +49,9 @@ internal sealed class IndicatorPresenter : IDisposable
     /// <returns><see langword="true"/> if one was on screen.</returns>
     public bool HideAll() => _host.HideAll();
 
+    /// <summary>Puts the indicators on screen back on top, e.g. above a slide that just covered a monitor.</summary>
+    public void BringToTop() => _host.BringToTop();
+
     /// <summary>
     /// Leaves the indicators on screen out of screen captures, or lets captures see them again. Used only around
     /// Deskswap's own snapshots, so screenshots and recordings show indicators as usual.

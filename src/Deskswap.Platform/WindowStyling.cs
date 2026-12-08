@@ -17,6 +17,16 @@ public static class WindowStyling
         _ = PInvoke.DwmSetWindowAttribute(new HWND(window), DWMWINDOWATTRIBUTE.DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(DWM_WINDOW_CORNER_PREFERENCE));
     }
 
+    /// <summary>Turns off Windows' own animation (a short fade) when a window is shown or hidden, or turns it back on.</summary>
+    /// <param name="window">The window handle; it may belong to another app.</param>
+    /// <param name="disabled">Whether to turn the animation off.</param>
+    /// <returns><see langword="true"/> if Windows accepted it.</returns>
+    public static unsafe bool SetTransitionsDisabled(nint window, bool disabled)
+    {
+        BOOL value = disabled;
+        return PInvoke.DwmSetWindowAttribute(new HWND(window), DWMWINDOWATTRIBUTE.DWMWA_TRANSITIONS_FORCEDISABLED, &value, (uint)sizeof(BOOL)).Succeeded;
+    }
+
     /// <summary>
     /// Keeps a window out of screen captures, or lets them see it again. Deskswap's windows are normally visible to
     /// screenshots and recordings; this is only for the moment Deskswap takes its own snapshot while one of them is
@@ -46,6 +56,20 @@ public static class WindowStyling
             bounds.Width,
             bounds.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+
+    /// <summary>Puts one of Deskswap's own windows on top of every other topmost window, where it is.</summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns><see langword="true"/> if it was moved.</returns>
+    public static bool BringToTop(nint window) =>
+        PInvoke.SetWindowPos(
+            new HWND(window),
+            HWND.HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
 
     /// <summary>Makes a window ignore the mouse and never take focus, e.g. the drag preview.</summary>
     /// <param name="window">The window handle.</param>

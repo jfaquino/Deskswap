@@ -27,4 +27,10 @@ public sealed record DeskswapSettings
 
     /// <summary>Gets what the overview shows for minimized windows.</summary>
     public MinimizedWindowPreview MinimizedWindows { get; init; } = MinimizedWindowPreview.LastContent;
+
+    /// <summary>
+    /// Gets a value indicating whether a monitor's content slides when it switches desktops from a shortcut
+    /// (design §6.2). With Windows "Animation effects" off it is a short fade instead.
+    /// </summary>
+    public bool SlideAnimation { get; init; } = true;
 }

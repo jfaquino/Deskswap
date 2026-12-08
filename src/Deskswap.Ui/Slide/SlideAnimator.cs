@@ -1,0 +1,900 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows;
+using Deskswap.Core;
+using Deskswap.Platform;
+using Deskswap.Ui.Overview;
+
+namespace Deskswap.Ui.Slide;
+
+/// <summary>A monitor's picture to slide away: what it showed right before it switched desktops.</summary>
+/// <param name="Image">The picture, of the monitor's work area (the taskbar stays put).</param>
+/// <param name="Direction">Which way it moves.</param>
+/// <param name="TravelTo">
+/// In a swap, the work area of the monitor this desktop goes to: the picture travels there instead of sliding.
+/// </param>
+public sealed record SlideCover(ScreenImage Image, SlideDirection Direction, ScreenRect? TravelTo = null);
+
+/// <summary>A monitor about to switch again while it slides: its slide may carry on instead of starting over.</summary>
+/// <param name="Area">The monitor's work area.</param>
+/// <param name="Direction">Which way the new switch slides.</param>
+public readonly record struct SlideContinuation(ScreenRect Area, SlideDirection Direction);
+
+/// <summary>
+/// The slide animation when a monitor switches desktops from a shortcut (design §6.2, overview-ux.md §7), as on macOS:
+/// the old desktop slides out while the new one slides in beside it.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Before the switch, each switching monitor is covered with its own picture (<see cref="Cover"/>), so the switch
+/// happens underneath at full speed. After it (<see cref="Start"/>), the new desktop is given a couple of frames to
+/// paint, then captured from under the covers (they are left out of captures) and shown beside the old picture; both
+/// then slide together. The caller turns off Windows' own fade of the windows it hides and shows for the switch, or the
+/// capture would catch them half faded. Once in place, the new desktop's picture dissolves into the real desktop
+/// (<see cref="SettleMs"/>), so an app that repainted meanwhile never pops. If the new desktop can't be captured, the
+/// pictures slide off on their own, uncovering it. With Windows "Animation effects" off the old picture fades instead,
+/// in half the time.
+/// </para>
+/// <para>
+/// Each monitor's pictures form a row that scrolls. Switching again the same way while it slides
+/// (<see cref="ContinueOrFinish"/>, a shortcut pressed repeatedly or held) doesn't start over: the next desktop is
+/// captured and joins the end of the row, and the row carries on from where it is, at speed, to the new desktop. A
+/// desktop passed before its picture was taken is skipped. Anything else ends the slide at once.
+/// </para>
+/// <para>
+/// A swap looks different, so it is clear the two desktops changed places: both monitors go dark (a black backdrop)
+/// and each desktop's picture travels across to the other monitor, the two crossing on the way, then dissolves into
+/// the real desktop there. The pictures are the ones taken before the switch: nothing is captured after it.
+/// </para>
+/// <para>
+/// It is purely cosmetic: it never takes focus or the mouse, never delays the switch, and <see cref="FinishAll"/>
+/// removes it at once. The covers live on a thread of their own that moves them once per frame the compositor draws
+/// (<c>DwmFlush</c>), like the overview's live previews (overview-ux.md §9), so work on the UI thread never makes them
+/// stutter. Use the public members from the UI thread; events are raised there too.
+/// </para>
+/// </remarks>
+public sealed class SlideAnimator : IDisposable
+{
+    /// <summary>How long the UI thread waits for the slide thread; past this, the slide is given up, never the switch.</summary>
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>A cover whose switch hasn't started by then is removed (e.g. the switch failed after covering).</summary>
+    private const double MaxCoveredMs = 1000;
+
+    /// <summary>
+    /// Once the switch has landed, the new desktop's windows get at least this long, and two frames, to paint before it
+    /// is captured.
+    /// </summary>
+    private const double PaintDelayMs = 30;
+
+    private const int PaintDelayFrames = 2;
+
+    /// <summary>How long the new desktop's picture takes to dissolve into the real desktop once it is in place.</summary>
+    private const double SettleMs = 100;
+
+    /// <summary>
+    /// The longest wait for the switch to land: an app that doesn't hide or show its window by then (it isn't
+    /// responding) is captured as it is, so the slide never hangs on it.
+    /// </summary>
+    private const double MaxLandingMs = 250;
+
+    /// <summary>
+    /// The longest a carried-on slide waits for a picture of its new desktop: switching faster than the switches land
+    /// (a held key) would otherwise keep restarting the wait, and the row would stand still until the key is let go.
+    /// </summary>
+    private const double MaxAwaitingMs = 150;
+
+    private readonly Lock _gate = new();
+    private readonly Queue<Command> _commands = [];
+    private readonly AutoResetEvent _wake = new(initialState: false);
+    private readonly SynchronizationContext? _ui;
+    private readonly List<Active> _active = []; // Slide thread only.
+    private FrameTiming _timing = new(); // Slide thread only.
+    private string? _captureNote; // Slide thread only.
+    private int _carriedOn; // Slide thread only: switches that carried a slide on, for the log.
+    private Thread? _thread;
+    private volatile int _onScreen;
+    private volatile bool _awaitingCapture;
+    private volatile bool _stopping;
+    private bool _disposed;
+
+    /// <summary>Initializes a new instance of the <see cref="SlideAnimator"/> class.</summary>
+    /// <param name="ui">The UI thread's context, where events are raised.</param>
+    public SlideAnimator(SynchronizationContext? ui) => _ui = ui;
+
+    /// <summary>Raised after each animation with how smoothly it ran (frame times), for the log.</summary>
+    public event EventHandler<string>? Measured;
+
+    /// <summary>
+    /// Raised once the new desktops have been captured from under the covers (or that was given up): Deskswap's other
+    /// windows left out of captures for it can be seen by captures again, and the switch has landed.
+    /// </summary>
+    public event EventHandler? NewDesktopsCaptured;
+
+    /// <summary>Raised if the slide thread failed; its covers are gone by then.</summary>
+    public event EventHandler<Exception>? Failed;
+
+    /// <summary>Gets a value indicating whether a cover is on screen.</summary>
+    public bool IsActive => _onScreen > 0;
+
+    /// <summary>
+    /// Gets a value indicating whether a slide still has to capture its new desktop: until then, Deskswap's windows on
+    /// screen must be left out of captures (<see cref="NewDesktopsCaptured"/> says when that is over).
+    /// </summary>
+    public bool AwaitsNewDesktopCapture => _awaitingCapture;
+
+    /// <summary>Gets a value indicating whether the slides use the new desktop's picture, which is captured after the switch.</summary>
+    public static bool CapturesNewDesktop => SystemParameters.ClientAreaAnimation;
+
+    /// <summary>
+    /// Covers each monitor with its picture, now, above every normal window. Returns once they are on screen, so the
+    /// switch that follows happens underneath them.
+    /// </summary>
+    /// <param name="covers">The pictures; each cover takes its own reference to its picture.</param>
+    /// <returns>How many covers are on screen.</returns>
+    public int Cover(IReadOnlyList<SlideCover> covers)
+    {
+        ArgumentNullException.ThrowIfNull(covers);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (covers.Count == 0)
+        {
+            return 0;
+        }
+
+        bool fade = !CapturesNewDesktop; // Reduced motion (overview-ux.md §7, §8).
+        int shown = 0;
+        bool done = Run(() =>
+        {
+            long now = Stopwatch.GetTimestamp();
+            ScreenCover? lowestTraveller = null;
+            var travellers = new List<Active>();
+            foreach (var request in covers)
+            {
+                var travelTo = fade ? null : request.TravelTo;
+
+                // Left out of captures, so the new desktop can be captured from under it. Not changed later in the
+                // slide: changing it can make the window blink. A swap's pictures capture nothing.
+                if (ScreenCover.Show(request.Image, hiddenFromCapture: !fade && travelTo is null) is { } cover)
+                {
+                    var active = new Active(cover, request.Direction, fade, now)
+                    {
+                        TravelTo = travelTo,
+                        AwaitingCapture = !fade && travelTo is null,
+                        AwaitingSince = now,
+                    };
+                    _active.Add(active);
+                    shown++;
+                    if (travelTo is not null)
+                    {
+                        lowestTraveller ??= cover;
+                        travellers.Add(active);
+                    }
+                }
+            }
+
+            // The stage under the travelling pictures, below all of them (later covers go on top), so it never shows
+            // before they do.
+            foreach (var active in travellers)
+            {
+                active.Backdrop = ScreenCover.ShowBackdrop(active.Area, below: lowestTraveller);
+            }
+
+            _onScreen = _active.Count;
+            UpdateAwaitingCapture();
+        });
+        return done ? shown : 0;
+    }
+
+    /// <summary>
+    /// Right before a switch, while slides may be on screen: each slide on a monitor that is about to switch again the
+    /// same way carries on (the switch's new desktop will join its row); every other slide is removed at once. Returns
+    /// once that is done, so the switch happens under the slides that carry on.
+    /// </summary>
+    /// <param name="next">The monitors about to switch, and which way each slides.</param>
+    /// <returns>
+    /// The work areas whose slide carries on: they need no new cover. <see cref="Start"/> is still to be called after
+    /// the switch.
+    /// </returns>
+    public (IReadOnlySet<ScreenRect> CarriedOn, bool Removed) ContinueOrFinish(IReadOnlyList<SlideContinuation> next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        var carriedOn = new HashSet<ScreenRect>();
+        if (_disposed || !IsActive)
+        {
+            return (carriedOn, FinishAll());
+        }
+
+        bool removed = false;
+        Run(() =>
+        {
+            long now = Stopwatch.GetTimestamp();
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                var active = _active[i];
+                bool same = next.Contains(new SlideContinuation(active.Area, active.Direction));
+                if (same && active.CarryOn(now))
+                {
+                    carriedOn.Add(active.Area);
+                    _carriedOn++;
+                }
+                else
+                {
+                    removed = true;
+                    Remove(i);
+                }
+            }
+
+            _onScreen = _active.Count;
+            UpdateAwaitingCapture();
+            if (_active.Count == 0)
+            {
+                Report(cutShort: true);
+            }
+        });
+        return (carriedOn, removed);
+    }
+
+    /// <summary>
+    /// Starts the slides: call right after the switch. The new desktop is captured once the switch has landed: hiding
+    /// and showing windows is asynchronous (each app does it when it gets to it), so until then the screen can still
+    /// show windows of the old desktop, or windows of the new one not shown, moved or painted yet.
+    /// </summary>
+    /// <param name="hidden">The windows the switch hid.</param>
+    /// <param name="shown">The windows the switch showed.</param>
+    public void Start(IReadOnlyList<WindowId> hidden, IReadOnlyList<WindowId> shown)
+    {
+        ArgumentNullException.ThrowIfNull(hidden);
+        ArgumentNullException.ThrowIfNull(shown);
+        if (_disposed || !IsActive)
+        {
+            return;
+        }
+
+        var landing = new Landing([.. hidden], [.. shown]);
+        Post(() =>
+        {
+            long now = Stopwatch.GetTimestamp();
+            foreach (var active in _active.Where(a => a.StartedAt == 0))
+            {
+                active.StartedAt = now;
+                active.Landing = landing;
+            }
+        });
+    }
+
+    /// <summary>
+    /// Removes every cover now, wherever its animation is (the overview opening, pause, an error, another kind of
+    /// switch). Returns once they are gone.
+    /// </summary>
+    /// <returns><see langword="true"/> if one was on screen (it may still be in the last frame drawn).</returns>
+    public bool FinishAll()
+    {
+        bool pending;
+        lock (_gate)
+        {
+            pending = _commands.Count > 0;
+        }
+
+        if (_disposed || (!IsActive && !pending))
+        {
+            return false;
+        }
+
+        bool any = false;
+        Run(() =>
+        {
+            any = _active.Count > 0;
+            RemoveAll();
+        });
+        return any;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _stopping = true;
+        _wake.Set();
+        _thread?.Join(CommandTimeout);
+        _wake.Dispose();
+    }
+
+    /// <summary>Runs an action on the slide thread and waits for it, at most <see cref="CommandTimeout"/>.</summary>
+    private bool Run(Action action)
+    {
+        using var command = new Command(action);
+        Enqueue(command);
+        return command.Done.Wait(CommandTimeout);
+    }
+
+    private void Post(Action action) => Enqueue(new Command(action));
+
+    private void Enqueue(Command command)
+    {
+        lock (_gate)
+        {
+            _commands.Enqueue(command);
+        }
+
+        EnsureThread();
+        _wake.Set();
+    }
+
+    private void EnsureThread()
+    {
+        if (_thread is not null)
+        {
+            return;
+        }
+
+        _thread = new Thread(Loop)
+        {
+            IsBackground = true,
+            Name = "Deskswap slide",
+            Priority = ThreadPriority.AboveNormal,
+        };
+        _thread.Start();
+    }
+
+    private void Loop()
+    {
+        while (!_stopping)
+        {
+            try
+            {
+                RunCommands();
+                if (_active.Count == 0)
+                {
+                    _wake.WaitOne();
+                    continue;
+                }
+
+                ScreenCover.PumpMessages();
+                long now = Stopwatch.GetTimestamp();
+                var step = Step(now);
+                _onScreen = _active.Count;
+                if (step == StepResult.Moved)
+                {
+                    _timing.Frame(now);
+                    _timing.Work(Stopwatch.GetTimestamp() - now);
+                    if (_active.Count == 0)
+                    {
+                        Report(cutShort: false);
+                    }
+                }
+
+                if (step == StepResult.Idle)
+                {
+                    _wake.WaitOne(4); // Covered, waiting for the switch to finish: keep handling window messages.
+                }
+                else
+                {
+                    ScreenCapture.WaitForCompositor(); // One step per composed frame.
+                }
+            }
+#pragma warning disable CA1031 // Any failure must take the covers off the screen; an exception here would end the process.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                RemoveAll();
+                _ui?.Post(_ => Failed?.Invoke(this, ex), null);
+            }
+        }
+
+        RemoveAll();
+    }
+
+    private void RunCommands()
+    {
+        while (true)
+        {
+            Command? command;
+            lock (_gate)
+            {
+                if (!_commands.TryDequeue(out command))
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                command.Action();
+            }
+            finally
+            {
+                command.Complete();
+            }
+        }
+    }
+
+    /// <summary>Takes each slide one frame along; removes those that are done.</summary>
+    private StepResult Step(long now)
+    {
+        var result = StepResult.Idle;
+
+        // Started slides wait for the switch to land and the new desktop to paint, then capture it, all monitors at once.
+        var waiting = _active.Where(a => a.StartedAt != 0 && a.AwaitingCapture).ToList();
+        if (waiting.Count > 0)
+        {
+            foreach (var active in waiting.Where(a => a.LandedAt == 0))
+            {
+                if (active.Landing?.HasLanded() != false
+                    || Stopwatch.GetElapsedTime(active.StartedAt, now).TotalMilliseconds >= MaxLandingMs)
+                {
+                    active.LandedAt = now;
+                }
+            }
+
+            if (waiting.TrueForAll(a => (a.LandedAt != 0 && a.FramesWaited >= PaintDelayFrames
+                    && Stopwatch.GetElapsedTime(a.LandedAt, now).TotalMilliseconds >= PaintDelayMs)
+                || Stopwatch.GetElapsedTime(a.AwaitingSince, now).TotalMilliseconds >= MaxAwaitingMs))
+            {
+                // Capturing takes a frame or more: motion goes on from the next frame, timed from there.
+                CaptureNewDesktops(waiting);
+                return StepResult.Waiting;
+            }
+
+            foreach (var active in waiting.Where(a => a.LandedAt != 0))
+            {
+                active.FramesWaited++;
+            }
+
+            result = StepResult.Waiting;
+        }
+
+        for (int i = _active.Count - 1; i >= 0; i--)
+        {
+            var active = _active[i];
+            if (active.StartedAt == 0 && Stopwatch.GetElapsedTime(active.CoveredAt, now).TotalMilliseconds > MaxCoveredMs)
+            {
+                Remove(i); // Its switch never came.
+                continue;
+            }
+
+            if (active.Fade)
+            {
+                if (active.StartedAt != 0)
+                {
+                    result = StepResult.Moved;
+                    if (StepFade(active, now))
+                    {
+                        Remove(i);
+                    }
+                }
+
+                continue;
+            }
+
+            if (active.TravelTo is { } target)
+            {
+                if (active.StartedAt != 0)
+                {
+                    result = StepResult.Moved;
+                    if (StepTravel(active, target, now))
+                    {
+                        Remove(i);
+                    }
+                }
+
+                continue;
+            }
+
+            if (active.MotionStart == 0 && active.To == active.Position)
+            {
+                continue; // Covered, waiting for its new desktop's picture.
+            }
+
+            result = StepResult.Moved;
+            if (StepRow(active, now))
+            {
+                Remove(i);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Moves a row of pictures one frame along; returns <see langword="true"/> when it is done.</summary>
+    private static bool StepRow(Active active, long now)
+    {
+        if (active.MotionStart == 0)
+        {
+            active.MotionStart = now; // Timed from its first frame, so a late start never skips ahead.
+        }
+
+        double elapsed = Stopwatch.GetElapsedTime(active.MotionStart, now).TotalMilliseconds;
+        if (elapsed < DesktopSlides.DurationMs)
+        {
+            double progress = DesktopSlides.Progress(elapsed, DesktopSlides.DurationMs, active.Glides);
+            active.Position = active.From + (progress * (active.To - active.From));
+            active.PlaceRow();
+            return false;
+        }
+
+        active.Position = active.To;
+        if (active.Uncovering)
+        {
+            return true; // Slid off: the real desktop is there.
+        }
+
+        active.PlaceRow();
+        if (active.AwaitingCapture)
+        {
+            return false; // In place; the next desktop is on its way.
+        }
+
+        // In place: the picture that landed dissolves into the real desktop under it.
+        active.DropPassedPictures();
+        double settled = (elapsed - DesktopSlides.DurationMs) / SettleMs;
+        if (settled >= 1)
+        {
+            return true;
+        }
+
+        active.Pictures[^1].SetOpacity((byte)Math.Round(255 * (1 - settled)));
+        active.Settling = true;
+        return false;
+    }
+
+    /// <summary>Moves a swap's picture one frame along its way to the other monitor; returns <see langword="true"/> when done.</summary>
+    private static bool StepTravel(Active active, ScreenRect target, long now)
+    {
+        if (active.MotionStart == 0)
+        {
+            active.MotionStart = now;
+        }
+
+        double elapsed = Stopwatch.GetElapsedTime(active.MotionStart, now).TotalMilliseconds;
+        var picture = active.Pictures[0];
+        var from = active.Area;
+        int toLeft = target.Left + ((target.Width - from.Width) / 2); // Centre to centre.
+        int toTop = target.Top + ((target.Height - from.Height) / 2);
+        double progress = DesktopSlides.Progress(elapsed, DesktopSlides.DurationMs);
+        picture.MoveTo(
+            from.Left + (int)Math.Round(progress * (toLeft - from.Left)),
+            from.Top + (int)Math.Round(progress * (toTop - from.Top)));
+        if (elapsed < DesktopSlides.DurationMs)
+        {
+            return false;
+        }
+
+        // Landed over the stage: it goes now, or dissolving over it would dim the picture.
+        active.Backdrop?.Dispose();
+        active.Backdrop = null;
+        double settled = (elapsed - DesktopSlides.DurationMs) / SettleMs;
+        if (settled >= 1)
+        {
+            return true;
+        }
+
+        picture.SetOpacity((byte)Math.Round(255 * (1 - settled)));
+        return false;
+    }
+
+    /// <summary>Fades the old picture one frame; returns <see langword="true"/> when it is gone.</summary>
+    private static bool StepFade(Active active, long now)
+    {
+        if (active.MotionStart == 0)
+        {
+            active.MotionStart = now;
+        }
+
+        double t = Stopwatch.GetElapsedTime(active.MotionStart, now).TotalMilliseconds / DesktopSlides.FadeDurationMs;
+        if (t >= 1)
+        {
+            return true;
+        }
+
+        active.Pictures[0].SetOpacity((byte)Math.Round(255 * (1 - t)));
+        return false;
+    }
+
+    /// <summary>
+    /// Captures each sliding monitor's new desktop from under its cover and adds that picture to the end of its row,
+    /// just under the others, ready to slide in; the row then heads for it. A monitor whose capture fails just
+    /// uncovers its new desktop.
+    /// </summary>
+    private void CaptureNewDesktops(List<Active> waiting)
+    {
+        long from = Stopwatch.GetTimestamp();
+        foreach (var active in waiting)
+        {
+            active.AwaitingCapture = false;
+            ScreenCover? incoming = null;
+            if (ScreenImage.Capture(active.Area) is { } image)
+            {
+                using (image)
+                {
+                    active.DropPassedPictures();
+                    incoming = ScreenCover.Show(
+                        image,
+                        active.OffsetOf(active.Pictures.Count),
+                        below: active.Pictures[0],
+                        hiddenFromCapture: true);
+                }
+            }
+
+            if (incoming is not null)
+            {
+                active.Pictures.Add(incoming);
+                active.HeadFor(active.Pictures.Count - 1);
+            }
+            else
+            {
+                active.Uncovering = true;
+                active.HeadFor(active.Pictures.Count); // Every picture slides off.
+            }
+        }
+
+        _captureNote = string.Create(
+            CultureInfo.InvariantCulture,
+            $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.");
+        UpdateAwaitingCapture();
+    }
+
+    private void Remove(int index)
+    {
+        var active = _active[index];
+        active.Dispose();
+        _active.RemoveAt(index);
+        UpdateAwaitingCapture();
+    }
+
+    private void RemoveAll()
+    {
+        for (int i = _active.Count - 1; i >= 0; i--)
+        {
+            Remove(i);
+        }
+
+        _onScreen = 0;
+        Report(cutShort: true);
+    }
+
+    /// <summary>
+    /// Notes whether a slide still has to capture its new desktop; says so on the UI thread when that is over.
+    /// </summary>
+    private void UpdateAwaitingCapture()
+    {
+        bool awaiting = _active.Exists(a => a.AwaitingCapture);
+        if (_awaitingCapture && !awaiting)
+        {
+            _ui?.Post(_ => NewDesktopsCaptured?.Invoke(this, EventArgs.Empty), null);
+        }
+
+        _awaitingCapture = awaiting;
+    }
+
+    /// <summary>Hands the frame times of the animation that just ended to the UI thread, for the log.</summary>
+    private void Report(bool cutShort)
+    {
+        string? note = _captureNote;
+        int carriedOn = _carriedOn;
+        _captureNote = null;
+        _carriedOn = 0;
+        if (_timing.Frames == 0)
+        {
+            return;
+        }
+
+        string report = _timing.Report(cutShort ? "Desktop slide (cut short)" : "Desktop slide");
+        if (carriedOn > 0)
+        {
+            report = string.Create(CultureInfo.InvariantCulture, $"{report} Carried on through {carriedOn} more switches.");
+        }
+
+        if (note is not null)
+        {
+            report = $"{report} Last {char.ToLowerInvariant(note[0])}{note[1..]}";
+        }
+
+        _timing = new FrameTiming();
+        _ui?.Post(_ => Measured?.Invoke(this, report), null);
+    }
+
+    private enum StepResult
+    {
+        /// <summary>Nothing moving: covered, waiting for a switch or a capture.</summary>
+        Idle,
+
+        /// <summary>Waiting for the new desktop to paint, or capturing it.</summary>
+        Waiting,
+
+        /// <summary>A slide or fade moved one frame.</summary>
+        Moved,
+    }
+
+    /// <summary>One monitor's slide: its row of pictures (or a swap's or a fade's single picture) and where it is.</summary>
+    private sealed class Active(ScreenCover first, SlideDirection direction, bool fade, long coveredAt) : IDisposable
+    {
+        /// <summary>
+        /// Gets the pictures in a row, the first one where the slide began; the row scrolls toward the last (it moves
+        /// left for <see cref="SlideDirection.Left"/>). A swap or a fade has just one.
+        /// </summary>
+        public List<ScreenCover> Pictures { get; } = [first];
+
+        public ScreenRect Area { get; } = first.Area;
+
+        public SlideDirection Direction { get; } = direction;
+
+        public bool Fade { get; } = fade;
+
+        /// <summary>Gets the work area a swap's picture travels to; <see langword="null"/> when it slides.</summary>
+        public ScreenRect? TravelTo { get; init; }
+
+        /// <summary>Gets or sets the black stage under a swap's picture, over the monitor it leaves.</summary>
+        public ScreenCover? Backdrop { get; set; }
+
+        /// <summary>Gets or sets when it was covered, or carried on: its switch must come within a second of that.</summary>
+        public long CoveredAt { get; set; } = coveredAt;
+
+        /// <summary>Gets or sets a value indicating whether a switch's new desktop is still to be captured.</summary>
+        public bool AwaitingCapture { get; set; }
+
+        /// <summary>Gets or sets since when a new desktop has been awaited, through every switch carried on meanwhile.</summary>
+        public long AwaitingSince { get; set; }
+
+        /// <summary>Gets or sets when the switch was done; 0 until then.</summary>
+        public long StartedAt { get; set; }
+
+        /// <summary>Gets or sets what the switch changed, to tell when it has landed.</summary>
+        public Landing? Landing { get; set; }
+
+        /// <summary>Gets or sets when the switch had landed (or the wait for it was given up); 0 until then.</summary>
+        public long LandedAt { get; set; }
+
+        /// <summary>Gets or sets how many frames were drawn since it landed.</summary>
+        public int FramesWaited { get; set; }
+
+        /// <summary>Gets or sets how far the row has scrolled, in pixels (a picture's width per picture).</summary>
+        public double Position { get; set; }
+
+        /// <summary>Gets or sets where the current motion started and where it ends, in the same pixels.</summary>
+        public double From { get; set; }
+
+        /// <summary>Gets or sets where the current motion ends.</summary>
+        public double To { get; set; }
+
+        /// <summary>Gets or sets when the current motion's first frame was; 0 before it moves.</summary>
+        public long MotionStart { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the current motion carries on at speed from one before.</summary>
+        public bool Glides { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the picture that landed is dissolving.</summary>
+        public bool Settling { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the new desktop couldn't be captured: the row slides off.</summary>
+        public bool Uncovering { get; set; }
+
+        private int Width => Area.Width;
+
+        /// <summary>Gets where a picture of the row sits, as an offset for <see cref="ScreenCover.Slide"/>.</summary>
+        public int OffsetOf(int index)
+        {
+            int sign = Direction == SlideDirection.Left ? -1 : 1;
+            return (int)Math.Round(sign * (Position - (index * (double)Width)));
+        }
+
+        /// <summary>Puts every picture of the row where the scroll position says.</summary>
+        public void PlaceRow()
+        {
+            for (int i = 0; i < Pictures.Count; i++)
+            {
+                Pictures[i].Slide(OffsetOf(i));
+            }
+        }
+
+        /// <summary>Starts moving toward a picture of the row (from the next frame), at speed if it was moving.</summary>
+        public void HeadFor(int index)
+        {
+            Glides = MotionStart != 0 && Position != To;
+            From = Position;
+            To = index * (double)Width;
+            MotionStart = 0;
+        }
+
+        /// <summary>
+        /// Prepares to carry on with another switch the same way: its new desktop will be captured and join the row.
+        /// The row keeps moving meanwhile. Returns <see langword="false"/> if it can't (a swap, a fade, or sliding off).
+        /// </summary>
+        public bool CarryOn(long now)
+        {
+            if (Fade || TravelTo is not null || Uncovering)
+            {
+                return false;
+            }
+
+            if (Settling)
+            {
+                Settling = false;
+                Pictures[^1].SetOpacity(255); // Back to solid: the row moves on from it.
+            }
+
+            if (!AwaitingCapture)
+            {
+                AwaitingSince = now;
+            }
+
+            AwaitingCapture = true;
+            StartedAt = 0;
+            Landing = null;
+            LandedAt = 0;
+            FramesWaited = 0;
+            CoveredAt = now;
+            return true;
+        }
+
+        /// <summary>Removes the pictures the row has scrolled all the way past (they are off screen), keeping its place.</summary>
+        public void DropPassedPictures()
+        {
+            while (Pictures.Count > 1 && Position >= Width)
+            {
+                Pictures[0].Dispose();
+                Pictures.RemoveAt(0);
+                Position -= Width;
+                From -= Width;
+                To -= Width;
+            }
+        }
+
+        public void Dispose()
+        {
+            Backdrop?.Dispose();
+            foreach (var picture in Pictures)
+            {
+                picture.Dispose();
+            }
+
+            Pictures.Clear();
+        }
+    }
+
+    /// <summary>The windows a switch hid and showed: it has landed when they are all hidden and shown.</summary>
+    private sealed class Landing(WindowId[] hidden, WindowId[] shown)
+    {
+        private readonly Dictionary<uint, long> _startTimes = [];
+
+        /// <summary>Gets a value indicating whether every window is as the switch left it (closed windows count).</summary>
+        public bool HasLanded() =>
+            Array.TrueForAll(hidden, w => !WindowInspector.IsVisible((nint)w.Handle))
+            && Array.TrueForAll(shown, w => WindowInspector.IsVisible((nint)w.Handle) || !WindowInspector.IsAlive(w, _startTimes));
+    }
+
+    private sealed class Command(Action action) : IDisposable
+    {
+        private int _released;
+
+        public Action Action { get; } = action;
+
+        public ManualResetEventSlim Done { get; } = new();
+
+        /// <summary>Signals completion; the waiter may have given up and disposed it already.</summary>
+        public void Complete()
+        {
+            if (Volatile.Read(ref _released) == 0)
+            {
+                try
+                {
+                    Done.Set();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The waiter timed out and released it.
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _released, 1);
+            Done.Dispose();
+        }
+    }
+}

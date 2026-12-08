@@ -161,6 +161,13 @@ internal sealed partial class DeskswapController : IDisposable
             return; // While displays change, monitors and windows are in flux; acting now would be on stale state.
         }
 
+        // A new shortcut ends the current slide at once; slides never queue (design §6.2). One that switches the same
+        // monitor the same way again carries it on instead (Apply decides, once it knows where the switch goes).
+        if (!CommandSlides(action.Command))
+        {
+            FinishSlides();
+        }
+
         Guard(() =>
         {
             // Adopt windows opened since the last pass, so they belong to the desktop they were opened on.
@@ -172,6 +179,7 @@ internal sealed partial class DeskswapController : IDisposable
             }
 
             var target = monitor.Id;
+            var before = CommandSlides(action.Command) ? _pool.GetDesktops() : null;
             var changes = action.Command switch
             {
                 ShortcutCommand.PreviousDesktop => _pool.GoToPrevious(target),
@@ -185,7 +193,7 @@ internal sealed partial class DeskswapController : IDisposable
                 ShortcutCommand.TogglePinWindow => TogglePinFocusedWindow(),
                 _ => PoolChanges.None,
             };
-            Apply(changes);
+            Apply(changes, slideFrom: before);
         });
     }
 
@@ -229,6 +237,7 @@ internal sealed partial class DeskswapController : IDisposable
             return;
         }
 
+        FinishSlides();
         CloseOverviewNow();
         SaveLayout();
         int shown = _applier.ShowAll();
@@ -256,6 +265,7 @@ internal sealed partial class DeskswapController : IDisposable
     /// <summary>Saves the layout and shows every window. Call on exit.</summary>
     public void Shutdown()
     {
+        FinishSlides();
         _overview?.Dispose();
         _overview = null;
         _windowEvents.Dispose();
@@ -276,6 +286,7 @@ internal sealed partial class DeskswapController : IDisposable
         _pictureTimer.Dispose();
         _indicators.Dispose();
         _overview?.Dispose();
+        _slideAnimator?.Dispose();
     }
 
     private void OnWindowEvent(WindowEvent e)
@@ -312,7 +323,8 @@ internal sealed partial class DeskswapController : IDisposable
     private void BeginDisplaySettling()
     {
         _lastDisplaySignature = MonitorLayout.ReadDisplaySignature();
-        CloseOverviewNow(); // Its windows and images belong to the old layout.
+        FinishSlides(); // Covers and overview windows belong to the old layout.
+        CloseOverviewNow();
         if (!_displaysSettling)
         {
             _displaysSettling = true;
@@ -434,19 +446,41 @@ internal sealed partial class DeskswapController : IDisposable
         ShowElevatedTipOnce();
     }
 
-    private void Apply(PoolChanges changes)
+    /// <summary>Applies a pool operation's changes to real windows, with its indicators and, from a shortcut, its slide.</summary>
+    /// <param name="changes">The changes.</param>
+    /// <param name="slideFrom">
+    /// The desktops before the operation, when its switch should slide (design §6.2); <see langword="null"/> otherwise.
+    /// </param>
+    private void Apply(PoolChanges changes, IReadOnlyList<DesktopInfo>? slideFrom = null)
     {
         if (changes == PoolChanges.None)
         {
             return;
         }
 
-        CaptureOutgoingDesktops(changes);
-        var indicators = _applier.Apply(changes, _layout);
-        RememberShownDesktops();
+        var slides = PlanSlides(slideFrom, changes);
+        var carriedOn = CarryOnSlides(slides);
+        var pending = CaptureOutgoingDesktops(changes, [.. slides.Where(s => !(_layout.TryGet(s.Monitor, out var m) && carriedOn.Contains(m.WorkArea)))]);
+        try
+        {
+            TurnOffTransitionsForSlide(changes);
+            var indicators = _applier.Apply(changes, _layout);
+            StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
+            RememberShownDesktops();
 
-        // In the overview the result is visible already; only say why something didn't happen.
-        _indicators.Show(IsOverviewOpen ? indicators.Where(i => i.Kind is IndicatorKind.NotAllowed or IndicatorKind.NotAvailable) : indicators, _layout, _pool.GetDesktops());
+            // In the overview the result is visible already; only say why something didn't happen.
+            _indicators.Show(IsOverviewOpen ? indicators.Where(i => i.Kind is IndicatorKind.NotAllowed or IndicatorKind.NotAvailable) : indicators, _layout, _pool.GetDesktops());
+            HideIndicatorsFromSlideCapture();
+            CutPendingPictures(pending);
+        }
+        finally
+        {
+            foreach (var item in pending)
+            {
+                item.Image.Dispose();
+            }
+        }
+
         RefreshOverview();
     }
 
@@ -553,6 +587,7 @@ internal sealed partial class DeskswapController : IDisposable
     private void FailSafe(Exception ex)
     {
         Log.Error("Operation failed; showing all windows and pausing.", ex);
+        FinishSlides();
         try
         {
             _applier.ShowAll();
