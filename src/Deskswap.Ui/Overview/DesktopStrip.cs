@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -836,10 +837,14 @@ internal sealed class DesktopStrip : Canvas
 
         // A clip on the ring's own edge would cut its anti-aliasing (a lumpy circle), and snapping a circle to pixels
         // flattens it: the round border needs neither.
+        // Its content is just the + in the middle: no corner clip either (cards size theirs as they lay out; + doesn't).
         item.Container.Clip = null;
+        item.Container.Child.Clip = null;
         item.Container.SnapsToDevicePixels = false;
         string name = enabled ? _text.NewDesktop : _text.MaximumReached;
         item.Container.ToolTip = name;
+        ToolTipService.SetPlacement(item.Container, PlacementMode.Left); // Away from the monitor's edge.
+        ToolTipService.SetHorizontalOffset(item.Container, -6);
         AutomationProperties.SetName(item.Container, name);
         if (!enabled)
         {
@@ -1634,19 +1639,19 @@ internal sealed class DesktopStrip : Canvas
 
     /// <summary>
     /// + is glass rather than a card: a faint tint of the text color with a fine ring, so it sits lightly on any wallpaper
-    /// in light or dark mode. Pointing at it, selecting it or dragging a window over it fills it with the accent color
-    /// (as the strip's arrows do) and grows it a little. At the limit it stays faint and doesn't fill.
+    /// in light or dark mode. Pointing at it brightens the glass and the ring and grows it a little; selecting it with the
+    /// keyboard or dragging a window over it gives it the accent outline cards get. At the limit it stays faint.
     /// </summary>
     private void StyleAdd(Item item, bool marked)
     {
         bool enabled = _state?.CanAddDesktop ?? false;
-        bool active = (item.Hover || marked) && enabled;
-        item.Container.Background = active ? _theme.AccentBrush : Tint(item.Hover || marked ? 0.2 : 0.1);
-        item.Container.BorderBrush = active ? _theme.AccentBrush : Tint(0.32);
-        item.Container.BorderThickness = new Thickness(1);
+        bool lit = (item.Hover || marked) && enabled;
+        item.Container.Background = Tint(lit ? 0.2 : 0.1);
+        item.Container.BorderBrush = marked && enabled ? _theme.AccentBrush : Tint(lit ? 0.55 : 0.3);
+        item.Container.BorderThickness = new Thickness(marked && enabled ? 2 : 1);
         if (item.Pill is Shapes.Shape glyph)
         {
-            glyph.Stroke = active ? _theme.OnAccent : _theme.Text;
+            glyph.Stroke = _theme.Text;
         }
 
         if (_reordering)
