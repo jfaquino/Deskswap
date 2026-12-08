@@ -61,6 +61,9 @@ internal sealed class DesktopStrip : Canvas
     private const double FocusFrequency = 15;
     private const double AmountFrequency = 15;
 
+    /// <summary>How fast cards change size when a desktop added or removed moves them to another size step (the same ease).</summary>
+    private const double SizeFrequency = 15;
+
     /// <summary>
     /// The <c>+</c> button, pinned at the right end of the strip as on macOS: its diameter expanded (collapsed it is a
     /// name's height) and its inset from the monitor's edge. Its size and place never depend on the number of desktops.
@@ -108,6 +111,19 @@ internal sealed class DesktopStrip : Canvas
     private double _height = 720;
     private double _cardWidth = 160;
     private double _cardHeight = 90;
+
+    /// <summary>
+    /// The card size being moved to (<see cref="_cardWidth"/> and <see cref="_gap"/> are what is shown, mid-animation):
+    /// pictures are drawn for it, and the strip's height is kept for it.
+    /// </summary>
+    private double _fitWidth = 160;
+    private double _fitHeight = 90;
+    private double _aspect = 16 / 9.0;
+    private (double Width, double Gap) _sizeFrom;
+    private (double Width, double Gap) _sizeTo;
+    private double _sizeProgress = 1;
+    private double _sizeVelocity;
+    private long _lastSizeTick;
 
     /// <summary>The card height with few desktops; the strip always keeps this much room, whatever the count.</summary>
     private double _preferredHeight = 90;
@@ -240,13 +256,13 @@ internal sealed class DesktopStrip : Canvas
     /// Always room for a card at its preferred size (what a magnified card grows to at most), so the strip is as tall
     /// with 16 desktops as with 2 and the window area never moves when desktops are added or removed.
     /// </remarks>
-    public double ExpandedHeight => TopPadding + Math.Max(_preferredHeight, _cardHeight * _magnification) + LabelGap + LabelHeight + 12;
+    public double ExpandedHeight => TopPadding + Math.Max(_preferredHeight, _fitHeight * _magnification) + LabelGap + LabelHeight + 12;
 
     /// <summary>Gets the height the strip will have once its animation ends, in DIPs.</summary>
     public double TargetHeight => IsExpanded ? ExpandedHeight : CollapsedHeight;
 
     /// <summary>Gets the size of a desktop card where it is pointed at (magnified, if cards magnify), in DIPs.</summary>
-    public Size CardSize => new(_cardWidth * _magnification, _cardHeight * _magnification);
+    public Size CardSize => new(_fitWidth * _magnification, _fitHeight * _magnification);
 
     /// <summary>Gets a value indicating whether cards near the pointer grow (many desktops, animations on).</summary>
     private bool Magnifies => _magnification > 1;
@@ -629,10 +645,10 @@ internal sealed class DesktopStrip : Canvas
         bool magnify = SystemParameters.ClientAreaAnimation;
         double minSide = magnify ? MinMagnifiedSide : MinCardSide;
         double minWidth = aspect >= 1 ? minSide : minSide * aspect;
-        // Two sizes only (preferred, then one smaller size made for the most desktops), so cards don't change size with
-        // every desktop added or removed.
+        // A few size steps only (usually three: preferred, one between, and the size that fits the most desktops), so
+        // cards don't change size with every desktop added or removed; a change of step is animated.
         int count = _state.Desktops.Count;
-        var fit = StripLayout.FitTiered(
+        var fit = StripLayout.FitStepped(
             count,
             DesktopPool.MaxDesktops,
             Math.Max(0, RowViewport - (2 * SideMargin)),
@@ -642,10 +658,28 @@ internal sealed class DesktopStrip : Canvas
             MinCardGap,
             magnify ? MaxMagnification : 1,
             MagnifyRadius);
-        _cardWidth = fit.CardWidth;
-        _cardHeight = _cardWidth / aspect;
-        _gap = fit.Gap;
         _magnification = fit.Overflows ? 1 : fit.Magnification;
+        _aspect = aspect;
+        _fitWidth = fit.CardWidth;
+        _fitHeight = fit.CardWidth / aspect;
+        bool animate = IsExpanded && _items.Count > 0 && SystemParameters.ClientAreaAnimation && Math.Abs(fit.CardWidth - _cardWidth) > 0.5;
+        if (!animate)
+        {
+            _sizeProgress = 1;
+            _sizeVelocity = 0;
+            _cardWidth = fit.CardWidth;
+            _cardHeight = _fitHeight;
+            _gap = fit.Gap;
+        }
+        else if (_sizeProgress >= 1 || Math.Abs(_sizeTo.Width - fit.CardWidth) > 0.5)
+        {
+            // From the size shown now to the new step, starting fast and easing out, like magnification.
+            _sizeFrom = (_cardWidth, _gap);
+            _sizeTo = (fit.CardWidth, fit.Gap);
+            _sizeProgress = 0;
+            _sizeVelocity = Spring.EaseOut(0, 0, 1, SizeFrequency);
+            EnsureRendering();
+        }
     }
 
     /// <summary>Shortens the collapsed names to fit the monitor, longest first.</summary>
@@ -937,8 +971,8 @@ internal sealed class DesktopStrip : Canvas
     {
         var monitor = _state!.Monitors.FirstOrDefault(m => m.Id == desktop.PreviewMonitor) ?? _monitor!;
         // Drawn at the size the card has when magnified, so it stays sharp when it grows (the viewbox shrinks it at rest).
-        double cardWidth = _cardWidth * _magnification;
-        double cardHeight = _cardHeight * _magnification;
+        double cardWidth = _fitWidth * _magnification;
+        double cardHeight = _fitHeight * _magnification;
         var canvas = new Canvas { Width = cardWidth, Height = cardHeight, ClipToBounds = true };
         var wallpaper = Images.WallpaperView(monitor.Wallpaper, _theme.Backdrop);
         wallpaper.Width = cardWidth;
@@ -1142,7 +1176,8 @@ internal sealed class DesktopStrip : Canvas
         }
 
         // Cards near the pointer grow (Dock-style), hanging from the top; the strip keeps room for the largest.
-        double magnification = 1 + ((_magnification - 1) * _amount);
+        // Mid-way through a size change, a magnified card never grows past what it will be at the new size.
+        double magnification = 1 + ((Math.Min(_magnification, _fitWidth * _magnification / Math.Max(1, _cardWidth)) - 1) * _amount);
         var grown = !_cardsOverflow && magnification > 1.001
             ? StripLayout.Magnify(n, _cardOrigin, _cardWidth, _gap, magnification, MagnifyRadius, _focusX, SideMargin, viewport - SideMargin)
             : null;
@@ -1503,6 +1538,28 @@ internal sealed class DesktopStrip : Canvas
             }
 
             layout = true;
+        }
+
+        if (_sizeProgress < 1)
+        {
+            // Cards move to another size step (a desktop was added or removed).
+            double dt = _lastSizeTick == 0 ? 1 / 60.0 : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastSizeTick, now).TotalSeconds);
+            _lastSizeTick = now;
+            (_sizeProgress, _sizeVelocity) = Spring.Step(_sizeProgress, _sizeVelocity, 1, SizeFrequency, 1, dt);
+            if (_sizeProgress >= 1 || Spring.IsSettled(_sizeProgress, _sizeVelocity, 1, 0.001))
+            {
+                (_sizeProgress, _sizeVelocity) = (1, 0);
+            }
+
+            _cardWidth = Lerp(_sizeFrom.Width, _sizeTo.Width, _sizeProgress);
+            _gap = Lerp(_sizeFrom.Gap, _sizeTo.Gap, _sizeProgress);
+            _cardHeight = _cardWidth / _aspect;
+            busy = true;
+            layout = true;
+        }
+        else
+        {
+            _lastSizeTick = 0;
         }
 
         bool focusMoving = !Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, 0.05);

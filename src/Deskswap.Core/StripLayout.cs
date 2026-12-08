@@ -163,12 +163,20 @@ public static class StripLayout
     }
 
     /// <summary>
-    /// Sizes the cards in two steps only, so they don't change size with every desktop added or removed: the preferred
-    /// size while the whole row fits at it, otherwise one smaller size, the one that fits <paramref name="maxCount"/>
-    /// cards (see <see cref="FitMagnified"/>), kept for any number of cards from there up.
+    /// The most one card size may shrink to the next in <see cref="FitStepped"/>: to 55 % of it. A bigger change reads as
+    /// a jump even when animated; smaller ones would make the size change more often.
+    /// </summary>
+    public const double MinStepRatio = 0.55;
+
+    /// <summary>
+    /// Sizes the cards in as few fixed steps as possible, so they don't change size with every desktop added or removed,
+    /// nor jump straight from large to tiny. The steps run from the preferred size down to the size that fits
+    /// <paramref name="maxCount"/> cards (see <see cref="FitMagnified"/>), evenly spaced by ratio, with as few in between
+    /// as keep each step within <see cref="MinStepRatio"/> of the last (usually one). The cards take the largest step
+    /// whose row (magnified, when cards magnify) fits.
     /// </summary>
     /// <param name="count">How many cards.</param>
-    /// <param name="maxCount">The most cards there can be; the smaller size is made for this many.</param>
+    /// <param name="maxCount">The most cards there can be; the last step is the size that fits this many.</param>
     /// <param name="available">The width the cards may take, margins excluded.</param>
     /// <param name="preferredWidth">The card width to use when there is room (and the most a card grows to).</param>
     /// <param name="minWidth">The smallest resting card width.</param>
@@ -177,7 +185,7 @@ public static class StripLayout
     /// <param name="maxMagnification">The most the card under the pointer grows; 1 turns magnification off.</param>
     /// <param name="radius">How far magnification reaches on each side of the pointer, in cards.</param>
     /// <returns>The resting card width and gap, the magnification, and whether this row overflows anyway.</returns>
-    public static StripFit FitTiered(
+    public static StripFit FitStepped(
         int count,
         int maxCount,
         double available,
@@ -189,16 +197,32 @@ public static class StripLayout
         double radius)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        if (count <= 1 || (count * preferredWidth) + ((count - 1) * gap) <= available)
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(radius);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxMagnification, 1);
+        var last = FitMagnified(Math.Max(count, maxCount), available, preferredWidth, minWidth, gap, minGap, maxMagnification, radius);
+        double span = last.CardWidth / preferredWidth;
+        int steps = span >= 1 ? 0 : (int)Math.Ceiling((Math.Log(span) / Math.Log(MinStepRatio)) - 1e-9);
+        double ratio = steps == 0 ? 1 : Math.Pow(span, 1.0 / steps);
+        for (int i = 0; i < steps; i++)
         {
-            return new StripFit(preferredWidth, gap, false); // Few cards: the preferred size, nothing magnifies.
+            double width = preferredWidth * Math.Pow(ratio, i);
+            double magnification = Math.Min(maxMagnification, preferredWidth / width);
+            var step = new StripFit(width, Math.Clamp(gap * width / preferredWidth, minGap, gap), false, magnification >= MinMagnification ? magnification : 1);
+            if (count <= 1 || Fits(step))
+            {
+                return step;
+            }
         }
 
-        var small = FitMagnified(Math.Max(count, maxCount), available, preferredWidth, minWidth, gap, minGap, maxMagnification, radius);
-        double row = (count * small.CardWidth) + ((count - 1) * small.Gap);
-        double growth = small.Magnification > 1 ? MagnifiedGrowth(count, small.CardWidth, small.Gap, small.Magnification, radius) : 0;
-        bool overflows = row + growth > available + 0.5;
-        return small with { Overflows = overflows, Magnification = overflows ? 1 : small.Magnification };
+        bool overflows = count > 1 && !Fits(last with { Overflows = false });
+        return last with { Overflows = overflows, Magnification = overflows ? 1 : last.Magnification };
+
+        bool Fits(StripFit fit)
+        {
+            double row = (count * fit.CardWidth) + ((count - 1) * fit.Gap);
+            double growth = fit.Magnification > 1 ? MagnifiedGrowth(count, fit.CardWidth, fit.Gap, fit.Magnification, radius) : 0;
+            return row + growth <= available + 0.5;
+        }
     }
 
     /// <summary>The most a row of cards widens when magnified, wherever the pointer is.</summary>

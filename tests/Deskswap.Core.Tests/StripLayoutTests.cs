@@ -190,52 +190,65 @@ public class StripLayoutTests
         Assert.InRange(fit.CardWidth, MagnifiedMin, preferred);
     }
 
-    private static StripFit FitTiered(int count, double available, double maxMagnification = MaxMagnification) =>
-        StripLayout.FitTiered(count, 16, available, Preferred, maxMagnification > 1 ? MagnifiedMin : MinWidth, Gap, MinGap, maxMagnification, Radius);
+    private static StripFit FitStepped(int count, double available, double maxMagnification = MaxMagnification) =>
+        StripLayout.FitStepped(count, 16, available, Preferred, maxMagnification > 1 ? MagnifiedMin : MinWidth, Gap, MinGap, maxMagnification, Radius);
 
     [Fact]
-    public void Tiered_cards_have_only_two_sizes_whatever_the_count()
+    public void Stepped_cards_change_size_only_twice_and_only_downward()
     {
-        var widths = Enumerable.Range(1, 16).Select(n => FitTiered(n, 1752).CardWidth).Distinct().ToList();
+        var widths = Enumerable.Range(1, 16).Select(n => FitStepped(n, 1752).CardWidth).ToList(); // 1080p at 100 %.
 
-        Assert.Equal(2, widths.Count);
         Assert.Equal(Preferred, widths[0]);
-        Assert.True(widths[1] < Preferred);
+        Assert.True(widths.Zip(widths.Skip(1)).All(p => p.Second <= p.First), string.Join(", ", widths));
+        Assert.Equal(3, widths.Distinct().Count());
     }
 
     [Fact]
-    public void Tiered_cards_keep_the_preferred_size_while_the_row_fits_at_it()
+    public void Steps_are_even_no_bigger_than_the_largest_allowed_and_end_at_the_size_that_fits_the_most()
     {
-        var fit = FitTiered(7, (7 * Preferred) + (6 * Gap));
+        var widths = Enumerable.Range(1, 16).Select(n => FitStepped(n, 1752).CardWidth).Distinct().ToList();
+        var most = FitMagnified(16, 1752);
 
-        Assert.Equal(new StripFit(Preferred, Gap, false), fit);
+        Assert.Equal(most.CardWidth, widths[^1]);
+        Assert.Equal(widths[1] / widths[0], widths[2] / widths[1], 6);
+        Assert.True(widths[1] / widths[0] >= StripLayout.MinStepRatio);
+    }
+
+    [Fact]
+    public void When_the_most_cards_nearly_fit_there_is_no_step_in_between()
+    {
+        // Wide enough that 16 cards fit at more than 55 % of the preferred size: one step, straight to it.
+        var widths = Enumerable.Range(1, 16).Select(n => FitStepped(n, 3400).CardWidth).Distinct().ToList();
+
+        Assert.Equal(2, widths.Count);
     }
 
     [Theory]
-    [InlineData(8)]
-    [InlineData(12)]
-    [InlineData(16)]
-    public void Past_the_preferred_size_tiered_cards_take_the_size_that_fits_the_most(int count)
+    [InlineData(1752)]
+    [InlineData(1112)]
+    public void Every_stepped_row_fits_magnified(double available)
     {
-        var fit = FitTiered(count, 1752);
-        var most = FitMagnified(16, 1752);
+        for (int count = 2; count <= 16; count++)
+        {
+            var fit = FitStepped(count, available);
+            double row = (count * fit.CardWidth) + ((count - 1) * fit.Gap);
+            double growth = fit.Magnification > 1 ? StripLayout.MagnifiedGrowth(count, fit.CardWidth, fit.Gap, fit.Magnification, Radius) : 0;
 
-        Assert.Equal(most.CardWidth, fit.CardWidth);
-        Assert.Equal(most.Gap, fit.Gap);
-        Assert.Equal(most.Magnification, fit.Magnification);
-        Assert.False(fit.Overflows);
+            Assert.False(fit.Overflows);
+            Assert.True(row + growth <= available + 0.5, $"{count}: {row} + {growth} > {available}");
+            Assert.True(fit.CardWidth * fit.Magnification <= Preferred + 1e-6);
+        }
     }
 
     [Fact]
-    public void Tiered_cards_overflow_only_when_this_many_do_not_fit_at_the_smaller_size()
+    public void Stepped_cards_overflow_only_when_this_many_do_not_fit_at_the_last_step()
     {
-        // Too narrow for 16 even at the minimum: the minimum is the smaller size, and fewer cards may still fit.
-        var few = FitTiered(4, 700, 1);
-        var many = FitTiered(16, 700, 1);
+        var few = FitStepped(4, 700, 1);
+        var many = FitStepped(16, 700, 1);
 
-        Assert.Equal(many.CardWidth, few.CardWidth);
         Assert.False(few.Overflows);
         Assert.True(many.Overflows);
+        Assert.Equal(1, many.Magnification);
     }
 
     [Fact]
