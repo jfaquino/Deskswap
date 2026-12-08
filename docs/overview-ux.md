@@ -126,8 +126,8 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      content, so a card must never grow into them).
    - Names under the cards are as wide as their card: shortened with an ellipsis at rest, readable when magnified.
    - Motion **starts fast and eases out softly**, with no overshoot: each move (to another card, growing in,
-     settling back) begins at full speed and slows into place along an exponential curve, about 0.1 s to most of the
-     way and 0.3 s to 95 %. It runs on critically damped springs, so a move already under way in the same direction
+     settling back) begins at full speed and slows into place along an exponential curve, over about **200 ms**
+     (95 % of the way; time constant ≈67 ms). It runs on critically damped springs, so a move already under way in the same direction
      keeps its speed and sweeping across the row is one fluid movement rather than a run of restarts. Cards settle when the pointer leaves the strip or reaches the `+`.
    - It follows attention, not only the mouse: a **dragged window** near the strip magnifies the cards it passes
      (the drop target is the magnified card under it); the **keyboard selection** (`Tab`, arrows) and a desktop
@@ -245,7 +245,7 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Open | The first frame is the screen itself: wallpaper, and live previews exactly over their windows. Each window then shrinks to its tile (280 ms, ease-out) while the wallpaper blurs and dims and the taskbar fades; the strip slides down 12 px while fading in. Timed from the first frame drawn. |
 | Close | Reverse (180 ms, ease-in "accelerate"). Choosing a window: it grows back to its real place; the others fade. |
 | Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). Strip cards scale to 1.04, unless they magnify (§3.1). |
-| Strip magnification | The card under the pointer and its neighbours grow. Every move starts fast and eases out (exponential, time constant ≈0.1 s: 95 % in ≈0.3 s), with no overshoot; a move already going the same way keeps its speed. |
+| Strip magnification | The card under the pointer and its neighbours grow. Every move starts fast and eases out (exponential, 95 % in ≈200 ms), with no overshoot; a move already going the same way keeps its speed. |
 | New desktop | Its card grows in from half size and fades in (≈280 ms, slight overshoot). |
 | `+` | Grows from 30 to 44 DIPs as the strip expands; pointing at it brightens it and grows it to 1.08× (120 ms). |
 | Strip expand | Each name morphs into its card: the pill grows into the card's size and corners while the name fades out and the desktop picture fades in; names reappear under the cards (260 ms ease-out). The window area moves down in step. |

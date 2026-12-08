@@ -54,12 +54,12 @@ internal sealed class DesktopStrip : Canvas
 
     /// <summary>
     /// How magnification moves, from card to card as the pointer moves and growing in or settling back: each move starts
-    /// at full speed and eases out softly into place (an exponential, time constant 1 / frequency: about 0.1 s to most
-    /// of the way, 0.3 s to 95 %), without overshoot. Run on critically damped springs, so a move already under way in
+    /// at full speed and eases out softly into place (an exponential, time constant 1 / frequency: 0.2 s to 95 % of the
+    /// way, which is where the eye sees it end), without overshoot. Run on critically damped springs, so a move already under way in
     /// the same direction keeps its speed.
     /// </summary>
-    private const double FocusFrequency = 10;
-    private const double AmountFrequency = 9;
+    private const double FocusFrequency = 15;
+    private const double AmountFrequency = 15;
 
     /// <summary>
     /// The <c>+</c> button, pinned at the right end of the strip as on macOS: its diameter expanded (collapsed it is a
