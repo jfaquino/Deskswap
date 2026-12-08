@@ -57,9 +57,9 @@ overview looks, moves and responds. Where they disagree, update both.
   the desktop picture shows through, without copies of the windows). If Windows doesn't report a wallpaper,
   the monitor's image is blurred instead.
 - **Desktop strip** (top, centered), macOS-style in two states:
-  - **Collapsed** (default): a slim row of desktop **names** ("Mail", "Work", "Desktop 4", …) and `+`; the
-    one on this monitor is highlighted in the accent color, one shown on another monitor carries a small
-    monitor badge. Clicking a name works like clicking its card.
+  - **Collapsed** (default): a slim row of desktop **names** ("Mail", "Work", "Desktop 4", …) and a round `+`
+    at the right end; the one on this monitor is highlighted in the accent color, one shown on another monitor
+    carries a small monitor badge. Clicking a name works like clicking its card.
   - **Expanded:** when the pointer reaches the strip, or a dragged window comes near it, it grows into
     thumbnail cards, and **stays expanded until the overview closes** (as macOS does: the bar only opens
     collapsed). Each card:
@@ -72,6 +72,16 @@ overview looks, moves and responds. Where they disagree, update both.
   - on hover: a round close button in the card's top-right corner (dark translucent, red on hover, as Windows
     close buttons), hidden when no desktop can be removed. A desktop shown on another monitor has a small
     monitor badge in its bottom-left corner.
+- **`+` (new desktop):** pinned at the **right end** of the strip, 24 DIPs from the monitor's edge, as macOS puts
+  it at the far right of the Spaces bar: it doesn't move when desktops are added, removed or scrolled, so going
+  there always means "new desktop". Expanded, it is a narrow card (56 DIPs wide, as tall as the resting cards)
+  with a large `+`; it is not part of the row, so it doesn't magnify, and the cards settle when the pointer
+  reaches it. At the limit (16 desktops) it stays, dimmed, with "You can have up to 16 desktops" as its tooltip.
+  - Adding waits **0.8 s after the last add** (click, `Enter` on it, `Ctrl+N`; holding `Ctrl+N` adds one): adding
+    hides and shows windows and rebuilds every strip, so a burst of clicks or a held key shouldn't queue up a run
+    of them, while deliberate adds one after another still work. Meanwhile the `+` on every monitor dims and
+    refills to full as the wait runs out. Dropping a window on `+` is not held back (a drag is deliberate).
+  - A new desktop's card **grows into place** (≈280 ms, slight overshoot), so it is clear where it went.
 - **Many desktops:** see §3.1.
 - **Window area** (below the strip): the windows of this monitor's desktop, as large as the space allows, like
   macOS Mission Control. They keep their relative sizes and their order on screen: windows high on the screen
@@ -87,12 +97,14 @@ overview looks, moves and responds. Where they disagree, update both.
 ### 3.1 Many desktops
 
 Up to 16 desktops (design §3.2) share one strip per monitor, so the strip must look deliberate with 2 desktops
-and with 16, on a laptop and on a wide monitor, and every desktop and `+` must always be reachable. As in macOS
+and with 16, on a laptop and on a wide monitor, and every desktop must always be reachable (`+` is pinned, §3). The
+row of desktops uses the width left of the `+`. As in macOS
 Mission Control, the strip **shrinks before it scrolls**, and, as in the macOS Dock with magnification on, the
 cards nearest the pointer **grow** so small cards are easy to read, aim at and drop on.
 
 1. **Preferred size:** cards are 12 % of the monitor's height (76–140 DIPs tall) with the monitor's shape, 16 DIPs
-   apart, and the row is centered. A few desktops always get this size, and nothing magnifies.
+   apart, and the row is centered on the monitor (or, if that would reach the `+`, in the room left of it). A few
+   desktops always get this size, and nothing magnifies.
 2. **Rest small, magnify near the pointer:** when the row (cards, gaps and a 48 DIP margin at each end) no longer
    fits at about the preferred size (above 1/1.2 of it), cards and gaps shrink together and the cards rest small.
    - The card under the pointer grows back toward the preferred size, at most 2.2×; its neighbours grow less,
@@ -108,8 +120,10 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      move while magnifying, nor when desktops are added or removed (live previews are drawn above the overview's
      content, so a card must never grow into them).
    - Names under the cards are as wide as their card: shortened with an ellipsis at rest, readable when magnified.
-   - Moving to another card glides (≈60 ms), growing in and settling back take ≈90 ms; cards settle when the
-     pointer leaves the strip.
+   - Motion follows **springs**, not fixed curves: moving to another card glides and settles with a hint of give
+     (slightly underdamped, ≈0.2 s), growing in and settling back are critically damped (≈0.25 s, no bounce).
+     A new target bends the motion already under way, keeping its speed, so sweeping across the row is one fluid
+     movement rather than a run of restarts. Cards settle when the pointer leaves the strip or reaches the `+`.
    - It follows attention, not only the mouse: a **dragged window** near the strip magnifies the cards it passes
      (the drop target is the magnified card under it); the **keyboard selection** (`Tab`, arrows) and a desktop
      being **renamed** are magnified as if the pointer were on them. While a **card is dragged to reorder**, the
@@ -128,7 +142,7 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
    - when the strip expands, it opens with **this monitor's desktop centered**;
    - the **keyboard selection** (`Tab`, arrows) and a desktop being **renamed** are scrolled into view;
    - **dragging** a window or a card near either end (72 DIPs) scrolls the row, faster the closer to the edge, so
-     the last desktop and `+` can be reached in one drag. The card under a still pointer keeps updating as the row
+     the last desktop can be reached in one drag (the `+` is always in reach). The card under a still pointer keeps updating as the row
      moves, and a drop lands on the card highlighted at that moment. Cards scrolled out of view are not drop targets.
 4. **Animation effects off:** nothing magnifies (growth that follows the pointer is motion). Cards shrink to fit
    down to 96 DIPs on their longer side, and past that the row scrolls as in 3.
@@ -167,6 +181,7 @@ desktop**, on the monitor of the focused window.
 | Click a desktop card | This monitor shows that desktop (swap if another monitor shows it), then the overview closes. |
 | Drag a window onto a desktop card | The window moves to that desktop (design §3.4). **The view never switches while dragging**: what each monitor shows changes only when you click a desktop. The card under the dragged window highlights. |
 | Drag a window onto the `+` card | A new desktop is created with that window on it. |
+| Click `+` (or `Enter` on it) | Adds a desktop, unless one was added in the last 0.8 s (§3); at the limit, shows why not. |
 | Drag a window into another monitor's window area | The window moves to the desktop shown there. |
 | Drag a desktop card along the strip | Reorders desktops (design §3.2), as on macOS: the card follows the pointer and the others slide aside to show where it will land; a click without moving still shows the desktop. Names and windows go with it. |
 | Drag a desktop card into another monitor's window area | That monitor shows it (swap if needed). |
@@ -192,7 +207,7 @@ will switch desktops. (Design §3.4.)
 | Arrow keys | Move the selection (windows in the area, cards in the strip; the strip scrolls to keep it in view) |
 | `Enter` / `Space` | Activate the selection (focus window / show desktop) |
 | `1`…`9` | Show desktop N on this monitor |
-| `Ctrl+N` | Add a desktop |
+| `Ctrl+N` | Add a desktop (holding it adds one; at most one per 0.8 s) |
 | `Delete` | Remove the selected desktop card |
 | `F2` | Rename the selected desktop |
 | `P` | Pin or unpin the selected window |
@@ -210,7 +225,7 @@ will switch desktops. (Design §3.4.)
 - **Selection/focus:** 2 px accent outline + 1 px inner contrast stroke (visible on any content).
 - **Spacing:** 8 px grid; strip cards 16 px apart (down to 8 px with many desktops, §3.1); window tiles at least 24 px apart.
 - **Strip arrows:** 28 px round buttons, dark translucent like the close button (accent on hover), centered on the
-  cards 8 px from the monitor's edge; only on an edge with more desktops beyond it.
+  cards 8 px from the row's edge (the right one left of the `+`); only on an edge with more desktops beyond it.
 - **Desktop indicator** (restyled, design §6.2): an Acrylic pill near the top center of the switching
   monitor showing the desktop name or number and a row of dots (one per desktop; filled = this one,
   ring = shown on another monitor). Fades after ~1 s.
@@ -224,7 +239,8 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Open | The first frame is the screen itself: wallpaper, and live previews exactly over their windows. Each window then shrinks to its tile (280 ms, ease-out) while the wallpaper blurs and dims and the taskbar fades; the strip slides down 12 px while fading in. Timed from the first frame drawn. |
 | Close | Reverse (180 ms, ease-in "accelerate"). Choosing a window: it grows back to its real place; the others fade. |
 | Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). Strip cards scale to 1.04, unless they magnify (§3.1). |
-| Strip magnification | The card under the pointer and its neighbours grow; moving to another card glides (≈60 ms), growing in or settling back takes ≈90 ms. |
+| Strip magnification | The card under the pointer and its neighbours grow, on springs: moving to another card glides and settles (≈0.2 s, slightly underdamped), growing in or settling back ≈0.25 s (critically damped). A new target keeps the motion's speed. |
+| New desktop | Its card grows in from half size and fades in (≈280 ms, slight overshoot). The `+` dims and refills over the 0.8 s before it can add again. |
 | Strip expand | Each name morphs into its card: the pill grows into the card's size and corners while the name fades out and the desktop picture fades in; names reappear under the cards (260 ms ease-out). The window area moves down in step. |
 | Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
@@ -296,7 +312,7 @@ How Deskswap compares with macOS Mission Control and Spaces (Apple Support, curr
 | Area | macOS | Deskswap |
 |---|---|---|
 | Spaces bar | Collapsed to names, expands to thumbnails when the pointer reaches the top | Same (§3) |
-| Add / remove / reorder desktops | `+` in the bar; `×` on hover; drag to reorder (numbers update) | Same, plus keyboard |
+| Add / remove / reorder desktops | `+` at the far right of the bar; `×` on hover; drag to reorder (numbers update) | Same (`+` pinned at the right end, dimmed at the limit), plus keyboard; adds at most one per 0.8 s |
 | Desktop names | Fixed "Desktop N"; renaming needs third-party apps | **Editable** |
 | Switch desktops | Swipe, `Control+←/→`; `Control+1…9` exist but are **off by default** | `Win+Ctrl+←/→`, `Win+Ctrl+1…9` **on by default**, swipe via custom gesture |
 | Move a window to another desktop | Drag in Mission Control, or to the screen edge; **no keyboard shortcut** | Drag in the overview, edge drag, **and** `Win+Ctrl+Shift+←/→/1…9` |

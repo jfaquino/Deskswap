@@ -50,9 +50,22 @@ internal sealed class DesktopStrip : Canvas
     /// <summary>How far magnification reaches on each side of the pointer, in cards.</summary>
     private const double MagnifyRadius = 2.5;
 
-    /// <summary>Time constants of magnification following the pointer, and of growing in or settling back.</summary>
-    private const double FocusFollowMs = 60;
-    private const double MagnifyInMs = 90;
+    /// <summary>
+    /// Springs that move magnification: from card to card as the pointer moves (slightly underdamped, so it glides and
+    /// settles rather than stopping dead), and growing in or settling back. Being springs, a new target bends the motion
+    /// already under way instead of restarting it.
+    /// </summary>
+    private const double FocusFrequency = 24;
+    private const double FocusDamping = 0.82;
+    private const double AmountFrequency = 20;
+    private const double AmountDamping = 1;
+
+    /// <summary>The <c>+</c> card, pinned at the right end of the strip as on macOS: its width and its inset from the edge.</summary>
+    private const double AddWidth = 56;
+    private const double AddInset = 24;
+
+    /// <summary>How long a newly added desktop's card takes to grow in.</summary>
+    private const double NewCardMs = 280;
 
     /// <summary>Space kept clear at each end of the row (and the inset that scrolling keeps a card clear of the edge by).</summary>
     private const double SideMargin = 48;
@@ -124,6 +137,18 @@ internal sealed class DesktopStrip : Canvas
     private double _amount;
     private double _amountTarget;
     private long _lastMagnifyTick;
+    private double _focusVelocity;
+    private double _amountVelocity;
+
+    /// <summary>The <c>+</c> card (always the last item), pinned outside the scrolling row.</summary>
+    private Item? _addItem;
+
+    /// <summary>The desktops the strip has shown since the overview opened, so a new one can grow in.</summary>
+    private readonly HashSet<DesktopId> _known = [];
+
+    /// <summary>When adding was last started and how long until it may be again (the <c>+</c> refills meanwhile).</summary>
+    private long _coolStart;
+    private TimeSpan _coolLength;
 
     /// <summary>Whether magnification follows the keyboard selection (or a rename) rather than the pointer.</summary>
     private bool _keyboardFocus;
@@ -226,6 +251,21 @@ internal sealed class DesktopStrip : Canvas
     /// <summary>Gets a value indicating whether cards near the pointer grow (many desktops, animations on).</summary>
     private bool Magnifies => _magnification > 1;
 
+    /// <summary>Gets how many desktop cards are in the row (the items before <c>+</c>).</summary>
+    private int RowCount => _addItem is null ? _items.Count : _items.Count - 1;
+
+    /// <summary>Gets the width the row of desktops may use: the strip, less the <c>+</c> pinned at its right end.</summary>
+    private double RowViewport => Math.Max(0, _width - AddWidth - AddInset);
+
+    /// <summary>Lets adding start again only after a moment, and shows it: <c>+</c> dims and refills.</summary>
+    /// <param name="length">How long until adding is possible again.</param>
+    public void CoolDownAdd(TimeSpan length)
+    {
+        _coolStart = Stopwatch.GetTimestamp();
+        _coolLength = length;
+        ApplyCooling();
+    }
+
     /// <summary>Gets how long expanding takes, so the window area can move in step.</summary>
     public static double ExpandDuration => ExpandMs;
 
@@ -240,11 +280,16 @@ internal sealed class DesktopStrip : Canvas
         {
             _selected = value < 0 || _items.Count == 0 ? -1 : Math.Clamp(value, 0, _items.Count - 1);
             Restyle();
-            if (_selected >= 0)
+            if (_selected >= 0 && _selected < RowCount)
             {
                 ScrollIntoView(_selected, animate: true);
                 _keyboardFocus = true;
                 FocusOn(_selected); // Magnify around the selection, as if the pointer were on it.
+            }
+            else if (_selected >= 0)
+            {
+                _keyboardFocus = false;
+                ReleaseFocus(); // + is selected: the cards settle, as when the pointer is on it.
             }
             else if (_keyboardFocus)
             {
@@ -295,12 +340,13 @@ internal sealed class DesktopStrip : Canvas
         {
             // Open with this monitor's desktop in the middle (the names row does the same while collapsed).
             UpdateRow();
-            _scroll = StripLayout.ScrollToCenter(_items[here].Slot, _cardWidth, _width, _cardRow);
+            _scroll = StripLayout.ScrollToCenter(_items[here].Slot, _cardWidth, RowViewport, _cardRow);
         }
         else if (!expanded)
         {
             _scroll = 0;
             _amount = _amountTarget = 0;
+            _amountVelocity = _focusVelocity = 0;
             _keyboardFocus = false;
         }
 
@@ -330,13 +376,16 @@ internal sealed class DesktopStrip : Canvas
         _pendingRebuild = false;
         _state = null;
         _monitor = null;
+        RemovePinned();
         _track.Children.Clear();
         _items.Clear();
+        _known.Clear();
         _scroll = 0;
         _scrollStart = -1;
         _edgeSpeed = 0;
         _dragPoint = null;
         _amount = _amountTarget = 0;
+        _amountVelocity = _focusVelocity = 0;
         _keyboardFocus = false;
         SetArrows(false, false);
         if (_rendering)
@@ -358,6 +407,11 @@ internal sealed class DesktopStrip : Canvas
 
         foreach (var item in _items)
         {
+            if (!item.Target.IsAdd && point.X >= RowViewport)
+            {
+                continue; // Desktops scrolled under the + aren't targets; the + is.
+            }
+
             var bounds = new Rect(GetLeft(item.Container), GetTop(item.Container), item.Container.Width, item.Container.Height);
             bounds.Inflate(_gap / 2, 8);
             if (bounds.Contains(point))
@@ -388,8 +442,8 @@ internal sealed class DesktopStrip : Canvas
     public void FollowDrag(Point? point)
     {
         _dragPoint = point;
-        bool near = point is { } p && IsExpanded && p.Y >= 0 && p.Y < ExpandedHeight + 24;
-        SetEdgeSpeed(near ? StripLayout.EdgeScrollSpeed(point!.Value.X, _width, EdgeZone, MaxEdgeSpeed) : 0);
+        bool near = point is { } p && IsExpanded && p.Y >= 0 && p.Y < ExpandedHeight + 24 && p.X < RowViewport; // Not over the +.
+        SetEdgeSpeed(near ? StripLayout.EdgeScrollSpeed(point!.Value.X, RowViewport, EdgeZone, MaxEdgeSpeed) : 0);
 
         // The cards nearest a dragged window grow too, so a small card is easy to drop on.
         if (near)
@@ -577,10 +631,10 @@ internal sealed class DesktopStrip : Canvas
         bool magnify = SystemParameters.ClientAreaAnimation;
         double minSide = magnify ? MinMagnifiedSide : MinCardSide;
         double minWidth = aspect >= 1 ? minSide : minSide * aspect;
-        int count = _state.Desktops.Count + (_state.CanAddDesktop ? 1 : 0);
+        int count = _state.Desktops.Count;
         var fit = StripLayout.FitMagnified(
             count,
-            Math.Max(0, _width - (2 * SideMargin)),
+            Math.Max(0, RowViewport - (2 * SideMargin)),
             preferredWidth,
             minWidth,
             CardGap,
@@ -596,8 +650,8 @@ internal sealed class DesktopStrip : Canvas
     /// <summary>Shortens the collapsed names to fit the monitor, longest first.</summary>
     private void FitPills()
     {
-        var widths = StripLayout.FitPills([.. _items.Select(i => i.PillNatural)], Math.Max(0, _width - (2 * SideMargin)), PillGap, MinPillWidth);
-        for (int i = 0; i < _items.Count; i++)
+        var widths = StripLayout.FitPills([.. _items.Take(RowCount).Select(i => i.PillNatural)], Math.Max(0, RowViewport - (2 * SideMargin)), PillGap, MinPillWidth);
+        for (int i = 0; i < RowCount; i++)
         {
             var item = _items[i];
             item.PillWidth = widths[i];
@@ -623,6 +677,7 @@ internal sealed class DesktopStrip : Canvas
     private void Rebuild()
     {
         _pendingRebuild = false;
+        RemovePinned();
         _track.Children.Clear();
         _items.Clear();
         if (_state is null || _monitor is null)
@@ -631,15 +686,25 @@ internal sealed class DesktopStrip : Canvas
             return;
         }
 
+        bool first = _known.Count == 0;
+        List<Item> added = [];
         foreach (var desktop in _state.Desktops)
         {
-            _items.Add(CreateDesktopItem(desktop));
+            var item = CreateDesktopItem(desktop);
+            _items.Add(item);
+            if (!first && !_known.Contains(desktop.Id))
+            {
+                added.Add(item);
+            }
         }
 
-        if (_state.CanAddDesktop)
-        {
-            _items.Add(CreateAddItem());
-        }
+        _known.Clear();
+        _known.UnionWith(_state.Desktops.Select(d => d.Id));
+
+        // + is always there, pinned at the right end; at the limit it is dimmed and says why.
+        _addItem = CreateAddItem(_state.CanAddDesktop);
+        _items.Add(_addItem);
+        ApplyCooling(); // Still refilling after the add that led to this rebuild.
 
         if (_selected >= _items.Count)
         {
@@ -648,12 +713,67 @@ internal sealed class DesktopStrip : Canvas
 
         FitPills();
         UpdateRow();
-        _scroll = StripLayout.ClampScroll(_scroll, _cardRow, _width);
+        _scroll = StripLayout.ClampScroll(_scroll, _cardRow, RowViewport);
         Layout();
         Restyle();
         if (_selected >= 0)
         {
             ScrollIntoView(_selected, animate: false);
+        }
+
+        foreach (var item in added)
+        {
+            GrowIn(item);
+        }
+    }
+
+    /// <summary>A desktop just added grows into its place, so it is clear where it went.</summary>
+    private static void GrowIn(Item item)
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            return;
+        }
+
+        var duration = TimeSpan.FromMilliseconds(NewCardMs);
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
+        item.Container.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        item.Scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.5, 1, duration) { EasingFunction = ease });
+        item.Scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.5, 1, duration) { EasingFunction = ease });
+    }
+
+    /// <summary>Takes the pinned + off the strip (it isn't in the track, so clearing the track doesn't).</summary>
+    private void RemovePinned()
+    {
+        if (_addItem is { } add)
+        {
+            Children.Remove(add.Container);
+            Children.Remove(add.LabelHost);
+            _addItem = null;
+        }
+    }
+
+    /// <summary>Shows how long until + can add again: dimmed right after adding, refilling to full.</summary>
+    private void ApplyCooling()
+    {
+        if (_addItem is not { } add)
+        {
+            return;
+        }
+
+        double elapsed = _coolStart == 0 ? double.MaxValue : Stopwatch.GetElapsedTime(_coolStart).TotalMilliseconds;
+        double length = _coolLength.TotalMilliseconds;
+        foreach (var part in add.Glyphs)
+        {
+            if (elapsed >= length)
+            {
+                part.BeginAnimation(OpacityProperty, null);
+                part.Opacity = 1;
+                continue;
+            }
+
+            double from = 0.3 + (0.7 * elapsed / length);
+            part.BeginAnimation(OpacityProperty, new DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(length - elapsed)));
         }
     }
 
@@ -717,18 +837,27 @@ internal sealed class DesktopStrip : Canvas
         return item;
     }
 
-    private Item CreateAddItem()
+    private Item CreateAddItem(bool enabled)
     {
-        var pill = Glyph("", 12);
-        var face = new Grid { Width = _cardWidth * _magnification, Height = _cardHeight * _magnification, Background = _theme.Surface };
-        face.Children.Add(Glyph("", 22));
-        var item = CreateItem(new StripTarget(true, default), null, pill, face, new Grid(), null, here: false);
-        item.Container.ToolTip = _text.NewDesktop;
-        AutomationProperties.SetName(item.Container, _text.NewDesktop);
+        var pillGlyph = Glyph("", 12);
+        var pill = new Grid { Children = { pillGlyph } };
+        var faceGlyph = Glyph("", 20);
+        var face = new Grid { Width = AddWidth, Height = Math.Max(1, _cardHeight), Background = _theme.Surface, Children = { faceGlyph } };
+        var item = CreateItem(new StripTarget(true, default), null, pill, face, new Grid(), null, here: false, pinned: true);
+        item.Glyphs.Add(pillGlyph);
+        item.Glyphs.Add(faceGlyph);
+        string name = enabled ? _text.NewDesktop : _text.MaximumReached;
+        item.Container.ToolTip = name;
+        AutomationProperties.SetName(item.Container, name);
+        if (!enabled)
+        {
+            item.Container.Opacity = 0.45;
+        }
+
         return item;
     }
 
-    private Item CreateItem(StripTarget target, OverviewDesktop? desktop, FrameworkElement pill, FrameworkElement preview, Grid overlay, Border? remove, bool here)
+    private Item CreateItem(StripTarget target, OverviewDesktop? desktop, FrameworkElement pill, FrameworkElement preview, Grid overlay, Border? remove, bool here, bool pinned = false)
     {
         // The preview is drawn at card size; the viewbox scales it to whatever size the item has mid-animation.
         var previewBox = new Viewbox { Stretch = Stretch.UniformToFill, Child = preview };
@@ -757,8 +886,16 @@ internal sealed class DesktopStrip : Canvas
         };
         var labelHost = new Border { Child = label, RenderTransform = shift };
 
-        _track.Children.Add(container);
-        _track.Children.Add(labelHost);
+        // Desktops go in the (scrolling, edge-faded) track; + is pinned on the strip itself.
+        var host = pinned ? Children : _track.Children;
+        host.Add(container);
+        host.Add(labelHost);
+        if (pinned)
+        {
+            SetZIndex(container, 5);
+            SetZIndex(labelHost, 5);
+        }
+
         double pillWidth = MeasureWidth(pill) + PillPadding;
         var item = new Item(target, desktop, container, clip, scale, shift, pill, previewBox, overlay, remove, label, labelHost)
         {
@@ -904,7 +1041,7 @@ internal sealed class DesktopStrip : Canvas
             e.Handled = true;
 
             // A page: everything visible but the last card, so one card stays in sight for context.
-            double page = Math.Max(_cardWidth + _gap, _width - (2 * SideMargin) - (_cardWidth + _gap));
+            double page = Math.Max(_cardWidth + _gap, RowViewport - (2 * SideMargin) - (_cardWidth + _gap));
             double basis = _scrollStart >= 0 ? _scrollTo : _scroll;
             ScrollTo(basis + (direction * page), animate: true);
         };
@@ -953,15 +1090,26 @@ internal sealed class DesktopStrip : Canvas
     /// <summary>Where the cards go: their row's width, whether it runs past the monitor, and each card's slot.</summary>
     private void UpdateRow()
     {
-        int n = _items.Count;
+        int n = RowCount;
+        double viewport = RowViewport;
         double cardsWidth = (n * _cardWidth) + (Math.Max(0, n - 1) * _gap);
         _cardRow = StripLayout.RowWidth(cardsWidth, SideMargin);
-        _cardsOverflow = _cardRow > _width + 0.5;
-        _cardOrigin = _cardsOverflow ? SideMargin : (_width - cardsWidth) / 2;
+        _cardsOverflow = _cardRow > viewport + 0.5;
+        _cardOrigin = _cardsOverflow ? SideMargin : RowStart(cardsWidth, viewport);
         for (int i = 0; i < n; i++)
         {
             _items[i].Slot = _cardOrigin + (i * (_cardWidth + _gap));
         }
+    }
+
+    /// <summary>
+    /// Where a row that fits starts: centered on the monitor when that leaves the + clear, else centered in the room left
+    /// of the +. Magnified rows always use the room left of the +, so the room kept for growth is the same on both sides.
+    /// </summary>
+    private double RowStart(double rowWidth, double viewport)
+    {
+        double centered = (_width - rowWidth) / 2;
+        return !Magnifies && centered + rowWidth <= viewport - SideMargin ? centered : (viewport - rowWidth) / 2;
     }
 
     /// <summary>Places every item for the current expansion progress and scroll: names morph into cards.</summary>
@@ -975,30 +1123,32 @@ internal sealed class DesktopStrip : Canvas
         double p = _progress;
         double eased = 1 - Math.Pow(1 - p, 3);
         UpdateRow();
-        _scroll = StripLayout.ClampScroll(_scroll, _cardRow, _width);
+        double viewport = RowViewport;
+        int n = RowCount;
+        _scroll = StripLayout.ClampScroll(_scroll, _cardRow, viewport);
 
         // The names row: shortened to fit (FitPills); if it still runs past the monitor, it is scrolled to keep this
         // monitor's desktop in the middle. It is only seen until the pointer reaches the strip, so it never scrolls by hand.
-        double pillsWidth = _items.Sum(i => i.PillWidth) + (PillGap * (_items.Count - 1));
+        double pillsWidth = _items.Take(n).Sum(i => i.PillWidth) + (PillGap * Math.Max(0, n - 1));
         double pillRow = StripLayout.RowWidth(pillsWidth, SideMargin);
-        bool pillsOverflow = pillRow > _width + 0.5;
-        double pillX = pillsOverflow ? SideMargin : (_width - pillsWidth) / 2;
+        bool pillsOverflow = pillRow > viewport + 0.5;
+        double pillX = pillsOverflow ? SideMargin : RowStart(pillsWidth, viewport);
         double pillScroll = 0;
         if (pillsOverflow && _items.FindIndex(i => i.Here) is var here and >= 0)
         {
             double left = pillX + _items.Take(here).Sum(i => i.PillWidth + PillGap);
-            pillScroll = StripLayout.ScrollToCenter(left, _items[here].PillWidth, _width, pillRow);
+            pillScroll = StripLayout.ScrollToCenter(left, _items[here].PillWidth, viewport, pillRow);
         }
 
         // Cards near the pointer grow (Dock-style), hanging from the top; the strip keeps room for the largest.
         double magnification = 1 + ((_magnification - 1) * _amount);
         var grown = !_cardsOverflow && magnification > 1.001
-            ? StripLayout.Magnify(_items.Count, _cardOrigin, _cardWidth, _gap, magnification, MagnifyRadius, _focusX, SideMargin, _width - SideMargin)
+            ? StripLayout.Magnify(n, _cardOrigin, _cardWidth, _gap, magnification, MagnifyRadius, _focusX, SideMargin, viewport - SideMargin)
             : null;
         double aspect = _cardWidth / Math.Max(1, _cardHeight);
 
         // Mid-expansion each name moves from its place in the names row to its card's place in the cards row.
-        for (int i = 0; i < _items.Count; i++)
+        for (int i = 0; i < n; i++)
         {
             var item = _items[i];
             var collapsed = new Rect(pillX - pillScroll, TopPadding, item.PillWidth, PillHeight);
@@ -1006,49 +1156,67 @@ internal sealed class DesktopStrip : Canvas
                 ? new Rect(item.Slot - _scroll, TopPadding, _cardWidth, _cardHeight)
                 : new Rect(grown[i].Left, TopPadding, grown[i].Width, grown[i].Width / aspect);
             pillX += item.PillWidth + PillGap;
+            Place(item, collapsed, expanded, p, eased);
+        }
 
-            var r = Lerp(collapsed, expanded, eased);
-            SetLeft(item.Container, r.X);
-            SetTop(item.Container, r.Y);
-            item.Container.Width = r.Width;
-            item.Container.Height = r.Height;
-            double radius = Lerp(PillHeight / 2, 8, eased);
-            item.Container.CornerRadius = new CornerRadius(radius);
-            item.Clip.Rect = new Rect(0, 0, r.Width, r.Height);
-            item.Clip.RadiusX = item.Clip.RadiusY = radius;
-
-            // The name fades out quickly as the card's picture fades in, so they never muddle together.
-            item.Pill.Opacity = Math.Clamp(1 - (p * 2.5), 0, 1);
-            item.Preview.Opacity = Math.Clamp((p * 1.6) - 0.3, 0, 1);
-            item.Overlay.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
-
-            SetLeft(item.LabelHost, expanded.X);
-            SetTop(item.LabelHost, expanded.Bottom + LabelGap + ((1 - eased) * -8));
-            item.LabelHost.Width = expanded.Width;
-            item.LabelHost.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
-            item.LabelHost.IsHitTestVisible = p >= 1;
+        // + stays put at the right end, whatever the number of desktops or the scroll: a round + while collapsed, a
+        // narrow card as tall as the resting cards once expanded.
+        if (_addItem is { } add)
+        {
+            double right = _width - AddInset;
+            var collapsed = new Rect(right - PillHeight, TopPadding, PillHeight, PillHeight);
+            var expanded = new Rect(right - AddWidth, TopPadding, AddWidth, _cardHeight);
+            Place(add, collapsed, expanded, p, eased);
+            add.LabelHost.Opacity = 0;
+            add.LabelHost.IsHitTestVisible = false;
         }
 
         Height = Lerp(CollapsedHeight, ExpandedHeight, eased);
 
         // Edges with more beyond them fade out, and (once expanded) get an arrow.
-        double pillMax = StripLayout.MaxScroll(pillRow, _width);
-        double cardMax = StripLayout.MaxScroll(_cardRow, _width);
+        double pillMax = StripLayout.MaxScroll(pillRow, viewport);
+        double cardMax = StripLayout.MaxScroll(_cardRow, viewport);
         double fadeLeft = Lerp(pillScroll > 0.5 ? 1 : 0, _scroll > 0.5 ? 1 : 0, eased);
         double fadeRight = Lerp(pillScroll < pillMax - 0.5 ? 1 : 0, _scroll < cardMax - 0.5 ? 1 : 0, eased);
         SetFade(fadeLeft, fadeRight);
         SetArrows(IsExpanded && _scroll > 0.5, IsExpanded && _scroll < cardMax - 0.5);
         double arrowTop = Lerp(TopPadding + (PillHeight / 2), TopPadding + (_cardHeight / 2), eased) - (ArrowSize / 2);
         SetLeft(_arrowLeft, ArrowInset);
-        SetLeft(_arrowRight, _width - ArrowInset - ArrowSize);
+        SetLeft(_arrowRight, viewport - ArrowInset - ArrowSize);
         SetTop(_arrowLeft, arrowTop);
         SetTop(_arrowRight, arrowTop);
+    }
+
+    /// <summary>Puts an item between its collapsed (name) and expanded (card) places for the expansion progress.</summary>
+    private static void Place(Item item, Rect collapsed, Rect expanded, double p, double eased)
+    {
+        var r = Lerp(collapsed, expanded, eased);
+        SetLeft(item.Container, r.X);
+        SetTop(item.Container, r.Y);
+        item.Container.Width = r.Width;
+        item.Container.Height = r.Height;
+        double radius = Lerp(PillHeight / 2, 8, eased);
+        item.Container.CornerRadius = new CornerRadius(radius);
+        item.Clip.Rect = new Rect(0, 0, r.Width, r.Height);
+        item.Clip.RadiusX = item.Clip.RadiusY = radius;
+
+        // The name fades out quickly as the card's picture fades in, so they never muddle together.
+        item.Pill.Opacity = Math.Clamp(1 - (p * 2.5), 0, 1);
+        item.Preview.Opacity = Math.Clamp((p * 1.6) - 0.3, 0, 1);
+        item.Overlay.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
+
+        SetLeft(item.LabelHost, expanded.X);
+        SetTop(item.LabelHost, expanded.Bottom + LabelGap + ((1 - eased) * -8));
+        item.LabelHost.Width = expanded.Width;
+        item.LabelHost.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
+        item.LabelHost.IsHitTestVisible = p >= 1;
     }
 
     /// <summary>Fades the track's edges: 1 hides what passes under that edge, 0 leaves it as is.</summary>
     private void SetFade(double left, double right)
     {
-        _track.Width = _width;
+        double viewport = RowViewport;
+        _track.Width = viewport;
         _track.Height = Height;
 
         // A mask costs an extra drawing pass, so it is only there while an edge is faded.
@@ -1060,8 +1228,8 @@ internal sealed class DesktopStrip : Canvas
         }
 
         _fade.StartPoint = new Point(0, 0);
-        _fade.EndPoint = new Point(Math.Max(1, _width), 0);
-        double inner = Math.Clamp(EdgeFade / Math.Max(1, _width), 0, 0.5);
+        _fade.EndPoint = new Point(Math.Max(1, viewport), 0);
+        double inner = Math.Clamp(EdgeFade / Math.Max(1, viewport), 0, 0.5);
         _fade.GradientStops[0].Color = Color.FromScRgb((float)(1 - left), 0, 0, 0);
         _fade.GradientStops[1].Offset = inner;
         _fade.GradientStops[2].Offset = 1 - inner;
@@ -1090,7 +1258,7 @@ internal sealed class DesktopStrip : Canvas
     private void ScrollTo(double offset, bool animate)
     {
         UpdateRow();
-        double target = StripLayout.ClampScroll(offset, _cardRow, _width);
+        double target = StripLayout.ClampScroll(offset, _cardRow, RowViewport);
         if (!animate || !SystemParameters.ClientAreaAnimation)
         {
             _scrollStart = -1;
@@ -1113,9 +1281,9 @@ internal sealed class DesktopStrip : Canvas
     /// <summary>Scrolls as little as needed to show an item fully, clear of the faded edges.</summary>
     private void ScrollIntoView(int index, bool animate)
     {
-        if (index < 0 || index >= _items.Count || !IsExpanded)
+        if (index < 0 || index >= RowCount || !IsExpanded)
         {
-            return;
+            return; // + is pinned: always in view.
         }
 
         UpdateRow();
@@ -1125,7 +1293,7 @@ internal sealed class DesktopStrip : Canvas
         }
 
         double basis = _scrollStart >= 0 ? _scrollTo : _scroll;
-        ScrollTo(StripLayout.ScrollToShow(basis, _items[index].Slot, _cardWidth, _width, _cardRow, SideMargin), animate);
+        ScrollTo(StripLayout.ScrollToShow(basis, _items[index].Slot, _cardWidth, RowViewport, _cardRow, SideMargin), animate);
     }
 
     /// <summary>Magnifies the cards nearest a point along the strip (the pointer, a dragged window or the selection).</summary>
@@ -1136,9 +1304,10 @@ internal sealed class DesktopStrip : Canvas
             return;
         }
 
-        if (_amount <= 0.001)
+        if (_amount <= 0.001 && _amountTarget <= 0)
         {
             _focusX = x; // Grow in where the pointer is, rather than sweeping over from the last place.
+            _focusVelocity = 0;
         }
 
         _focusTarget = x;
@@ -1154,15 +1323,21 @@ internal sealed class DesktopStrip : Canvas
     /// </summary>
     private void FocusAt(double x)
     {
-        if (!Magnifies || _items.Count == 0)
+        if (!Magnifies || RowCount == 0)
         {
             return;
         }
 
-        UpdateRow();
-        if (_focusIndex >= 0 && _focusIndex < _items.Count && _amountTarget > 0)
+        if (x >= RowViewport - (SideMargin / 2))
         {
-            var held = StripLayout.Magnify(_items.Count, _cardOrigin, _cardWidth, _gap, _magnification, MagnifyRadius, RestingCenter(_focusIndex), SideMargin, _width - SideMargin)[_focusIndex];
+            ReleaseFocus(); // Over the +: the cards settle, so + reads as its own thing.
+            return;
+        }
+
+        UpdateRow();
+        if (_focusIndex >= 0 && _focusIndex < RowCount && _amountTarget > 0)
+        {
+            var held = StripLayout.Magnify(RowCount, _cardOrigin, _cardWidth, _gap, _magnification, MagnifyRadius, RestingCenter(_focusIndex), SideMargin, RowViewport - SideMargin)[_focusIndex];
             if (x >= held.Left - (_gap / 2) && x <= held.Right + (_gap / 2))
             {
                 return;
@@ -1170,7 +1345,7 @@ internal sealed class DesktopStrip : Canvas
         }
 
         double pitch = _cardWidth + _gap;
-        FocusOn(Math.Clamp((int)Math.Floor((x - _cardOrigin + (_gap / 2)) / pitch), 0, _items.Count - 1));
+        FocusOn(Math.Clamp((int)Math.Floor((x - _cardOrigin + (_gap / 2)) / pitch), 0, RowCount - 1));
     }
 
     private double RestingCenter(int index) => _items[index].Slot - _scroll + (_cardWidth / 2);
@@ -1178,7 +1353,7 @@ internal sealed class DesktopStrip : Canvas
     /// <summary>Magnifies around an item, by its resting place.</summary>
     private void FocusOn(int index)
     {
-        if (index >= 0 && index < _items.Count && IsExpanded)
+        if (index >= 0 && index < RowCount && IsExpanded)
         {
             UpdateRow();
             _focusIndex = index;
@@ -1189,7 +1364,7 @@ internal sealed class DesktopStrip : Canvas
     /// <summary>Lets the cards settle back to rest, unless the keyboard selection holds the magnification.</summary>
     private void ReleaseFocus()
     {
-        if (_keyboardFocus && _selected >= 0)
+        if (_keyboardFocus && _selected >= 0 && _selected < RowCount)
         {
             FocusOn(_selected);
             return;
@@ -1287,21 +1462,25 @@ internal sealed class DesktopStrip : Canvas
             layout = true;
         }
 
-        if (Math.Abs(_amount - _amountTarget) > 0.001 || Math.Abs(_focusX - _focusTarget) > 0.1)
+        bool focusMoving = !Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, 0.05);
+        bool amountMoving = !Spring.IsSettled(_amount, _amountVelocity, _amountTarget, 0.0005);
+        if (focusMoving || amountMoving)
         {
-            // Magnification eases after the pointer and grows in or settles back, so cards never jump.
+            // Magnification rides springs: it glides from card to card and grows in or settles back, and a new target
+            // bends the motion under way rather than restarting it.
             double dt = _lastMagnifyTick == 0 ? 1 / 60.0 : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastMagnifyTick, now).TotalSeconds);
             _lastMagnifyTick = now;
-            _focusX += (_focusTarget - _focusX) * (1 - Math.Exp(-dt * 1000 / FocusFollowMs));
-            _amount += (_amountTarget - _amount) * (1 - Math.Exp(-dt * 1000 / MagnifyInMs));
-            if (Math.Abs(_amount - _amountTarget) <= 0.001)
+            (_focusX, _focusVelocity) = Spring.Step(_focusX, _focusVelocity, _focusTarget, FocusFrequency, FocusDamping, dt);
+            (_amount, _amountVelocity) = Spring.Step(_amount, _amountVelocity, _amountTarget, AmountFrequency, AmountDamping, dt);
+            _amount = Math.Clamp(_amount, 0, 1);
+            if (Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, 0.05))
             {
-                _amount = _amountTarget;
+                (_focusX, _focusVelocity) = (_focusTarget, 0);
             }
 
-            if (Math.Abs(_focusX - _focusTarget) <= 0.1)
+            if (Spring.IsSettled(_amount, _amountVelocity, _amountTarget, 0.0005))
             {
-                _focusX = _focusTarget;
+                (_amount, _amountVelocity) = (_amountTarget, 0);
             }
 
             busy = true;
@@ -1317,7 +1496,7 @@ internal sealed class DesktopStrip : Canvas
             // Edge scrolling while a window or card is dragged near an end of the row.
             double dt = _lastTick == 0 ? 0 : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastTick, now).TotalSeconds);
             _lastTick = now;
-            double next = StripLayout.ClampScroll(_scroll + (_edgeSpeed * dt), _cardRow, _width);
+            double next = StripLayout.ClampScroll(_scroll + (_edgeSpeed * dt), _cardRow, RowViewport);
             bool moved = Math.Abs(next - _scroll) > 0.01;
             _scroll = next;
             busy |= moved || dt == 0;
@@ -1380,7 +1559,7 @@ internal sealed class DesktopStrip : Canvas
 
         if (!_reordering)
         {
-            AnimateScale(item, hover && IsExpanded && !Magnifies ? 1.04 : 1); // Magnified cards already grow.
+            AnimateScale(item, hover && IsExpanded && (!Magnifies || item.Target.IsAdd) ? 1.04 : 1); // Magnified cards already grow.
         }
 
         Restyle();
@@ -1419,7 +1598,7 @@ internal sealed class DesktopStrip : Canvas
                 }
             }
 
-            if (_highlight == item.Target && !_reordering && !Magnifies)
+            if (_highlight == item.Target && !_reordering && (!Magnifies || item.Target.IsAdd))
             {
                 AnimateScale(item, 1.06);
             }
@@ -1468,7 +1647,7 @@ internal sealed class DesktopStrip : Canvas
 
         // Near either end of a row that runs past the monitor, the row scrolls under the card.
         _reorderX = position.X;
-        SetEdgeSpeed(StripLayout.EdgeScrollSpeed(position.X, _width, EdgeZone, MaxEdgeSpeed));
+        SetEdgeSpeed(StripLayout.EdgeScrollSpeed(position.X, RowViewport, EdgeZone, MaxEdgeSpeed));
         FollowPointer();
     }
 
@@ -1633,6 +1812,9 @@ internal sealed class DesktopStrip : Canvas
 
         /// <summary>Gets or sets the width the name gets, shortened when the names don't all fit.</summary>
         public double PillWidth { get; set; }
+
+        /// <summary>Gets the + glyphs, which dim and refill while adding cools down.</summary>
+        public List<UIElement> Glyphs { get; } = [];
 
         /// <summary>Gets or sets the desktop's name in the collapsed face (not for <c>+</c>).</summary>
         public TextBlock? Name { get; set; }

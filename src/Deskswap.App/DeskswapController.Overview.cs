@@ -77,7 +77,8 @@ internal sealed partial class DeskswapController : IOverviewActions
         Strings.OverviewUnpin,
         Strings.OverviewShownOn,
         Strings.OverviewScrollLeft,
-        Strings.OverviewScrollRight));
+        Strings.OverviewScrollRight,
+        Strings.IndicatorMaximumReached(DesktopPool.MaxDesktops)));
         host.Failed += (_, ex) => FailSafe(ex);
         host.Measured += (_, line) => Log.Info(line);
         var ui = SynchronizationContext.Current;
