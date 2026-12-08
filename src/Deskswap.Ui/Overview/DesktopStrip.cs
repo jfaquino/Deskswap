@@ -53,14 +53,13 @@ internal sealed class DesktopStrip : Canvas
     private const double MagnifyRadius = 2.5;
 
     /// <summary>
-    /// Springs that move magnification: from card to card as the pointer moves (slightly underdamped, so it glides and
-    /// settles rather than stopping dead), and growing in or settling back. Being springs, a new target bends the motion
-    /// already under way instead of restarting it.
+    /// How magnification moves, from card to card as the pointer moves and growing in or settling back: each move starts
+    /// at full speed and eases out softly into place (an exponential, time constant 1 / frequency: about 0.1 s to most
+    /// of the way, 0.3 s to 95 %), without overshoot. Run on critically damped springs, so a move already under way in
+    /// the same direction keeps its speed.
     /// </summary>
-    private const double FocusFrequency = 24;
-    private const double FocusDamping = 0.82;
-    private const double AmountFrequency = 20;
-    private const double AmountDamping = 1;
+    private const double FocusFrequency = 10;
+    private const double AmountFrequency = 9;
 
     /// <summary>
     /// The <c>+</c> button, pinned at the right end of the strip as on macOS: its diameter expanded (collapsed it is a
@@ -1331,9 +1330,29 @@ internal sealed class DesktopStrip : Canvas
             _focusVelocity = 0;
         }
 
-        _focusTarget = x;
-        _amountTarget = 1;
+        AimFocus(x);
+        AimAmount(1);
         EnsureRendering();
+    }
+
+    /// <summary>Moves magnification's center toward a new place, starting fast and easing out.</summary>
+    private void AimFocus(double x)
+    {
+        if (x != _focusTarget)
+        {
+            _focusVelocity = Spring.EaseOut(_focusX, _focusVelocity, x, FocusFrequency);
+            _focusTarget = x;
+        }
+    }
+
+    /// <summary>Grows magnification in (1) or settles it back (0), starting fast and easing out.</summary>
+    private void AimAmount(double amount)
+    {
+        if (amount != _amountTarget)
+        {
+            _amountVelocity = Spring.EaseOut(_amount, _amountVelocity, amount, AmountFrequency);
+            _amountTarget = amount;
+        }
     }
 
     /// <summary>
@@ -1395,7 +1414,7 @@ internal sealed class DesktopStrip : Canvas
         _focusIndex = -1;
         if (_amountTarget != 0)
         {
-            _amountTarget = 0;
+            AimAmount(0);
             EnsureRendering();
         }
     }
@@ -1491,8 +1510,8 @@ internal sealed class DesktopStrip : Canvas
             // bends the motion under way rather than restarting it.
             double dt = _lastMagnifyTick == 0 ? 1 / 60.0 : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastMagnifyTick, now).TotalSeconds);
             _lastMagnifyTick = now;
-            (_focusX, _focusVelocity) = Spring.Step(_focusX, _focusVelocity, _focusTarget, FocusFrequency, FocusDamping, dt);
-            (_amount, _amountVelocity) = Spring.Step(_amount, _amountVelocity, _amountTarget, AmountFrequency, AmountDamping, dt);
+            (_focusX, _focusVelocity) = Spring.Step(_focusX, _focusVelocity, _focusTarget, FocusFrequency, 1, dt);
+            (_amount, _amountVelocity) = Spring.Step(_amount, _amountVelocity, _amountTarget, AmountFrequency, 1, dt);
             _amount = Math.Clamp(_amount, 0, 1);
             if (Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, 0.05))
             {
@@ -1692,7 +1711,7 @@ internal sealed class DesktopStrip : Canvas
             // under the pointer.
             _grabOffset = _grabFraction * _cardWidth;
             _keyboardFocus = false;
-            _amountTarget = 0;
+            AimAmount(0);
             EnsureRendering();
             SetZIndex(item.Container, 10);
             SetZIndex(item.LabelHost, 10);

@@ -36,6 +36,26 @@ public static class Spring
         return (value, velocity);
     }
 
+    /// <summary>
+    /// Gets the velocity that starts a move toward a new target fast and lets it ease out: with critical damping
+    /// (<c>damping</c> 1) the value then follows <c>target - (target - value) · e^(-frequency · t)</c> exactly, at full
+    /// speed at the start and slowing softly into the target. A value already moving that way faster keeps its speed, so
+    /// a run of retargets in one direction stays one continuous motion.
+    /// </summary>
+    /// <param name="value">The current value.</param>
+    /// <param name="velocity">The current velocity, in units per second.</param>
+    /// <param name="target">The new target.</param>
+    /// <param name="frequency">The spring's natural frequency, in radians per second (1 / frequency is the ease-out's
+    /// time constant: 63 % of the way after it, 95 % after three).</param>
+    /// <returns>The velocity to continue with.</returns>
+    public static double EaseOut(double value, double velocity, double target, double frequency)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frequency);
+        double launch = (target - value) * frequency;
+        bool sameWay = Math.Sign(velocity) == Math.Sign(launch);
+        return sameWay && Math.Abs(velocity) > Math.Abs(launch) ? velocity : launch;
+    }
+
     /// <summary>Gets a value indicating whether a value has come to rest at its target.</summary>
     /// <param name="value">The value.</param>
     /// <param name="velocity">Its velocity, in units per second.</param>

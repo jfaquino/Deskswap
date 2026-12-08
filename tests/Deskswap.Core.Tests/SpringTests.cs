@@ -62,8 +62,38 @@ public class SpringTests
     }
 
     [Fact]
+    public void Eased_out_it_follows_an_exponential_fast_first_then_soft()
+    {
+        const double frequency = 10;
+        double velocity = Spring.EaseOut(0, 0, 100, frequency);
+        double value = 0;
+        double previousStep = double.MaxValue;
+        for (int frame = 1; frame <= 30; frame++)
+        {
+            double before = value;
+            (value, velocity) = Spring.Step(value, velocity, 100, frequency, 1, Frame);
+            double expected = 100 * (1 - Math.Exp(-frequency * frame * Frame));
+            Assert.InRange(value, expected - 2, expected + 2); // Within 2 % of the exact curve.
+            Assert.True(value - before < previousStep + 1e-9, "each frame moves less than the last");
+            previousStep = value - before;
+        }
+
+        Assert.InRange(value, 98.5, 100 + 1e-6); // Nearly there after five time constants, with no overshoot.
+    }
+
+    [Fact]
+    public void Easing_out_keeps_a_faster_motion_the_same_way_but_turns_at_once()
+    {
+        Assert.Equal(500, Spring.EaseOut(0, 500, 10, 10)); // Already faster toward the target.
+        Assert.Equal(100, Spring.EaseOut(0, 50, 10, 10)); // Too slow: launched.
+        Assert.Equal(-100, Spring.EaseOut(0, 500, -10, 10)); // The other way: launched back.
+        Assert.Equal(0, Spring.EaseOut(5, 0, 5, 10)); // Already there.
+    }
+
+    [Fact]
     public void Bad_arguments_are_rejected()
     {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Spring.EaseOut(0, 0, 1, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => Spring.Step(0, 0, 1, 0, 1, Frame));
         Assert.Throws<ArgumentOutOfRangeException>(() => Spring.Step(0, 0, 1, 10, -1, Frame));
         Assert.Throws<ArgumentOutOfRangeException>(() => Spring.Step(0, 0, 1, 10, 1, -Frame));
