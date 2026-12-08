@@ -11,7 +11,8 @@ Windows 11's virtual desktops switch **every monitor at once**. Deskswap gives m
 macOS experience instead: one shared pool of desktops, each monitor shows one of them, and switching a
 desktop on one screen leaves the others alone.
 
-> **Status: early development.** Milestones 1 and 2 are done. See the [roadmap](#roadmap).
+> **Status: early development.** Milestones 1 and 2 are done, and the Milestone 3 overview is in;
+> its finishing touches are still open. See the [roadmap](#roadmap).
 > Expect rough edges, and keep the emergency shortcut (`Win+Ctrl+Shift+F12`) in mind.
 
 ## How it works
@@ -45,6 +46,8 @@ monitor and takes over the virtual-desktop shortcuts with a low-level keyboard h
 | `Win+Ctrl+Shift+P` | Pin the focused window to every desktop of its monitor, or unpin it |
 | `Win+Ctrl+D` | Add a desktop and switch to it |
 | `Win+Ctrl+F4` | Remove the current desktop (its windows move to the desktop that takes its place) |
+| `Win+Tab` / `Win+Ctrl+↑` | Open or close the overview on every monitor: live previews, drag windows between desktops, add, remove, rename and reorder desktops |
+| `Win+Ctrl+↓` | Every window of the focused app, on every desktop |
 | `Win+Ctrl+Shift+F12` | **Emergency:** show all windows and pause; press again to resume |
 
 A short label ("Desktop 3") appears on the monitor that switched.
@@ -82,8 +85,8 @@ dotnet test
 dotnet run --project src/Deskswap.App
 ```
 
-Deskswap runs in the system tray. Right-click the tray icon for *Show all windows and pause*,
-*Resume* and *Exit*.
+Deskswap runs in the system tray. Left-click the tray icon to open the overview; right-click it for
+*Show all windows and pause*, *Resume* and *Exit*.
 
 **Before you try it:** close other tools that use `Win+Ctrl+arrow` shortcuts or manage virtual
 desktops, so they don't fight over the same keys. Keep a single Windows desktop; Deskswap manages
@@ -116,7 +119,7 @@ stores stays in `%LOCALAPPDATA%\Deskswap\`:
 |---|---|---|
 | **M1** | Shared desktop pool with swap, per-monitor shortcuts, crash-safe hiding, indicator, tray menu, English and Spanish | ✅ Done |
 | **M2** | Instant placement of new windows, switch to a window's desktop when it asks for attention, move-window shortcuts, pin windows to all desktops, monitor connect/disconnect | ✅ Done |
-| **M3** | `Win+Tab` overview with live previews, drag and drop, add/remove/rename/reorder desktops, Windows 11 Fluent look, slide animation | In progress |
+| **M3** | `Win+Tab` overview with live previews, drag and drop, add/remove/rename/reorder desktops, Windows 11 Fluent look, slide animation | In progress: overview done; indicator restyle, slide animation and edge drag open |
 | **M4** | App rules, layout restored after reboot, settings window with shortcut editor, start with Windows | Planned |
 | **M5** | Per-desktop wallpaper, installer, signed releases | Planned |
 
