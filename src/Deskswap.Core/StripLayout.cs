@@ -163,16 +163,17 @@ public static class StripLayout
     }
 
     /// <summary>
-    /// The most one card size may shrink to the next in <see cref="FitStepped"/>: to 55 % of it. A bigger change reads as
-    /// a jump even when animated; smaller ones would make the size change more often.
+    /// The most one card size may shrink to the next in <see cref="FitStepped"/>: to 70 % of it. Bigger changes read as
+    /// jumps even when animated, and leave cards much smaller than there is room for just past a step (at 55 %, 8 desktops
+    /// at 1080p got 141 DIP cards with room for 206); smaller ones would make the size change more often.
     /// </summary>
-    public const double MinStepRatio = 0.55;
+    public const double MinStepRatio = 0.7;
 
     /// <summary>
     /// Sizes the cards in as few fixed steps as possible, so they don't change size with every desktop added or removed,
     /// nor jump straight from large to tiny. The steps run from the preferred size down to the size that fits
     /// <paramref name="maxCount"/> cards (see <see cref="FitMagnified"/>), evenly spaced by ratio, with as few in between
-    /// as keep each step within <see cref="MinStepRatio"/> of the last (usually one). The cards take the largest step
+    /// as keep each step within <see cref="MinStepRatio"/> of the last (usually two). The cards take the largest step
     /// whose row (magnified, when cards magnify) fits.
     /// </summary>
     /// <param name="count">How many cards.</param>

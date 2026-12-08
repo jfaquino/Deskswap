@@ -18,13 +18,13 @@ namespace Deskswap.Ui.Overview;
 internal readonly record struct StripTarget(bool IsAdd, DesktopId Desktop);
 
 /// <summary>
-/// The desktop strip at the top of each monitor's overview (overview-ux.md Â§3). It opens as a row of names; when the
+/// The desktop strip at the top of each monitor's overview (overview-ux.md §3). It opens as a row of names; when the
 /// pointer reaches it, each name grows into a card showing that desktop (its wallpaper and its windows in miniature)
 /// and stays that way until the overview closes. Cards can be dragged sideways to reorder desktops.
 /// <para>
 /// With many desktops, cards (and their gaps) shrink to fit the monitor down to a minimum size; past that the row
 /// scrolls sideways, with faded edges and arrows showing there is more, and follows the selection and drags
-/// (overview-ux.md Â§3.1). The sizing math is <see cref="StripLayout"/>.
+/// (overview-ux.md §3.1). The sizing math is <see cref="StripLayout"/>.
 /// </para>
 /// </summary>
 internal sealed class DesktopStrip : Canvas
@@ -47,7 +47,7 @@ internal sealed class DesktopStrip : Canvas
     private const double MinMagnifiedSide = 56;
 
     /// <summary>The most the card under the pointer grows (it never grows past the size it has with few desktops).</summary>
-    private const double MaxMagnification = 2.2;
+    private const double MaxMagnification = 1.6;
 
     /// <summary>How far magnification reaches on each side of the pointer, in cards.</summary>
     private const double MagnifyRadius = 2.5;
@@ -96,9 +96,10 @@ internal sealed class DesktopStrip : Canvas
     private const double LabelGap = 6;
     private const double LabelHeight = 20;
     /// <summary>
-    /// While cards magnify, only the pointed-at card's name shows: names are text, costly to move and draw every frame,
-    /// and the pointed-at card is the one being read. A name shows once its card has (nearly) stopped growing, fading in,
-    /// so it never moves with the animation; names that go fade out faster.
+    /// Once cards are small enough to magnify (from the first size step on), names under the cards are hidden, and only the
+    /// pointed-at card's name shows: names are text, costly to move and draw every frame, they crowd small cards, and the
+    /// pointed-at card is the one being read. A name shows once its card has (nearly) stopped growing, fading in, so it
+    /// never moves with the animation; names that go fade out faster.
     /// </summary>
     private const double LabelDelayMs = 150;
     private const double LabelFadeInMs = 120;
@@ -259,8 +260,8 @@ internal sealed class DesktopStrip : Canvas
         }
 
         Children.Add(_track);
-        _arrowLeft = Arrow("î«", -1);
-        _arrowRight = Arrow("î¬", 1);
+        _arrowLeft = Arrow(Icons.ChevronLeft, -1);
+        _arrowRight = Arrow(Icons.ChevronRight, 1);
         Children.Add(_arrowLeft);
         Children.Add(_arrowRight);
 
@@ -722,7 +723,7 @@ internal sealed class DesktopStrip : Canvas
 
     // ------------------------------------------------------------------ building
 
-    /// <summary>Sizes the cards for the number of desktops and the monitor (overview-ux.md Â§3.1).</summary>
+    /// <summary>Sizes the cards for the number of desktops and the monitor (overview-ux.md §3.1).</summary>
     private void Refit()
     {
         if (_state is null || _monitor is null)
@@ -741,7 +742,7 @@ internal sealed class DesktopStrip : Canvas
         bool magnify = SystemParameters.ClientAreaAnimation;
         double minSide = magnify ? MinMagnifiedSide : MinCardSide;
         double minWidth = aspect >= 1 ? minSide : minSide * aspect;
-        // A few size steps only (usually three: preferred, one between, and the size that fits the most desktops), so
+        // A few size steps only (usually four: preferred, two between, and the size that fits the most desktops), so
         // cards don't change size with every desktop added or removed; a change of step is animated.
         int count = _state.Desktops.Count;
         double shownPeak = _cardWidth * ShownMagnification;
@@ -821,7 +822,7 @@ internal sealed class DesktopStrip : Canvas
         }
 
         bool first = _known.Count == 0;
-        bool quiet = Magnifies && _amountTarget > 0;
+        bool quiet = Magnifies;
 
         // Cards whose desktop looks the same are kept as they are, in place: a new card's picture must be drawn again
         // (its cached bitmap with it), and redrawing every card at once, as a desktop is added or removed, drops frames
@@ -865,7 +866,10 @@ internal sealed class DesktopStrip : Canvas
                     item.LabelWanted = old.LabelWanted;
                     item.LabelAlpha = old.LabelAlpha;
                     item.LabelShowAt = old.LabelShowAt;
-                    item.Hover = old.Hover;
+                    if (old.Hover)
+                    {
+                        SetHover(item, true); // Its close button stays up under a still pointer.
+                    }
                 }
                 else
                 {
@@ -1027,7 +1031,10 @@ internal sealed class DesktopStrip : Canvas
         pill.Children.Add(name);
         if (desktop.ShownOn is { } other && other != _monitor.Id)
         {
-            pill.Children.Add(new TextBlock { Text = "îŸ´", FontFamily = Theme.IconFont, FontSize = 11, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75 });
+            var shownElsewhere = Icons.Draw(Icons.Monitor, 12, _theme.Text, 1.1);
+            shownElsewhere.Margin = new Thickness(8, 0, 0, 0);
+            shownElsewhere.Opacity = 0.75;
+            pill.Children.Add(shownElsewhere);
         }
 
         // Expanded face: the desktop in miniature.
@@ -1066,7 +1073,7 @@ internal sealed class DesktopStrip : Canvas
             }
         };
 
-        string state = desktop.ShownOn == _monitor.Id ? " (âœ“)" : desktop.ShownOn is { } monitor
+        string state = desktop.ShownOn == _monitor.Id ? " (✓)" : desktop.ShownOn is { } monitor
             ? ", " + string.Format(CultureInfo.CurrentCulture, _text.ShownOn, LabelOf(monitor))
             : string.Empty;
         AutomationProperties.SetName(item.Container, desktop.Title + state);
@@ -1277,7 +1284,7 @@ internal sealed class DesktopStrip : Canvas
             Opacity = 0,
             Cursor = Cursors.Hand,
             ToolTip = _text.Remove,
-            Child = new TextBlock { Text = "î¢»", FontFamily = Theme.IconFont, FontSize = 8, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Child = Icons.Draw(Icons.Close, 12, Brushes.White, 1.4),
         };
         AutomationProperties.SetName(button, _text.Remove);
         button.MouseEnter += (_, _) => button.Background = CloseHoverBrush;
@@ -1287,9 +1294,9 @@ internal sealed class DesktopStrip : Canvas
     }
 
     /// <summary>A round arrow at one end of the strip that pages the row when there is more beyond that end.</summary>
-    /// <param name="glyph">The chevron glyph.</param>
+    /// <param name="chevron">The chevron icon.</param>
     /// <param name="direction">-1 to page toward the start, 1 toward the end.</param>
-    private Border Arrow(string glyph, int direction)
+    private Border Arrow(Geometry chevron, int direction)
     {
         string name = direction < 0 ? _text.ScrollLeft : _text.ScrollRight;
         var arrow = new Border
@@ -1304,7 +1311,7 @@ internal sealed class DesktopStrip : Canvas
             Opacity = 0,
             IsHitTestVisible = false,
             ToolTip = name,
-            Child = new TextBlock { Text = glyph, FontFamily = Theme.IconFont, FontSize = 11, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Child = Icons.Draw(chevron, 14, Brushes.White, 1.6),
         };
         AutomationProperties.SetName(arrow, name);
         SetZIndex(arrow, 20);
@@ -1326,7 +1333,7 @@ internal sealed class DesktopStrip : Canvas
     private Border MonitorBadge(MonitorId monitor)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal };
-        content.Children.Add(new TextBlock { Text = "îŸ´", FontFamily = Theme.IconFont, FontSize = 10, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(Icons.Draw(Icons.Monitor, 12, Brushes.White, 1.1));
         content.Children.Add(new TextBlock { Text = LabelOf(monitor), FontFamily = Theme.TextFont, FontSize = 10.5, Foreground = Brushes.White, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         return new Border
         {
@@ -1343,16 +1350,6 @@ internal sealed class DesktopStrip : Canvas
     }
 
     private string LabelOf(MonitorId monitor) => _state?.Monitors.FirstOrDefault(m => m.Id == monitor)?.Label ?? string.Empty;
-
-    private TextBlock Glyph(string glyph, double size) => new()
-    {
-        Text = glyph,
-        FontFamily = Theme.IconFont,
-        FontSize = size,
-        Foreground = _theme.Text,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
 
     private static double MeasureWidth(FrameworkElement element)
     {
@@ -1579,8 +1576,9 @@ internal sealed class DesktopStrip : Canvas
     }
 
     /// <summary>
-    /// Fades names in and out: while cards magnify, only the pointed-at card's name shows (and a name being edited), and
-    /// it shows only after <see cref="LabelDelayMs"/>, once its card has about stopped growing; otherwise every name shows.
+    /// Fades names in and out: when cards magnify, only the pointed-at card's name shows (and a name being edited), and
+    /// it shows only after <see cref="LabelDelayMs"/>, once its card has about stopped growing; with few desktops (no
+    /// magnification) every name shows.
     /// </summary>
     /// <param name="now">The frame's time stamp.</param>
     /// <param name="appeared">Set when a hidden name starts to show, so it must be placed.</param>
@@ -1589,13 +1587,13 @@ internal sealed class DesktopStrip : Canvas
     {
         appeared = false;
         double dt = _lastLabelTick == 0 ? _frameSeconds : Math.Min(0.05, Stopwatch.GetElapsedTime(_lastLabelTick, now).TotalSeconds);
-        bool quiet = Magnifies && _amountTarget > 0;
+        bool pointing = _amountTarget > 0;
         bool busy = false;
         for (int i = 0; i < RowCount; i++)
         {
             var item = _items[i];
             bool editing = item.LabelHost.Child != item.Label;
-            bool wanted = editing || !quiet || i == _focusIndex;
+            bool wanted = editing || !Magnifies || (pointing && i == _focusIndex);
             if (wanted != item.LabelWanted)
             {
                 item.LabelWanted = wanted;
@@ -2130,6 +2128,11 @@ internal sealed class DesktopStrip : Canvas
                 foreach (var text in panel.Children.OfType<TextBlock>())
                 {
                     text.Foreground = foreground;
+                }
+
+                foreach (var icon in panel.Children.OfType<Shapes.Path>())
+                {
+                    icon.Stroke = foreground;
                 }
             }
 

@@ -113,8 +113,9 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
 2. **Rest small, magnify near the pointer:** when the row (cards, gaps and a 48 DIP margin at each end) no longer
    fits at the preferred size, cards and gaps shrink in **a few fixed steps** and the cards rest smaller.
    - The steps run from the preferred size down to the size that fits 16 desktops, evenly spaced by ratio, with as
-     few in between as keep each step at least 55 % of the one before: usually **three sizes**, so the size changes
-     only twice between 1 and 16 desktops. Cards take the largest step whose row fits, magnified.
+     few in between as keep each step at least 70 % of the one before: usually **four sizes**, so the size changes
+     three times between 1 and 16 desktops. Cards take the largest step whose row fits, magnified. (With steps of
+     55 %, only three sizes, 8 desktops at 1080p got 141 DIP cards where 206 fit.)
    - Neither extreme of the alternatives: a size that changes with every desktop added (macOS) makes the strip
      shift all the time; going straight from full size to the size for 16 is a drastic jump and leaves cards tiny
      with only a few more desktops.
@@ -129,7 +130,7 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      row closes up, so the next card slides under the pointer and grows there. Cards of desktops that didn't change
      are kept as they are (only a new or changed desktop's card is drawn again), so the frames as cards start to
      move are not slowed by redrawing every picture.
-   - The card under the pointer grows back toward the preferred size, at most 2.2×; its neighbours grow less,
+   - The card under the pointer grows back toward the preferred size, at most **1.6×**; its neighbours grow less,
      falling off smoothly (a raised cosine) to resting size 2.5 cards away on each side. Gaps don't grow.
    - Magnification is centered on **the card under the pointer** and stays on it while the pointer is anywhere on
      that card as magnified (its close button in the corner included), so the card holds still under the pointer
@@ -141,11 +142,14 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      most a card grows to), so it is **the same height whatever the number of desktops**: the window area doesn't
      move while magnifying, nor when desktops are added or removed (live previews are drawn above the overview's
      content, so a card must never grow into them).
-   - Names under the cards are as wide as their card: shortened with an ellipsis at rest, readable when magnified.
-     **While cards magnify, only the pointed-at card's name shows**: it fades in (120 ms) 150 ms after that card
-     becomes the pointed-at one, once it has about stopped growing, so text never moves with the animation; the
-     other names fade out (80 ms) and come back the same way when the cards settle. A name being edited always
-     shows.
+   - **From the first size step on, names under the cards are hidden**, and only the pointed-at card's name shows:
+     it fades in (120 ms) 150 ms after that card becomes the pointed-at one, once it has about stopped growing, so
+     text never moves with the animation, and fades out (80 ms) when the pointer moves on or leaves. A name being
+     edited always shows. With few desktops (the preferred size, nothing magnifies) every name shows, as wide as its
+     card.
+   - Magnification is kept mild (1.6×; it was 2.2×): moving from one card to the next shrinks
+     one while the other grows, and the larger the growth, the more that swap reads as a jolt. Less growth also
+     needs less room kept free, so cards rest a little larger.
    - Motion **starts fast and eases out softly**, with no overshoot: each move (to another card, growing in,
      settling back) begins at full speed and slows into place along an exponential curve, over about **200 ms**
      (95 % of the way; time constant ≈67 ms). It runs on critically damped springs, so a move already under way in the same direction
@@ -156,12 +160,12 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      cards settle to their resting size so slots stay put.
    - Cards rest no smaller than 56 DIPs on their longer side. Examples (resting card width, by number of desktops):
 
-     | Monitor | Preferred | Middle step | Last step (fits 16) |
+     | Monitor | Preferred | Middle steps | Last step (fits 16) |
      |---|---|---|---|
-     | 1920×1080 at 100 % | 1–7: 230 | 8–10: ≈141 (grows to 230) | 11–16: ≈86 (grows to ≈189) |
-     | 1920×1080 at 125 % | 1–6: 184 | 7–9: ≈110 (grows to 184) | 10–16: ≈66 (grows to ≈145) |
-     | 1920×1080 at 150 % | 1–6: 154 | 7–9: ≈93 (grows to 154) | 10–16: 56 (grows to ≈94) |
-     | 2560×1440 at 100 % | 1–9: 249 | 10–11: ≈174 (grows to 249) | 12–16: ≈122 (grows to 249) |
+     | 1920×1080 at 100 % | 1–7: 230 | 8: ≈170 (grows to 230) · 9–11: ≈126 (grows to ≈202) | 12–16: ≈93 (grows to ≈149) |
+     | 1920×1080 at 125 % | 1–6: 184 | 7–8: ≈134 (grows to 184) · 9–11: ≈98 (grows to ≈157) | 12–16: ≈71 (grows to ≈114) |
+     | 1920×1080 at 150 % | 1–6: 154 | 7–8: ≈110 (grows to 154) · 9–11: ≈79 (grows to ≈126) | 12–16: 57 (grows to ≈91) |
+     | 2560×1440 at 100 % | 1–9: 249 | 10–11: ≈180 (grows to 249) | 12–16: ≈130 (grows to ≈207) |
    - With little room for full magnification, cards magnify less; below 1.2× they don't magnify at all.
    - Card pictures are drawn at magnified size and shown smaller at rest, so they stay sharp as they grow. Each is
      drawn **once into a bitmap** (in device pixels) that the GPU scales as the card grows, rather than re-rendering
@@ -260,6 +264,9 @@ will switch desktops. (Design §3.4.)
   contrast themes use system colors and drop translucency.
 - **Typography:** Segoe UI Variable. Card names: Body (14 px). Window titles: Caption (12 px).
   Empty-state text: Subtitle (20 px), secondary color.
+- **Icons** in the strip (close `×`, page arrows, the monitor mark of a desktop shown elsewhere) are line icons drawn
+  as vector shapes, not icon-font characters: they don't depend on an icon font being there, stay crisp at any
+  scale and take any color.
 - **Shape:** windows 8 px corner radius, cards 6 px, buttons 4 px. A card's picture fills it to its rounded edge
   and the **outline is drawn over it**, so the picture's corners always follow the outline's curve and no sliver of
   the card's background shows between them (which flickers as a card grows and moves). Every frame, a card's

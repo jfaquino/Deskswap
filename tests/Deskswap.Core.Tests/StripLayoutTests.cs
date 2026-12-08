@@ -155,7 +155,7 @@ public class StripLayoutTests
     {
         Assert.Equal(0, StripLayout.EdgeScrollSpeed(10, 150, 80, 1000));
     }
-    private const double MaxMagnification = 2.2;
+    private const double MaxMagnification = 1.6;
     private const double Radius = 2.5;
     private const double MagnifiedMin = 56;
 
@@ -194,13 +194,13 @@ public class StripLayoutTests
         StripLayout.FitStepped(count, 16, available, Preferred, maxMagnification > 1 ? MagnifiedMin : MinWidth, Gap, MinGap, maxMagnification, Radius);
 
     [Fact]
-    public void Stepped_cards_change_size_only_twice_and_only_downward()
+    public void Stepped_cards_change_size_only_three_times_and_only_downward()
     {
         var widths = Enumerable.Range(1, 16).Select(n => FitStepped(n, 1752).CardWidth).ToList(); // 1080p at 100 %.
 
         Assert.Equal(Preferred, widths[0]);
         Assert.True(widths.Zip(widths.Skip(1)).All(p => p.Second <= p.First), string.Join(", ", widths));
-        Assert.Equal(3, widths.Distinct().Count());
+        Assert.Equal(4, widths.Distinct().Count());
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public class StripLayoutTests
     [Fact]
     public void When_the_most_cards_nearly_fit_there_is_no_step_in_between()
     {
-        // Wide enough that 16 cards fit at more than 55 % of the preferred size: one step, straight to it.
+        // Wide enough that 16 cards fit at more than 70 % of the preferred size: one step, straight to it.
         var widths = Enumerable.Range(1, 16).Select(n => FitStepped(n, 3400).CardWidth).Distinct().ToList();
 
         Assert.Equal(2, widths.Count);
