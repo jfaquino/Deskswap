@@ -197,18 +197,32 @@ low-level keyboard hook.
   also appears at the ends of next/previous, and when an action isn't allowed. Look and motion:
   [overview-ux.md](overview-ux.md) §6 and §7.
 - **Slide animation:** when a shortcut switches a monitor's desktop, that monitor's content slides horizontally,
-  about 200 ms: left when going to a higher desktop number, right when going to a lower one (as on macOS). Only the
-  monitors that switch slide; a swap slides both, each its own way. It applies to go to N, next/previous, add, and
+  350 ms: left when going to a higher desktop number, right when going to a lower one. As on macOS, the old desktop
+  slides out while the new one slides in beside it, gathering speed briefly and gliding into place, then dissolves
+  into the real desktop (100 ms). Only the monitors that switch slide. A swap (§3.2) looks different, so it is clear
+  the two desktops changed places: both monitors go black and each desktop travels across to the other monitor
+  (350 ms, same curve), the two crossing on the way, the one arriving under the mouse in front, then dissolves into
+  the real desktop there. It applies to go to N, next/previous, add, and
   moving a window with the monitor following it. It doesn't apply in the overview (that has its own, overview-ux.md
   §7), to removing a desktop (its windows stay on screen, merged into the desktop that takes its place), to switches an
   app's window asks for (§5.4: that window is already on screen), while displays are settling or Deskswap is paused, or
   on a monitor where a full-screen window (a game or video) is leaving or arriving (§13).
   - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
-    taskbar stays put). The switch then happens underneath at full speed, and the picture slides off, uncovering the new
-    desktop as it really is. The indicator pill appears with it, above it.
+    taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
+    off for the windows it hides and shows (turned back on right after), or the next step would catch them half
+    faded. Once it has landed (every hidden window gone, every shown one visible: apps do this asynchronously) and
+    the new desktop's windows have had a couple of frames to paint, it is captured from under the cover and both
+    pictures slide; at the end the new desktop's picture dissolves into the real desktop, so an app that repainted
+    meanwhile never pops. If the new desktop can't be captured, the old picture slides off on its own, uncovering
+    it. A swap needs no capture after the switch: its two pictures are the desktops that move. The indicator pill
+    appears with the switch, above the slide.
   - It never delays input, and the switch only by taking that picture (the same capture the overview's desktop cards
-    use, §12). A new shortcut, opening the overview, pause, the emergency shortcut, a display change or any error
-    takes it off the screen at once; slides never queue. It never takes focus or the mouse.
+    use, §12). Slides never queue. A shortcut that switches the same monitor the same way again while it slides
+    (pressed repeatedly or held) carries it on: the next desktop joins the end of the moving row and the slide
+    continues from where it is, at speed, to the new desktop; a desktop passed before its picture was taken is
+    skipped, and while a key is held a new picture is taken at least every 150 ms so the row keeps moving. Any other
+    shortcut (the other way, a swap, another kind), opening the overview, pause, the emergency shortcut, a display
+    change or any error takes it off the screen at once. It never takes focus or the mouse.
   - On by default; it can be turned off (`DeskswapSettings.SlideAnimation`, in Settings from M4). With Windows
     "Animation effects" off, the picture fades instead, in half the time.
 - **Desktop names:** set in the overview or the tray. Shown in the indicator, overview and tray menu.
@@ -323,8 +337,11 @@ a `schemaVersion`.
   runs every **5 s** at most and does no work when nothing changed.
 - No disk writes while idle. Live thumbnails only while the overview is open; the one exception is a small
   in-memory snapshot of a monitor taken right before its desktop is hidden (overview-ux.md §9). With the slide
-  animation (§6.2) that snapshot is full size, held in memory only for the slide (about 200 ms), and the desktop
-  cards' pictures are cut from it after the switch, so it is still one capture per switch.
+  animation (§6.2) that snapshot is full size, held in memory only for the slide (about 400 ms), and the desktop
+  cards' pictures are cut from it after the switch, so it is still one capture before the switch. The new desktop's
+  picture is captured once after the switch, on the slide's own thread, so it never delays it. (Capturing it again
+  and again while it slid in was tried: each screen capture stalls the compositor, and the slide dropped from about
+  44 frames to 14.)
 - Hook callbacks only enqueue work. All processing happens on the UI thread.
 
 ## 13. Edge-case checklist

@@ -46,7 +46,7 @@ public class DesktopSlidesTests
     }
 
     [Fact]
-    public void A_swap_slides_both_monitors_in_opposite_directions()
+    public void A_swap_is_marked_on_both_monitors()
     {
         var pool = Pool(3);
         var before = pool.GetDesktops();
@@ -54,8 +54,19 @@ public class DesktopSlidesTests
         pool.GoTo(Left, 2); // Shown on the right: the monitors swap.
 
         Assert.Equal(
-            [new DesktopSlide(Right, SlideDirection.Right), new DesktopSlide(Left, SlideDirection.Left)],
+            [new DesktopSlide(Right, SlideDirection.Right, SwapsWith: Left), new DesktopSlide(Left, SlideDirection.Left, SwapsWith: Right)],
             DesktopSlides.Plan(before, pool.GetDesktops(), enabled: true));
+    }
+
+    [Fact]
+    public void Going_to_a_hidden_desktop_is_not_a_swap()
+    {
+        var pool = Pool(3);
+        var before = pool.GetDesktops();
+
+        pool.GoTo(Right, 3);
+
+        Assert.All(DesktopSlides.Plan(before, pool.GetDesktops(), enabled: true), s => Assert.Null(s.SwapsWith));
     }
 
     [Fact]
@@ -158,25 +169,43 @@ public class DesktopSlidesTests
     [Theory]
     [InlineData(-10, 0)]
     [InlineData(0, 0)]
-    [InlineData(200, 1)]
+    [InlineData(350, 1)]
     [InlineData(500, 1)]
     public void Progress_is_clamped_to_start_and_end(double elapsedMs, double expected) =>
         Assert.Equal(expected, DesktopSlides.Progress(elapsedMs, DesktopSlides.DurationMs), precision: 9);
 
     [Fact]
-    public void Progress_starts_fast_eases_out_and_only_moves_forward()
+    public void Progress_starts_gently_glides_into_place_and_only_moves_forward()
     {
         double previous = 0;
-        for (int ms = 10; ms <= 200; ms += 10)
+        for (int ms = 10; ms <= 350; ms += 10)
         {
             double progress = DesktopSlides.Progress(ms, DesktopSlides.DurationMs);
             Assert.True(progress > previous);
             previous = progress;
         }
 
-        Assert.True(DesktopSlides.Progress(100, DesktopSlides.DurationMs) > 0.8, "Most of the way by half time.");
+        Assert.InRange(DesktopSlides.Progress(8, DesktopSlides.DurationMs), 0, 0.02); // First frame: barely moved.
+        Assert.InRange(DesktopSlides.Progress(175, DesktopSlides.DurationMs), 0.7, 0.9); // Half time: most of the way.
+        Assert.True(DesktopSlides.Progress(340, DesktopSlides.DurationMs) > 0.995, "Settles softly at the end.");
     }
 
     [Fact]
     public void Progress_without_a_duration_is_done() => Assert.Equal(1, DesktopSlides.Progress(0, 0));
+
+    [Fact]
+    public void A_slide_that_carries_on_starts_at_speed_and_still_lands_in_place()
+    {
+        Assert.True(
+            DesktopSlides.Progress(35, DesktopSlides.DurationMs, alreadyMoving: true) > 2 * DesktopSlides.Progress(35, DesktopSlides.DurationMs),
+            "No second run-up when a press carries the slide on.");
+        Assert.Equal(1, DesktopSlides.Progress(DesktopSlides.DurationMs, DesktopSlides.DurationMs, alreadyMoving: true));
+        double previous = 0;
+        for (int ms = 10; ms <= DesktopSlides.DurationMs; ms += 10)
+        {
+            double progress = DesktopSlides.Progress(ms, DesktopSlides.DurationMs, alreadyMoving: true);
+            Assert.True(progress >= previous);
+            previous = progress;
+        }
+    }
 }

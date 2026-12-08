@@ -28,12 +28,12 @@ public sealed class ScreenCover : IDisposable
     private static bool s_registered;
 
     private readonly HWND _hwnd;
-    private readonly ScreenImage _image;
+    private readonly ScreenImage? _image; // Null for a backdrop: plain black.
     private readonly ScreenRect _area;
     private int _offset;
     private bool _disposed;
 
-    private ScreenCover(HWND hwnd, ScreenImage image, ScreenRect area)
+    private ScreenCover(HWND hwnd, ScreenImage? image, ScreenRect area)
     {
         _hwnd = hwnd;
         _image = image;
@@ -45,13 +45,31 @@ public sealed class ScreenCover : IDisposable
 
     /// <summary>Covers the screen area a picture was taken of with that picture, above every normal window.</summary>
     /// <param name="image">The picture; the cover takes its own reference and releases it when disposed.</param>
+    /// <param name="offset">Where it starts, as for <see cref="Slide"/>: a picture that slides in starts beside the area.</param>
+    /// <param name="below">
+    /// A cover to place it just under (it stays above normal windows); <see langword="null"/> puts it on top.
+    /// </param>
+    /// <param name="hiddenFromCapture">
+    /// Whether screen captures leave it out from its first frame, so Deskswap can capture what is under it
+    /// (<see cref="SetHiddenFromCapture"/> lets them see it again).
+    /// </param>
     /// <returns>The cover, on screen; or <see langword="null"/> if Windows refused to create its window.</returns>
-    public static unsafe ScreenCover? Show(ScreenImage image)
+    public static ScreenCover? Show(ScreenImage image, int offset = 0, ScreenCover? below = null, bool hiddenFromCapture = false)
     {
         ArgumentNullException.ThrowIfNull(image);
+        return Create(image.Source, image.Retain(), offset, below, hiddenFromCapture); // Retained before the window exists.
+    }
+
+    /// <summary>Covers a screen area with plain black, above every normal window: the stage pictures move over.</summary>
+    /// <param name="area">The area, in physical pixels.</param>
+    /// <param name="below">A cover to place it just under; <see langword="null"/> puts it on top.</param>
+    /// <returns>The backdrop, on screen; or <see langword="null"/> if Windows refused to create its window.</returns>
+    public static ScreenCover? ShowBackdrop(ScreenRect area, ScreenCover? below = null) =>
+        Create(area, picture: null, offset: 0, below, hiddenFromCapture: false);
+
+    private static unsafe ScreenCover? Create(ScreenRect area, ScreenImage? picture, int offset, ScreenCover? below, bool hiddenFromCapture)
+    {
         EnsureClass();
-        var area = image.Source;
-        var picture = image.Retain(); // Before the window exists: a picture already released never gets one.
         var hwnd = PInvoke.CreateWindowEx(
             WINDOW_EX_STYLE.WS_EX_TOPMOST | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW | WINDOW_EX_STYLE.WS_EX_NOACTIVATE
                 | WINDOW_EX_STYLE.WS_EX_TRANSPARENT | WINDOW_EX_STYLE.WS_EX_LAYERED,
@@ -68,7 +86,7 @@ public sealed class ScreenCover : IDisposable
             null);
         if (hwnd.IsNull)
         {
-            picture.Dispose();
+            picture?.Dispose();
             return null;
         }
 
@@ -78,18 +96,28 @@ public sealed class ScreenCover : IDisposable
             s_covers[hwnd] = cover;
         }
 
-        // Invisible until painted, so its first visible frame is the picture (never an empty window).
+        _ = WindowStyling.SetTransitionsDisabled(hwnd, disabled: true); // Appears and goes at once, never fades.
+        if (hiddenFromCapture)
+        {
+            cover.SetHiddenFromCapture(true);
+        }
+
+        // Invisible until painted, so its first visible frame is the picture (never an empty window). It is painted
+        // whole before it is clipped: painting only reaches the visible part, and a picture sliding in starts with none.
         _ = PInvoke.SetLayeredWindowAttributes(hwnd, default, 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+        offset = Math.Clamp(offset, -area.Width, area.Width);
+        cover._offset = offset;
         _ = PInvoke.SetWindowPos(
             hwnd,
-            HWND.HWND_TOPMOST,
-            area.Left,
+            below is null ? HWND.HWND_TOPMOST : below._hwnd,
+            area.Left + offset,
             area.Top,
             area.Width,
             area.Height,
             SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
         _ = PInvoke.UpdateWindow(hwnd);
         _ = PInvoke.GdiFlush();
+        cover.ClipTo(offset);
         _ = PInvoke.SetLayeredWindowAttributes(hwnd, default, 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
         return cover;
     }
@@ -119,16 +147,7 @@ public sealed class ScreenCover : IDisposable
         }
 
         _offset = offset;
-
-        // The visible part, in the window's own coordinates once moved: what is still over the covered area.
-        int left = Math.Max(0, -offset);
-        int right = Math.Min(_area.Width, _area.Width - offset);
-        var region = PInvoke.CreateRectRgn(left, 0, right, _area.Height);
-        if (!region.IsNull && PInvoke.SetWindowRgn(_hwnd, region, false) == 0)
-        {
-            PInvoke.DeleteObject(region); // Windows owns the region only if it was accepted.
-        }
-
+        ClipTo(offset);
         _ = PInvoke.SetWindowPos(
             _hwnd,
             HWND.Null,
@@ -138,6 +157,38 @@ public sealed class ScreenCover : IDisposable
             0,
             SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
                 | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+    }
+
+    /// <summary>
+    /// Moves the whole picture to another place on screen, uncut: unlike <see cref="Slide"/>, it may cross onto a
+    /// neighbouring monitor (a desktop travelling to the other monitor in a swap).
+    /// </summary>
+    /// <param name="left">The left edge, in screen pixels.</param>
+    /// <param name="top">The top edge, in screen pixels.</param>
+    public void MoveTo(int left, int top)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _ = PInvoke.SetWindowPos(
+            _hwnd,
+            HWND.Null,
+            left,
+            top,
+            0,
+            0,
+            SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+    }
+
+    /// <summary>
+    /// Keeps the cover out of screen captures, or lets them see it again (screenshots and recordings normally see
+    /// Deskswap's windows; overview-ux.md §9).
+    /// </summary>
+    /// <param name="hidden">Whether captures should leave it out.</param>
+    /// <returns><see langword="true"/> if Windows accepted it.</returns>
+    public bool SetHiddenFromCapture(bool hidden)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return WindowStyling.SetHiddenFromCapture(_hwnd, hidden);
     }
 
     /// <summary>Sets how opaque the picture is.</summary>
@@ -163,7 +214,22 @@ public sealed class ScreenCover : IDisposable
             s_covers.Remove(_hwnd);
         }
 
-        _image.Dispose();
+        _image?.Dispose();
+    }
+
+    /// <summary>
+    /// Cuts the window down to what is over the covered area once it is moved by <paramref name="offset"/>, in the
+    /// window's own coordinates, so nothing shows on a neighbouring monitor.
+    /// </summary>
+    private void ClipTo(int offset)
+    {
+        int left = Math.Max(0, -offset);
+        int right = Math.Max(left, Math.Min(_area.Width, _area.Width - offset));
+        var region = PInvoke.CreateRectRgn(left, 0, right, _area.Height);
+        if (!region.IsNull && PInvoke.SetWindowRgn(_hwnd, region, false) == 0)
+        {
+            PInvoke.DeleteObject(region); // Windows owns the region only if it was accepted.
+        }
     }
 
     private static unsafe void EnsureClass()
@@ -224,7 +290,9 @@ public sealed class ScreenCover : IDisposable
 
             if (cover is not null && !hdc.IsNull)
             {
-                _ = cover._image.DrawAt(hdc, 0, 0, cover._area.Width, cover._area.Height, 0, 0);
+                _ = cover._image is { } image
+                    ? image.DrawAt(hdc, 0, 0, cover._area.Width, cover._area.Height, 0, 0)
+                    : (bool)PInvoke.PatBlt(hdc, 0, 0, cover._area.Width, cover._area.Height, ROP_CODE.BLACKNESS);
             }
         }
         finally

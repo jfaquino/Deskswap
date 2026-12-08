@@ -529,8 +529,7 @@ internal sealed partial class DeskswapController : IOverviewActions
             return pending;
         }
 
-        FinishSlides(); // It would be in the pictures.
-        var covers = new List<SlideCover>();
+        var covers = new List<SlideCover>(); // Slides still on screen carry on or are gone (Apply); either way, out of captures.
         long capturedFrom = Stopwatch.GetTimestamp();
 
         // Only for this snapshot: screenshots and recordings still see the indicators.
@@ -553,7 +552,12 @@ internal sealed partial class DeskswapController : IOverviewActions
                 var slide = slides.Find(s => s.Monitor == monitor.Id);
                 if (slide is not null && ScreenImage.Capture(monitor.WorkArea) is { } picture)
                 {
-                    covers.Add(new SlideCover(picture, slide.Direction));
+                    // In a swap the desktop travels to the other monitor, if that one is covered too.
+                    ScreenRect? travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other)
+                        && _layout.TryGet(other, out var destination)
+                        ? destination.WorkArea
+                        : null;
+                    covers.Add(new SlideCover(picture, slide.Direction, travelTo));
                     if (windows.Count > 0)
                     {
                         pending.Add(new PendingPictures(picture.Retain(), windows));
@@ -571,7 +575,9 @@ internal sealed partial class DeskswapController : IOverviewActions
                 hidIndicators = false;
             }
 
-            CoverForSlides(covers, capturedFrom);
+            // The desktop arriving under the mouse (where the shortcut acted) crosses in front.
+            var acting = _layout.MonitorUnderCursor()?.WorkArea;
+            CoverForSlides([.. covers.OrderBy(c => c.TravelTo is { } to && to == acting)], capturedFrom);
         }
         catch
         {

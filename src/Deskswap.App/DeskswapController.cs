@@ -161,7 +161,13 @@ internal sealed partial class DeskswapController : IDisposable
             return; // While displays change, monitors and windows are in flux; acting now would be on stale state.
         }
 
-        FinishSlides(); // A new shortcut ends the current slide at once; slides never queue (design §6.2).
+        // A new shortcut ends the current slide at once; slides never queue (design §6.2). One that switches the same
+        // monitor the same way again carries it on instead (Apply decides, once it knows where the switch goes).
+        if (!CommandSlides(action.Command))
+        {
+            FinishSlides();
+        }
+
         Guard(() =>
         {
             // Adopt windows opened since the last pass, so they belong to the desktop they were opened on.
@@ -452,15 +458,19 @@ internal sealed partial class DeskswapController : IDisposable
             return;
         }
 
-        var pending = CaptureOutgoingDesktops(changes, PlanSlides(slideFrom, changes));
+        var slides = PlanSlides(slideFrom, changes);
+        var carriedOn = CarryOnSlides(slides);
+        var pending = CaptureOutgoingDesktops(changes, [.. slides.Where(s => !(_layout.TryGet(s.Monitor, out var m) && carriedOn.Contains(m.WorkArea)))]);
         try
         {
+            TurnOffTransitionsForSlide(changes);
             var indicators = _applier.Apply(changes, _layout);
-            StartSlides(); // The switch is done underneath; the slide is cosmetic from here on.
+            StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
             RememberShownDesktops();
 
             // In the overview the result is visible already; only say why something didn't happen.
             _indicators.Show(IsOverviewOpen ? indicators.Where(i => i.Kind is IndicatorKind.NotAllowed or IndicatorKind.NotAvailable) : indicators, _layout, _pool.GetDesktops());
+            HideIndicatorsFromSlideCapture();
             CutPendingPictures(pending);
         }
         finally

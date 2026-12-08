@@ -23,6 +23,20 @@ public static class WindowOperations
     public static bool Show(WindowId window) =>
         PInvoke.ShowWindowAsync(new HWND((nint)window.Handle), SHOW_WINDOW_CMD.SW_SHOWNA);
 
+    /// <summary>
+    /// Turns off Windows' own animation (a short fade) when a window is shown or hidden, or turns it back on. The slide
+    /// animation turns it off for the windows a switch hides and shows, so the new desktop it captures has landed.
+    /// </summary>
+    /// <remarks>
+    /// Turning it back on assumes the app hadn't turned it off itself, which apps rarely do. Works on other apps'
+    /// windows too.
+    /// </remarks>
+    /// <param name="window">The window.</param>
+    /// <param name="disabled">Whether to turn the animation off.</param>
+    /// <returns><see langword="true"/> if Windows accepted it.</returns>
+    public static bool SetTransitionsDisabled(WindowId window, bool disabled) =>
+        WindowStyling.SetTransitionsDisabled((nint)window.Handle, disabled);
+
     /// <summary>Restores a minimized window.</summary>
     /// <param name="window">The window handle.</param>
     /// <returns><see langword="true"/> if the request was posted.</returns>

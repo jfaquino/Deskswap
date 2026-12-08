@@ -323,7 +323,7 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
 | Switch desktop (in overview) | Window area cross-slides in the direction of the desktop's position (200 ms). |
-| Switch desktop (no overview) | The monitor's content slides horizontally (200 ms, fast start, soft end: ease-out cubic): left when going to a higher number, right when going to a lower one; a swap slides both monitors. The new desktop is uncovered in place while a picture of the old one slides off (§9), and the indicator pill appears above it. A new shortcut finishes the current animation instantly. With animation effects off the picture fades out in 100 ms. Details: design §6.2. |
+| Switch desktop (no overview) | The monitor's content slides horizontally (350 ms, the standard curve cubic-bezier(0.4, 0, 0.2, 1): gathers speed briefly, glides into place): left when going to a higher number, right when going to a lower one. As on macOS the old desktop slides out while the new one slides in beside it (§9), then it dissolves into the real desktop (100 ms); the indicator pill appears above it. A swap is different, so it reads as two desktops changing places: both monitors go black and each desktop travels to the other monitor (350 ms, same curve), crossing on the way, the one arriving under the mouse in front, then dissolves in (100 ms). Pressing the same way again while it slides carries it on: the next desktop joins the moving row, which continues at speed (cubic-bezier(0, 0, 0.2, 1), 350 ms) to it; any other shortcut finishes the current animation instantly. With animation effects off the old picture fades out in 175 ms. Details: design §6.2. |
 | Indicator pill | Fades in (150 ms) while dropping 6 px into place, stays ~1.1 s, fades out (250 ms). A new indicator on the same monitor replaces the text at once and restarts the timer (no queue; during a fade-out it comes straight back). With animation effects off it just appears and disappears. |
 
 ## 8. Accessibility
@@ -388,13 +388,31 @@ All durations halve to fades if Windows "Animation effects" is off.
   without it. The switch happens underneath; the cover then moves aside each frame and is cut off at the work area's
   edge (a window region), so nothing spills onto a neighbouring monitor, and the compositor just moves it (no
   redrawing). Covers live on a thread of their own paced by `DwmFlush`, like the previews above, so the switch's own
-  work on the UI thread can't make them stutter. Uncovering the real desktop, rather than sliding a second picture of
-  it in, means no waiting for the incoming windows to paint and no second capture. The picture is native memory (a
-  4K monitor is about 33 MB), freed the moment the slide ends or is cut short, never kept between switches; the desktop
-  cards' window pictures are cut from a card-sized copy of it after the switch, so one capture serves both. Each slide
-  logs its frame times like the other animations ("Desktop slide: …"), plus what it cost before the switch (pictures and
-  covers, in ms). Deskswap's own snapshots never include a cover: they take it off the screen first and wait for the
-  next frame. Like the indicators, covers are visible to screenshots and recordings.
+  work on the UI thread can't make them stutter. After the switch, that thread waits for it to land (hiding and
+  showing are asynchronous: each app does it when it gets to it, so until every hidden window is gone and every shown
+  one visible, the screen still mixes the two desktops; at most 250 ms, for apps that aren't responding), then at least
+  two more frames and 30 ms for the new desktop's windows to paint, captures it (the covers are left out of captures
+  for their whole life: changing that mid-slide can make a window blink; the indicators until then), and puts that
+  picture beside the old one, just under it, clipped the same way; both then move together, and the new picture then
+  fades out over the real desktop (100 ms) so any difference dissolves instead of popping. Windows' own show/hide fade
+  (`DWMWA_TRANSITIONS_FORCEDISABLED`) is turned off for the windows the switch hides and shows, and on the covers
+  themselves; without that the capture caught old windows fading out over the new ones. It is turned back on once the
+  new desktop is captured (assuming the app hadn't turned it off itself, which apps rarely do). A swap's pictures
+  instead travel, uncut, from one monitor to the other over a black backdrop on each (removed the moment they land, or
+  the dissolve would dim through black); nothing is captured after a swap, because relocated windows are still
+  rescaling and repainting for a moment. Each monitor's pictures form a row with a scroll position: a shortcut
+  pressed the same way again keeps the row (no new cover before the switch; the outgoing capture is card-sized, only
+  for the overview's cards, and sees the real desktop because the covers are left out of captures), then captures the
+  new desktop and adds it to the end, and the row heads there from where it is, starting at speed; pictures scrolled
+  past are released. Before this, every press took the slide off the screen at once: tapping or holding an arrow
+  showed a string of half-started slides. A first version only slid the old picture off, uncovering the real desktop:
+  it was quicker to start, but read as a flash rather than a slide. The pictures are native memory (a 4K monitor is about 33 MB each), freed the moment the
+  slide ends or is cut short, never kept between switches; the desktop cards' window pictures are cut from a
+  card-sized copy of the old one after the switch, so no extra capture before the switch. Each slide logs its frame
+  times like the other animations ("Desktop slide: …"), how long after the switch the new desktop was captured and
+  how long that took, and what the slide cost before the switch (pictures and covers, in ms). Deskswap's own
+  snapshots never include a cover: they take it off the screen first and wait for the next frame. Screenshots and
+  recordings don't see a slide's covers (they see the real desktop under it); they do see a swap's.
 - Overview windows belong to Deskswap's process, so they are never managed as desktop windows.
 
 ## 10. macOS research and decisions

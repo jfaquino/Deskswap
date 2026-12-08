@@ -20,8 +20,14 @@ internal sealed partial class DeskswapController
     private SlideAnimator? _slideAnimator;
     private long _coverRemovedAt;
 
+    /// <summary>The indicators are left out of captures until the slide has captured the new desktop.</summary>
+    private bool _indicatorsHiddenForSlide;
+
     /// <summary>What the last slide cost before its switch, for the log line written when it ends.</summary>
     private string? _slideCost;
+
+    /// <summary>The windows whose show/hide fade is off for a slide, until it has captured the new desktop.</summary>
+    private List<WindowId> _transitionsOff = [];
 
     private SlideAnimator Slides => _slideAnimator ??= CreateSlides();
 
@@ -38,6 +44,14 @@ internal sealed partial class DeskswapController
             _slideCost = null;
         };
         slides.Failed += (_, ex) => Log.Error("The slide animation failed; its picture was taken off the screen.", ex);
+        slides.NewDesktopsCaptured += (_, _) =>
+        {
+            if (!slides.AwaitsNewDesktopCapture)
+            {
+                ShowIndicatorsToCaptures();
+                TurnTransitionsBackOn();
+            }
+        };
         return slides;
     }
 
@@ -64,6 +78,111 @@ internal sealed partial class DeskswapController
         catch (ObjectDisposedException)
         {
             // Shutting down: its thread took the covers away.
+        }
+
+        ShowIndicatorsToCaptures();
+        TurnTransitionsBackOn();
+    }
+
+    /// <summary>
+    /// Right before a switch: the slides on monitors about to switch again the same way carry on (a shortcut pressed
+    /// repeatedly or held, design §6.2), so the movement continues instead of starting over; every other slide is
+    /// taken off the screen at once.
+    /// </summary>
+    /// <returns>The work areas whose slide carries on: they get no new cover.</returns>
+    private HashSet<ScreenRect> CarryOnSlides(List<DesktopSlide> slides)
+    {
+        if (_slideAnimator is null)
+        {
+            return [];
+        }
+
+        var next = new List<SlideContinuation>();
+        foreach (var slide in slides)
+        {
+            if (slide.SwapsWith is null && _layout.TryGet(slide.Monitor, out var monitor))
+            {
+                next.Add(new SlideContinuation(monitor.WorkArea, slide.Direction));
+            }
+        }
+
+        try
+        {
+            var (carriedOn, removed) = _slideAnimator.ContinueOrFinish(next);
+            if (removed)
+            {
+                _coverRemovedAt = Stopwatch.GetTimestamp();
+            }
+
+            if (carriedOn.Count == 0)
+            {
+                // Otherwise both wait for the slide's next capture (NewDesktopsCaptured).
+                ShowIndicatorsToCaptures();
+                TurnTransitionsBackOn();
+            }
+
+            return [.. carriedOn];
+        }
+        catch (ObjectDisposedException)
+        {
+            return []; // Shutting down: its thread took the covers away.
+        }
+    }
+
+    /// <summary>
+    /// Turns off Windows' own fade for the windows a sliding switch hides and shows: the slide captures the new desktop
+    /// moments after the switch, which would otherwise catch the old windows fading out over the new ones fading in.
+    /// </summary>
+    private void TurnOffTransitionsForSlide(PoolChanges changes)
+    {
+        if (_slideAnimator?.AwaitsNewDesktopCapture != true)
+        {
+            return;
+        }
+
+        foreach (var window in changes.Hide.Concat(changes.Show))
+        {
+            if (WindowOperations.SetTransitionsDisabled(window, disabled: true))
+            {
+                _transitionsOff.Add(window);
+            }
+        }
+    }
+
+    /// <summary>Turns Windows' own fade back on once the switch has landed (or the slide was cut short).</summary>
+    private void TurnTransitionsBackOn()
+    {
+        if (_transitionsOff.Count == 0)
+        {
+            return;
+        }
+
+        var windows = _transitionsOff;
+        _transitionsOff = [];
+        foreach (var window in windows)
+        {
+            WindowOperations.SetTransitionsDisabled(window, disabled: false);
+        }
+    }
+
+    /// <summary>
+    /// Leaves the indicators out of captures while a slide captures its new desktop, so they don't slide in with it
+    /// (they stay above the slide, where they are).
+    /// </summary>
+    private void HideIndicatorsFromSlideCapture()
+    {
+        if (_slideAnimator?.AwaitsNewDesktopCapture == true && _indicators.SetHiddenFromCapture(true))
+        {
+            _indicatorsHiddenForSlide = true;
+        }
+    }
+
+    private void ShowIndicatorsToCaptures()
+    {
+        if (_indicatorsHiddenForSlide)
+        {
+            _indicatorsHiddenForSlide = false;
+            _indicators.SetHiddenFromCapture(false);
         }
     }
 
@@ -134,12 +253,12 @@ internal sealed partial class DeskswapController
         }
     }
 
-    /// <summary>Starts the covers moving, right after the switch.</summary>
-    private void StartSlides()
+    /// <summary>Starts the slides, right after the switch.</summary>
+    private void StartSlides(PoolChanges changes)
     {
         if (_slideAnimator?.IsActive == true)
         {
-            _slideAnimator.Start();
+            _slideAnimator.Start(changes.Hide, changes.Show);
         }
     }
 
