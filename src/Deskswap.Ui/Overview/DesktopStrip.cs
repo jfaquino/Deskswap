@@ -1035,6 +1035,11 @@ internal sealed class DesktopStrip : Canvas
             canvas.Children.Add(mini);
         }
 
+        // Drawn once into a bitmap at its full (magnified) size, in device pixels. Without this, every frame a card grows
+        // or shrinks re-renders its wallpaper and window pictures at the new scale, resampling each with high-quality
+        // scaling (costly on the CPU); with it, the GPU just scales the one finished picture.
+        canvas.CacheMode = new BitmapCache(VisualTreeHelper.GetDpi(this).PixelsPerDip) { EnableClearType = false };
+        RenderOptions.SetBitmapScalingMode(canvas, BitmapScalingMode.Linear);
         return canvas;
     }
 
@@ -1269,9 +1274,12 @@ internal sealed class DesktopStrip : Canvas
         item.Preview.Opacity = Math.Clamp((p * 1.6) - 0.3, 0, 1);
         item.Overlay.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
 
-        SetLeft(item.LabelHost, expanded.X);
+        // Names are laid out again whenever their width changes: whole pixels only, so a card growing by fractions of a
+        // pixel doesn't re-format its name every frame.
+        var label = Snap(new Rect(expanded.X, 0, expanded.Width, 0), pixel);
+        SetLeft(item.LabelHost, label.X);
         SetTop(item.LabelHost, expanded.Bottom + LabelGap + ((1 - eased) * -8));
-        item.LabelHost.Width = expanded.Width;
+        item.LabelHost.Width = label.Width;
         item.LabelHost.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
         item.LabelHost.IsHitTestVisible = p >= 1;
         item.Ring.CornerRadius = new CornerRadius(radius);

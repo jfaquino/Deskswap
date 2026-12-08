@@ -150,7 +150,10 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      | 1920×1080 at 150 % | 1–6: 154 | 7–9: ≈93 (grows to 154) | 10–16: 56 (grows to ≈94) |
      | 2560×1440 at 100 % | 1–9: 249 | 10–11: ≈174 (grows to 249) | 12–16: ≈122 (grows to 249) |
    - With little room for full magnification, cards magnify less; below 1.2× they don't magnify at all.
-   - Card pictures are drawn at magnified size and shown smaller at rest, so they stay sharp as they grow.
+   - Card pictures are drawn at magnified size and shown smaller at rest, so they stay sharp as they grow. Each is
+     drawn **once into a bitmap** (in device pixels) that the GPU scales as the card grows, rather than re-rendering
+     its wallpaper and window pictures at every new size; names under the cards are laid out again only when their
+     width changes by a whole pixel.
 3. **Scroll (last resort):** if even resting cards don't fit (e.g. a narrow portrait monitor), nothing magnifies and
    the row scrolls sideways:
    - an edge with more desktops beyond it **fades out** (40 DIPs) and shows a round **arrow** button; clicking it
