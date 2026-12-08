@@ -894,8 +894,12 @@ internal sealed class DesktopStrip : Canvas
     {
         // The preview is drawn at card size; the viewbox scales it to whatever size the item has mid-animation.
         var previewBox = new Viewbox { Stretch = Stretch.UniformToFill, Child = preview };
-        var innerClip = new RectangleGeometry();
-        var face = new Grid { Children = { previewBox, overlay, pill }, Clip = innerClip };
+        // The outline is a ring drawn over the content rather than the container's own border: the content then fills
+        // the card to its rounded edge and the ring covers that edge, so no sliver of the card's background can show
+        // between outline and picture (it would flicker brighter as the card grows and moves, and the hovered card's
+        // background is brighter still), and the picture's corners always follow the outline's curve.
+        var ring = new Border { IsHitTestVisible = false, SnapsToDevicePixels = false };
+        var face = new Grid { Children = { previewBox, overlay, pill, ring } };
         var clip = new RectangleGeometry();
         var scale = new ScaleTransform(1, 1);
         var shift = new TranslateTransform();
@@ -906,7 +910,7 @@ internal sealed class DesktopStrip : Canvas
             Clip = clip,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new TransformGroup { Children = { scale, shift } },
-            SnapsToDevicePixels = true,
+            SnapsToDevicePixels = false, // Outline and picture move together, smoothly, as the card grows.
         };
 
         var label = new TextBlock
@@ -936,7 +940,7 @@ internal sealed class DesktopStrip : Canvas
             PillNatural = pillWidth,
             PillWidth = pillWidth,
             Here = here,
-            InnerClip = innerClip,
+            Ring = ring,
         };
 
         container.MouseEnter += (_, _) => SetHover(item, true);
@@ -1253,21 +1257,7 @@ internal sealed class DesktopStrip : Canvas
         item.LabelHost.Width = expanded.Width;
         item.LabelHost.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
         item.LabelHost.IsHitTestVisible = p >= 1;
-        ClipFace(item);
-    }
-
-    /// <summary>
-    /// Rounds the card's content concentrically with its border: the content sits inside the border, so its corners
-    /// get the outer radius less the border's width. Otherwise its square corners show inside the rounded outline.
-    /// </summary>
-    private static void ClipFace(Item item)
-    {
-        var container = item.Container;
-        double border = container.BorderThickness.Left;
-        double width = double.IsNaN(container.Width) ? 0 : container.Width;
-        double height = double.IsNaN(container.Height) ? 0 : container.Height;
-        item.InnerClip.Rect = new Rect(0, 0, Math.Max(0, width - (2 * border)), Math.Max(0, height - (2 * border)));
-        item.InnerClip.RadiusX = item.InnerClip.RadiusY = Math.Max(0, container.CornerRadius.TopLeft - border);
+        item.Ring.CornerRadius = new CornerRadius(radius);
     }
 
     /// <summary>Fades the track's edges: 1 hides what passes under that edge, 0 leaves it as is.</summary>
@@ -1689,9 +1679,8 @@ internal sealed class DesktopStrip : Canvas
             }
 
             item.Container.Background = item.Here ? _theme.AccentBrush : item.Hover || marked ? _theme.SurfaceHover : _theme.Surface;
-            item.Container.BorderBrush = item.Here || marked ? _theme.AccentBrush : _theme.Stroke;
-            item.Container.BorderThickness = new Thickness(item.Here || marked ? 2 : 1);
-            ClipFace(item); // The content's corners follow the border's new width.
+            item.Ring.BorderBrush = item.Here || marked ? _theme.AccentBrush : _theme.Stroke;
+            item.Ring.BorderThickness = new Thickness(item.Here || marked ? 2 : 1);
             var foreground = item.Here ? _theme.OnAccent : _theme.Text;
             if (item.Pill is TextBlock glyph)
             {
@@ -1929,8 +1918,8 @@ internal sealed class DesktopStrip : Canvas
 
         public RectangleGeometry Clip { get; } = clip;
 
-        /// <summary>Gets the clip of the card's content, inside its border (see <see cref="ClipFace"/>).</summary>
-        public required RectangleGeometry InnerClip { get; init; }
+        /// <summary>Gets the card's outline, drawn over its content.</summary>
+        public required Border Ring { get; init; }
 
         public ScaleTransform Scale { get; } = scale;
 

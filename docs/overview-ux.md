@@ -239,8 +239,10 @@ will switch desktops. (Design §3.4.)
   contrast themes use system colors and drop translucency.
 - **Typography:** Segoe UI Variable. Card names: Body (14 px). Window titles: Caption (12 px).
   Empty-state text: Subtitle (20 px), secondary color.
-- **Shape:** windows 8 px corner radius, cards 6 px, buttons 4 px. Content inside an outline is rounded
-  **concentrically**: its radius is the outline's less the outline's width, so no square corners show inside it.
+- **Shape:** windows 8 px corner radius, cards 6 px, buttons 4 px. A card's picture fills it to its rounded edge
+  and the **outline is drawn over it**, so the picture's corners always follow the outline's curve and no sliver of
+  the card's background shows between them (which flickers as a card grows and moves). Cards aren't snapped to
+  whole pixels, so outline and picture move together smoothly.
 - **Elevation:** window tiles shadow 8 (hover 16); cards shadow 4; dragged item shadow 28.
 - **Selection/focus:** 2 px accent outline + 1 px inner contrast stroke (visible on any content).
 - **Spacing:** 8 px grid; strip cards 16 px apart (down to 8 px with many desktops, §3.1); window tiles at least 24 px apart.
