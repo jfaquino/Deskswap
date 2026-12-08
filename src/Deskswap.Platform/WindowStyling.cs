@@ -47,6 +47,20 @@ public static class WindowStyling
             bounds.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
 
+    /// <summary>Puts one of Deskswap's own windows on top of every other topmost window, where it is.</summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns><see langword="true"/> if it was moved.</returns>
+    public static bool BringToTop(nint window) =>
+        PInvoke.SetWindowPos(
+            new HWND(window),
+            HWND.HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+
     /// <summary>Makes a window ignore the mouse and never take focus, e.g. the drag preview.</summary>
     /// <param name="window">The window handle.</param>
     public static void MakeClickThrough(nint window)

@@ -46,6 +46,15 @@ public sealed class IndicatorHost : IDisposable
         return any;
     }
 
+    /// <summary>Puts the indicators on screen back on top of every other topmost window, e.g. above a slide.</summary>
+    public void BringToTop()
+    {
+        foreach (var pill in _pills.Values.Where(p => p.IsVisible))
+        {
+            WindowStyling.BringToTop(pill.Handle);
+        }
+    }
+
     /// <summary>
     /// Leaves the indicators on screen out of screen captures, or lets captures see them again. Used only around
     /// Deskswap's own snapshots, so screenshots and recordings show indicators as usual (overview-ux.md §9).

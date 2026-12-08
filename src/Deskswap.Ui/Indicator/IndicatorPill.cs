@@ -128,9 +128,7 @@ internal sealed class IndicatorPill : Window
             Show();
         }
 
-        Place();
-
-        // Hook for the slide animation (issue #4): it will start here, together with the pill.
+        Place(); // Also back on top: above a slide that started with this switch (design §6.2).
         FadeIn(entrance: !wasVisible);
         _hold.Interval = content.Duration;
         _hold.Start();

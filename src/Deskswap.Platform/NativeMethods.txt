@@ -128,3 +128,27 @@ HWND_TOPMOST
 IDesktopWallpaper
 DesktopWallpaper
 DESKTOP_WALLPAPER_POSITION
+
+// Slide animation (M3, design §6.2): a still picture of the screen over it, moved aside
+BitBlt
+StretchDIBits
+RegisterClassEx
+CreateWindowEx
+DestroyWindow
+DefWindowProc
+PeekMessage
+TranslateMessage
+DispatchMessage
+BeginPaint
+EndPaint
+SetWindowRgn
+CreateRectRgn
+SetLayeredWindowAttributes
+UpdateWindow
+GdiFlush
+WM_PAINT
+WM_NCHITTEST
+WM_MOUSEACTIVATE
+HTTRANSPARENT
+MA_NOACTIVATE
+HWND_TOP

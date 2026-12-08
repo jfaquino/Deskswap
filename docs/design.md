@@ -196,8 +196,21 @@ low-level keyboard hook.
   name) and a row of dots, one per desktop (this monitor's, other monitors', hidden), for about 1 second. It
   also appears at the ends of next/previous, and when an action isn't allowed. Look and motion:
   [overview-ux.md](overview-ux.md) §6 and §7.
-- **Slide animation:** a horizontal slide on the switching monitor only, about 200 ms. Can be turned off.
-  It never delays input. A new shortcut finishes the current animation immediately.
+- **Slide animation:** when a shortcut switches a monitor's desktop, that monitor's content slides horizontally,
+  about 200 ms: left when going to a higher desktop number, right when going to a lower one (as on macOS). Only the
+  monitors that switch slide; a swap slides both, each its own way. It applies to go to N, next/previous, add, and
+  moving a window with the monitor following it. It doesn't apply in the overview (that has its own, overview-ux.md
+  §7), to removing a desktop (its windows stay on screen, merged into the desktop that takes its place), to switches an
+  app's window asks for (§5.4: that window is already on screen), while displays are settling or Deskswap is paused, or
+  on a monitor where a full-screen window (a game or video) is leaving or arriving (§13).
+  - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
+    taskbar stays put). The switch then happens underneath at full speed, and the picture slides off, uncovering the new
+    desktop as it really is. The indicator pill appears with it, above it.
+  - It never delays input, and the switch only by taking that picture (the same capture the overview's desktop cards
+    use, §12). A new shortcut, opening the overview, pause, the emergency shortcut, a display change or any error
+    takes it off the screen at once; slides never queue. It never takes focus or the mouse.
+  - On by default; it can be turned off (`DeskswapSettings.SlideAnimation`, in Settings from M4). With Windows
+    "Animation effects" off, the picture fades instead, in half the time.
 - **Desktop names:** set in the overview or the tray. Shown in the indicator, overview and tray menu.
 
 ### 6.3 Overview (`Win+Tab`)
@@ -309,7 +322,9 @@ a `schemaVersion`.
 - Idle CPU is about 0%. Deskswap is event-driven (WinEvent hooks). Its safety-net reconciliation scan
   runs every **5 s** at most and does no work when nothing changed.
 - No disk writes while idle. Live thumbnails only while the overview is open; the one exception is a small
-  in-memory snapshot of a monitor taken right before its desktop is hidden (overview-ux.md §8).
+  in-memory snapshot of a monitor taken right before its desktop is hidden (overview-ux.md §9). With the slide
+  animation (§6.2) that snapshot is full size, held in memory only for the slide (about 200 ms), and the desktop
+  cards' pictures are cut from it after the switch, so it is still one capture per switch.
 - Hook callbacks only enqueue work. All processing happens on the UI thread.
 
 ## 13. Edge-case checklist

@@ -279,6 +279,20 @@ public sealed class WindowInspector
         return true;
     }
 
+    /// <summary>
+    /// Gets a value indicating whether a window fills a whole monitor, taskbar included, without being maximized: a
+    /// full-screen app, game or video.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="monitor">The monitor's bounds.</param>
+    /// <returns><see langword="true"/> if it covers all of <paramref name="monitor"/>.</returns>
+    public static bool IsFullScreen(nint window, ScreenRect monitor)
+    {
+        var hwnd = new HWND(window);
+        return !PInvoke.IsIconic(hwnd) && !PInvoke.IsZoomed(hwnd) && PInvoke.GetWindowRect(hwnd, out var rect)
+            && rect.left <= monitor.Left && rect.top <= monitor.Top && rect.right >= monitor.Right && rect.bottom >= monitor.Bottom;
+    }
+
     /// <summary>Gets the size a window has when not minimized or maximized.</summary>
     /// <param name="window">The window handle.</param>
     /// <param name="width">The width, in pixels.</param>

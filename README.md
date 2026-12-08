@@ -119,7 +119,7 @@ stores stays in `%LOCALAPPDATA%\Deskswap\`:
 |---|---|---|
 | **M1** | Shared desktop pool with swap, per-monitor shortcuts, crash-safe hiding, indicator, tray menu, English and Spanish | ✅ Done |
 | **M2** | Instant placement of new windows, switch to a window's desktop when it asks for attention, move-window shortcuts, pin windows to all desktops, monitor connect/disconnect | ✅ Done |
-| **M3** | `Win+Tab` overview with live previews, drag and drop, add/remove/rename/reorder desktops, Windows 11 Fluent look, slide animation | In progress: overview done; indicator restyle, slide animation and edge drag open |
+| **M3** | `Win+Tab` overview with live previews, drag and drop, add/remove/rename/reorder desktops, Windows 11 Fluent look, slide animation | In progress: overview, indicator restyle and slide animation done; edge drag open |
 | **M4** | App rules, layout restored after reboot, settings window with shortcut editor, start with Windows | Planned |
 | **M5** | Per-desktop wallpaper, installer, signed releases | Planned |
 

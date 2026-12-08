@@ -323,7 +323,7 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
 | Switch desktop (in overview) | Window area cross-slides in the direction of the desktop's position (200 ms). |
-| Switch desktop (no overview) | The monitor's content slides horizontally (≈200 ms) and the indicator pill appears. A new shortcut finishes the current animation instantly. |
+| Switch desktop (no overview) | The monitor's content slides horizontally (200 ms, fast start, soft end: ease-out cubic): left when going to a higher number, right when going to a lower one; a swap slides both monitors. The new desktop is uncovered in place while a picture of the old one slides off (§9), and the indicator pill appears above it. A new shortcut finishes the current animation instantly. With animation effects off the picture fades out in 100 ms. Details: design §6.2. |
 | Indicator pill | Fades in (150 ms) while dropping 6 px into place, stays ~1.1 s, fades out (250 ms). A new indicator on the same monitor replaces the text at once and restarts the timer (no queue; during a fade-out it comes straight back). With animation effects off it just appears and disappears. |
 
 ## 8. Accessibility
@@ -382,6 +382,19 @@ All durations halve to fades if Windows "Animation effects" is off.
   while its windows are hidden (the overview closes first and Deskswap waits for the compositor to draw a frame
   without it), or, for an indicator still on screen, hide it from capture only for that snapshot. While the
   overview is open, hiding a desktop keeps the pictures taken as it opened (nothing else was on screen since).
+- **Slide animation (design §6.2):** right before a shortcut switches a monitor, Deskswap takes one full-size picture
+  of its work area (indicators left out of it, as for any snapshot) and covers the work area with it: a plain Win32
+  window, topmost, click-through, never activated, painted once before it becomes visible, so there is no frame
+  without it. The switch happens underneath; the cover then moves aside each frame and is cut off at the work area's
+  edge (a window region), so nothing spills onto a neighbouring monitor, and the compositor just moves it (no
+  redrawing). Covers live on a thread of their own paced by `DwmFlush`, like the previews above, so the switch's own
+  work on the UI thread can't make them stutter. Uncovering the real desktop, rather than sliding a second picture of
+  it in, means no waiting for the incoming windows to paint and no second capture. The picture is native memory (a
+  4K monitor is about 33 MB), freed the moment the slide ends or is cut short, never kept between switches; the desktop
+  cards' window pictures are cut from a card-sized copy of it after the switch, so one capture serves both. Each slide
+  logs its frame times like the other animations ("Desktop slide: …"), plus what it cost before the switch (pictures and
+  covers, in ms). Deskswap's own snapshots never include a cover: they take it off the screen first and wait for the
+  next frame. Like the indicators, covers are visible to screenshots and recordings.
 - Overview windows belong to Deskswap's process, so they are never managed as desktop windows.
 
 ## 10. macOS research and decisions
