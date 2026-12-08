@@ -339,6 +339,18 @@ public sealed class OverviewHost : IDisposable
         _drag = null;
         _ghost?.End();
         _landing = (drag.Window.Id, Ghost(drag, drag.LastX, drag.LastY));
+        if (drop)
+        {
+            // The strip may have scrolled under a pointer held still near its edge: drop on what is under it now.
+            DropHit? now = null;
+            foreach (var window in _windows.Values)
+            {
+                now = window.PointerOver(drag.LastX, drag.LastY) ?? now;
+            }
+
+            drag.Hit = now;
+        }
+
         foreach (var window in _windows.Values)
         {
             window.PointerLeft();

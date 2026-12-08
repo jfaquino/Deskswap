@@ -204,7 +204,8 @@ Full UX specification: [overview-ux.md](overview-ux.md). Summary:
 
 
 Opens on every monitor at once. It shows:
-- a strip of all desktops with live previews;
+- a strip of all desktops with live previews; with many desktops its cards shrink to fit the monitor and, past a
+  minimum size, it scrolls sideways, so every desktop and "+" stay reachable;
 - the windows of the desktop shown on that monitor;
 - "+" to add a desktop and "×" to remove one;
 - drag and drop for windows (to any desktop) and desktops (to reorder);

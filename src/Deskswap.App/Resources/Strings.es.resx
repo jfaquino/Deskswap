@@ -39,6 +39,8 @@ Para usar los atajos aquí, elige «Reiniciar como administrador» en el menú d
   <data name="OverviewPin" xml:space="preserve"><value>Anclar a todos los escritorios</value></data>
   <data name="OverviewUnpin" xml:space="preserve"><value>Desanclar</value></data>
   <data name="OverviewShownOn" xml:space="preserve"><value>Se muestra en {0}</value></data>
+  <data name="OverviewScrollLeft" xml:space="preserve"><value>Escritorios anteriores</value></data>
+  <data name="OverviewScrollRight" xml:space="preserve"><value>Escritorios siguientes</value></data>
   <data name="MonitorLeft" xml:space="preserve"><value>Izquierda</value></data>
   <data name="MonitorRight" xml:space="preserve"><value>Derecha</value></data>
   <data name="MonitorCenter" xml:space="preserve"><value>Centro</value></data>

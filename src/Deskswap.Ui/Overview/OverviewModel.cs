@@ -99,6 +99,8 @@ public sealed record AppWindowGroup(DesktopId Desktop, string Title, string? Det
 /// <param name="Pin">Window menu item.</param>
 /// <param name="Unpin">Window menu item.</param>
 /// <param name="ShownOn">Format for "shown on {monitor}".</param>
+/// <param name="ScrollLeft">Tooltip of the strip's arrow that shows earlier desktops.</param>
+/// <param name="ScrollRight">Tooltip of the strip's arrow that shows later desktops.</param>
 public sealed record OverviewText(
     string NoWindows,
     string NewDesktop,
@@ -108,7 +110,9 @@ public sealed record OverviewText(
     string MoveTo,
     string Pin,
     string Unpin,
-    string ShownOn);
+    string ShownOn,
+    string ScrollLeft,
+    string ScrollRight);
 
 /// <summary>
 /// What the overview asks the app to do. The app runs the operation on the pool, applies it to real windows, and then

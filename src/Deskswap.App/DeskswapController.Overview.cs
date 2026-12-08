@@ -75,7 +75,9 @@ internal sealed partial class DeskswapController : IOverviewActions
         Strings.OverviewMoveTo,
         Strings.OverviewPin,
         Strings.OverviewUnpin,
-        Strings.OverviewShownOn));
+        Strings.OverviewShownOn,
+        Strings.OverviewScrollLeft,
+        Strings.OverviewScrollRight));
         host.Failed += (_, ex) => FailSafe(ex);
         host.Measured += (_, line) => Log.Info(line);
         var ui = SynchronizationContext.Current;

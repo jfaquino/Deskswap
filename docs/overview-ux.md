@@ -1,6 +1,7 @@
 # Overview (`Win+Tab`) — UX specification
 
-Status: v4 (2026-11-20). v4: wallpaper backdrop, desktop cards drawn from their windows, names that morph
+Status: v5 (2026-12-08). v5: the strip fits many desktops (§3.1): cards shrink to fit, then the row scrolls.
+v4 (2026-11-20): wallpaper backdrop, desktop cards drawn from their windows, names that morph
 into cards, reordering by dragging cards, a dragged window that shrinks near the strip. v3: the strip stays expanded once
 reached, dragging never switches desktops, windows get captions and a larger macOS-style layout.
 v2 added the macOS research (§10) and the decisions taken from it: a
@@ -70,6 +71,7 @@ overview looks, moves and responds. Where they disagree, update both.
   - on hover: a round close button in the card's top-right corner (dark translucent, red on hover, as Windows
     close buttons), hidden when no desktop can be removed. A desktop shown on another monitor has a small
     monitor badge in its bottom-left corner.
+- **Many desktops:** see §3.1.
 - **Window area** (below the strip): the windows of this monitor's desktop, as large as the space allows, like
   macOS Mission Control. They keep their relative sizes and their order on screen: windows high on the screen
   go in the top rows, and left-to-right order is kept within a row (rows of similar width, the row count that
@@ -80,6 +82,38 @@ overview looks, moves and responds. Where they disagree, update both.
 - **Group by app** (setting, off by default, as on macOS): windows of the same app are placed next to each
   other with the app's icon and name above the group.
 - **Empty desktop:** the window area shows "No windows on this desktop" in secondary text.
+
+### 3.1 Many desktops
+
+Up to 16 desktops (design §3.2) share one strip per monitor, so the strip must look deliberate with 2 desktops
+and with 16, on a laptop and on a wide monitor, and every desktop and `+` must always be reachable. As in macOS
+Mission Control, the strip **shrinks before it scrolls**:
+
+1. **Preferred size:** cards are 12 % of the monitor's height (76–140 DIPs tall) with the monitor's shape, 16 DIPs
+   apart, and the row is centered. A few desktops always get this size.
+2. **Shrink to fit:** when the row (cards, gaps and a 48 DIP margin at each end) is wider than the monitor, cards
+   and gaps shrink together until it fits exactly. Gaps stop at 8 DIPs; cards stop when their longer side is
+   96 DIPs (a card still shows its windows' shapes and a readable name). On a 1920×1080 monitor at 100 %, 16
+   desktops fit without scrolling (≈106 DIP cards).
+3. **Scroll:** past that minimum (e.g. 16 desktops at 1280 DIPs wide, which is 1920 px at 150 %), the row keeps
+   that size and scrolls sideways:
+   - an edge with more desktops beyond it **fades out** (40 DIPs) and shows a round **arrow** button; clicking it
+     pages the row (everything visible but one card, which stays in sight for context);
+   - the **mouse wheel** over the strip scrolls it a card per notch (down/toward you = later desktops); tilting the
+     wheel or a two-finger sideways swipe scrolls it too;
+   - when the strip expands, it opens with **this monitor's desktop centered**;
+   - the **keyboard selection** (`Tab`, arrows) and a desktop being **renamed** are scrolled into view;
+   - **dragging** a window or a card near either end (72 DIPs) scrolls the row, faster the closer to the edge, so
+     the last desktop and `+` can be reached in one drag. The card under a still pointer keeps updating as the row
+     moves, and a drop lands on the card highlighted at that moment. Cards scrolled out of view are not drop targets.
+4. **Collapsed names** follow the same rule: names keep their full width while they fit; otherwise the longest are
+   shortened (with an ellipsis) to a common width, never below 56 DIPs. If they still don't fit, the row is
+   scrolled to keep this monitor's desktop in the middle, with faded edges. The names row is not scrolled by hand:
+   pointing at it expands it.
+
+The strip's width is what the overview window really lays out on its monitor (not a value computed from a cached
+DPI scale), so each monitor's strip is right at its own DPI, and it refits when a monitor's scale changes while the
+overview is open. The sizing and scrolling math is pure and unit-tested (`StripLayout` in Core).
 
 ## 4. App windows view (`Win+Ctrl+↓`)
 
@@ -116,6 +150,8 @@ desktop**, on the monitor of the focused window.
 | Right-click a window | Menu: **Move to ▸** (desktops), **Pin to all desktops** / **Unpin**. |
 | Right-click a card | Menu: **Rename**, **Remove**. |
 | Point at the collapsed strip | It expands to thumbnails and stays expanded until the overview closes. |
+| Mouse wheel (or tilt) over the strip, or click an edge arrow | Scrolls the strip when it has more desktops than fit (§3.1). |
+| Drag a window or card near either end of the strip | Scrolls the strip that way (§3.1). |
 
 **Outside the overview — edge drag** (macOS "drag a window to the screen edge"): while you drag a window by
 its title bar against an **outer** screen edge (one with no monitor beyond it) and hold it there ~0.7 s, the
@@ -127,7 +163,7 @@ will switch desktops. (Design §3.4.)
 
 | Key | Action |
 |---|---|
-| Arrow keys | Move the selection (windows in the area, cards in the strip) |
+| Arrow keys | Move the selection (windows in the area, cards in the strip; the strip scrolls to keep it in view) |
 | `Enter` / `Space` | Activate the selection (focus window / show desktop) |
 | `1`…`9` | Show desktop N on this monitor |
 | `Ctrl+N` | Add a desktop |
@@ -146,7 +182,9 @@ will switch desktops. (Design §3.4.)
 - **Shape:** windows 8 px corner radius, cards 6 px, buttons 4 px.
 - **Elevation:** window tiles shadow 8 (hover 16); cards shadow 4; dragged item shadow 28.
 - **Selection/focus:** 2 px accent outline + 1 px inner contrast stroke (visible on any content).
-- **Spacing:** 8 px grid; strip cards 12 px apart; window tiles at least 24 px apart.
+- **Spacing:** 8 px grid; strip cards 16 px apart (down to 8 px with many desktops, §3.1); window tiles at least 24 px apart.
+- **Strip arrows:** 28 px round buttons, dark translucent like the close button (accent on hover), centered on the
+  cards 8 px from the monitor's edge; only on an edge with more desktops beyond it.
 - **Desktop indicator** (restyled, design §6.2): an Acrylic pill near the top center of the switching
   monitor showing the desktop name or number and a row of dots (one per desktop; filled = this one,
   ring = shown on another monitor). Fades after ~1 s.
@@ -161,6 +199,7 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Close | Reverse (180 ms, ease-in "accelerate"). Choosing a window: it grows back to its real place; the others fade. |
 | Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). |
 | Strip expand | Each name morphs into its card: the pill grows into the card's size and corners while the name fades out and the desktop picture fades in; names reappear under the cards (260 ms ease-out). The window area moves down in step. |
+| Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
 | Switch desktop (in overview) | Window area cross-slides in the direction of the desktop's position (200 ms). |
 | Switch desktop (no overview) | The monitor's content slides horizontally (≈200 ms) and the indicator pill appears. A new shortcut finishes the current animation instantly. |
@@ -243,6 +282,7 @@ How Deskswap compares with macOS Mission Control and Spaces (Apple Support, curr
 | Rearrange by recent use | Option; many users turn it off because numbers shift | Not planned |
 | Full-screen apps as Spaces | Yes | Deferred (not M3) |
 | Limit | 16 desktops | 16 desktops |
+| Many Spaces in the bar | Thumbnails shrink to fit the display's width | Same, down to a minimum size; past it the strip scrolls with faded edges, arrows, wheel and edge-drag (§3.1) |
 
 Decided from the prototype review: strip on top; clicking a desktop switches **and closes** (as macOS);
 indicator with dots. After trying the first build: no spring-loaded switch while dragging (dragging only
