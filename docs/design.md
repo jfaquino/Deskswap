@@ -204,7 +204,9 @@ Full UX specification: [overview-ux.md](overview-ux.md). Summary:
 
 
 Opens on every monitor at once. It shows:
-- a strip of all desktops with live previews;
+- a strip of all desktops with live previews; with many desktops its cards rest small and the ones nearest the
+  pointer grow (like the macOS Dock's magnification), and only if even small cards don't fit does it scroll, so every
+  desktop and "+" stay reachable;
 - the windows of the desktop shown on that monitor;
 - "+" to add a desktop and "×" to remove one;
 - drag and drop for windows (to any desktop) and desktops (to reorder);

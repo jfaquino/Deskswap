@@ -86,6 +86,10 @@ internal static class Strings
     /// <summary>Gets the format string "Shown on {0}" (the overview fills in the monitor).</summary>
     public static string OverviewShownOn => Get(nameof(OverviewShownOn));
 
+    public static string OverviewScrollLeft => Get(nameof(OverviewScrollLeft));
+
+    public static string OverviewScrollRight => Get(nameof(OverviewScrollRight));
+
     public static string AppWindowsThisMonitor => Get(nameof(AppWindowsThisMonitor));
 
     public static string ShownOnMonitor(string monitor) => Format(nameof(OverviewShownOn), monitor);
