@@ -191,11 +191,17 @@ internal sealed class MonitorOverview : Window
             if (Math.Abs(scale - _scale) > 0.001)
             {
                 _scale = scale;
+                if (_phase != Phase.Hidden && _app is null && _state is not null)
+                {
+                    _strip.Update(_state, Monitor, Monitor.Bounds.Width / _scale, Monitor.Bounds.Height / _scale);
+                }
+
                 Relayout(animate: false);
             }
         });
 
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
+        HwndSource.FromHwnd(_hwnd)?.AddHook(OnMessage);
         System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
         Place();
     }
@@ -516,8 +522,10 @@ internal sealed class MonitorOverview : Window
             _strip.SetExpanded(true); // And it stays expanded, as when the pointer reaches it.
         }
 
-        var target = _strip.HitTest(_root.TranslatePoint(point, _strip));
+        var inStrip = _root.TranslatePoint(point, _strip);
+        var target = _strip.HitTest(inStrip);
         _strip.Highlight(target);
+        _strip.FollowDrag(inStrip);
         stripBottom = _strip.TargetHeight;
         double nearness = Math.Clamp((stripBottom + ShrinkZone - point.Y) / ShrinkZone, 0, 1);
         var card = new Size(_strip.CardSize.Width * _scale, _strip.CardSize.Height * _scale);
@@ -525,7 +533,24 @@ internal sealed class MonitorOverview : Window
     }
 
     /// <summary>Clears drag highlights.</summary>
-    public void PointerLeft() => _strip.Highlight(null);
+    public void PointerLeft()
+    {
+        _strip.Highlight(null);
+        _strip.FollowDrag(null);
+    }
+
+    /// <summary>Tilting the wheel (or a two-finger sideways swipe) over the strip scrolls it.</summary>
+    private nint OnMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        const int WM_MOUSEHWHEEL = 0x020E;
+        if (msg == WM_MOUSEHWHEEL && _phase == Phase.Open && _strip.IsMouseOver)
+        {
+            int delta = unchecked((short)((long)wParam >> 16));
+            handled = _strip.ScrollByWheel(delta);
+        }
+
+        return 0;
+    }
 
     /// <summary>Re-applies every tile, e.g. when a drag starts or ends.</summary>
     public void RefreshTiles()
