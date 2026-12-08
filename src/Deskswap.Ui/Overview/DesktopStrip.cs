@@ -51,7 +51,7 @@ internal sealed class DesktopStrip : Canvas
     private const double MagnifyRadius = 2.5;
 
     /// <summary>Time constants of magnification following the pointer, and of growing in or settling back.</summary>
-    private const double FocusFollowMs = 45;
+    private const double FocusFollowMs = 60;
     private const double MagnifyInMs = 90;
 
     /// <summary>Space kept clear at each end of the row (and the inset that scrolling keeps a card clear of the edge by).</summary>
@@ -91,6 +91,9 @@ internal sealed class DesktopStrip : Canvas
     private double _height = 720;
     private double _cardWidth = 160;
     private double _cardHeight = 90;
+
+    /// <summary>The card height with few desktops; the strip always keeps this much room, whatever the count.</summary>
+    private double _preferredHeight = 90;
     private double _gap = CardGap;
 
     /// <summary>Where the first card starts in the row (centered when the row fits, else after the margin).</summary>
@@ -124,6 +127,9 @@ internal sealed class DesktopStrip : Canvas
 
     /// <summary>Whether magnification follows the keyboard selection (or a rename) rather than the pointer.</summary>
     private bool _keyboardFocus;
+
+    /// <summary>The card magnification is centered on, or -1.</summary>
+    private int _focusIndex = -1;
     private double _grabFraction;
     private double _progress;
     private double _progressFrom;
@@ -205,8 +211,11 @@ internal sealed class DesktopStrip : Canvas
     public bool IsRenaming => _renameBox is not null;
 
     /// <summary>Gets the height of the expanded strip, in DIPs.</summary>
-    /// <remarks>Room is kept for a fully magnified card, so the strip is as tall with 16 desktops as with 2.</remarks>
-    public double ExpandedHeight => TopPadding + (_cardHeight * _magnification) + LabelGap + LabelHeight + 12;
+    /// <remarks>
+    /// Always room for a card at its preferred size (what a magnified card grows to at most), so the strip is as tall
+    /// with 16 desktops as with 2 and the window area never moves when desktops are added or removed.
+    /// </remarks>
+    public double ExpandedHeight => TopPadding + Math.Max(_preferredHeight, _cardHeight * _magnification) + LabelGap + LabelHeight + 12;
 
     /// <summary>Gets the height the strip will have once its animation ends, in DIPs.</summary>
     public double TargetHeight => IsExpanded ? ExpandedHeight : CollapsedHeight;
@@ -386,7 +395,7 @@ internal sealed class DesktopStrip : Canvas
         if (near)
         {
             _keyboardFocus = false;
-            SetFocus(point!.Value.X);
+            FocusAt(point!.Value.X);
         }
         else if (!IsMouseOver)
         {
@@ -489,7 +498,7 @@ internal sealed class DesktopStrip : Canvas
         if (!_reordering && !IsRenaming && IsExpanded)
         {
             _keyboardFocus = false;
-            SetFocus(e.GetPosition(this).X);
+            FocusAt(e.GetPosition(this).X);
         }
     }
 
@@ -562,6 +571,7 @@ internal sealed class DesktopStrip : Canvas
         double aspect = _monitor.Bounds.Width / (double)Math.Max(1, _monitor.Bounds.Height);
         double preferredHeight = Math.Clamp(_height * 0.12, 76, 140);
         double preferredWidth = preferredHeight * aspect;
+        _preferredHeight = preferredHeight;
         // With animations on, cards rest smaller and grow near the pointer (Dock-style); with them off, nothing moves
         // and the row scrolls sooner instead.
         bool magnify = SystemParameters.ClientAreaAnimation;
@@ -1136,13 +1146,43 @@ internal sealed class DesktopStrip : Canvas
         EnsureRendering();
     }
 
+    /// <summary>
+    /// Magnifies the card under a pointer. Magnification stays centered on that card while the pointer is anywhere on
+    /// it as magnified (its close button in a corner included), so the card holds still under the pointer; it moves on
+    /// only when the pointer leaves it, to the card whose resting place is under the pointer (which, magnified, is
+    /// under the pointer too, so it never flips back).
+    /// </summary>
+    private void FocusAt(double x)
+    {
+        if (!Magnifies || _items.Count == 0)
+        {
+            return;
+        }
+
+        UpdateRow();
+        if (_focusIndex >= 0 && _focusIndex < _items.Count && _amountTarget > 0)
+        {
+            var held = StripLayout.Magnify(_items.Count, _cardOrigin, _cardWidth, _gap, _magnification, MagnifyRadius, RestingCenter(_focusIndex), SideMargin, _width - SideMargin)[_focusIndex];
+            if (x >= held.Left - (_gap / 2) && x <= held.Right + (_gap / 2))
+            {
+                return;
+            }
+        }
+
+        double pitch = _cardWidth + _gap;
+        FocusOn(Math.Clamp((int)Math.Floor((x - _cardOrigin + (_gap / 2)) / pitch), 0, _items.Count - 1));
+    }
+
+    private double RestingCenter(int index) => _items[index].Slot - _scroll + (_cardWidth / 2);
+
     /// <summary>Magnifies around an item, by its resting place.</summary>
     private void FocusOn(int index)
     {
         if (index >= 0 && index < _items.Count && IsExpanded)
         {
             UpdateRow();
-            SetFocus(_items[index].Slot - _scroll + (_cardWidth / 2));
+            _focusIndex = index;
+            SetFocus(RestingCenter(index));
         }
     }
 
@@ -1156,6 +1196,7 @@ internal sealed class DesktopStrip : Canvas
         }
 
         _keyboardFocus = false;
+        _focusIndex = -1;
         if (_amountTarget != 0)
         {
             _amountTarget = 0;

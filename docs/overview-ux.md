@@ -97,14 +97,18 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
    fits at about the preferred size (above 1/1.2 of it), cards and gaps shrink together and the cards rest small.
    - The card under the pointer grows back toward the preferred size, at most 2.2×; its neighbours grow less,
      falling off smoothly (a raised cosine) to resting size 2.5 cards away on each side. Gaps don't grow.
-   - The point under the pointer stays under it, so the card you point at doesn't slide away as it grows; the row
-     spreads out from there and stays inside the margins. The room the grown cards need is left free when the
-     cards are sized, so the magnified row never runs off the monitor.
-   - Cards hang from the top and grow downward; the strip keeps room for a fully magnified card, so it is as tall
-     with 16 desktops as with 2, and the window area never moves while magnifying (live previews are drawn above
-     the overview's content, so a card must never grow into them).
+   - Magnification is centered on **the card under the pointer** and stays on it while the pointer is anywhere on
+     that card as magnified (its close button in the corner included), so the card holds still under the pointer
+     and is easy to click or close. It moves on only when the pointer leaves the card, to the card whose resting
+     place is under the pointer (which, magnified, is under the pointer too, so it never flips back). The row
+     spreads out from the magnified card and stays inside the margins; the room the grown cards need is left free
+     when the cards are sized, so the magnified row never runs off the monitor.
+   - Cards hang from the top and grow downward. The strip always keeps room for a card at its preferred size (the
+     most a card grows to), so it is **the same height whatever the number of desktops**: the window area doesn't
+     move while magnifying, nor when desktops are added or removed (live previews are drawn above the overview's
+     content, so a card must never grow into them).
    - Names under the cards are as wide as their card: shortened with an ellipsis at rest, readable when magnified.
-   - Magnification eases after the pointer (≈45 ms) and grows in or settles back (≈90 ms); it settles when the
+   - Moving to another card glides (≈60 ms), growing in and settling back take ≈90 ms; cards settle when the
      pointer leaves the strip.
    - It follows attention, not only the mouse: a **dragged window** near the strip magnifies the cards it passes
      (the drop target is the magnified card under it); the **keyboard selection** (`Tab`, arrows) and a desktop
@@ -220,7 +224,7 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Open | The first frame is the screen itself: wallpaper, and live previews exactly over their windows. Each window then shrinks to its tile (280 ms, ease-out) while the wallpaper blurs and dims and the taskbar fades; the strip slides down 12 px while fading in. Timed from the first frame drawn. |
 | Close | Reverse (180 ms, ease-in "accelerate"). Choosing a window: it grows back to its real place; the others fade. |
 | Hover | Tile scales to 1.03 and lifts to shadow 16 (120 ms). Strip cards scale to 1.04, unless they magnify (§3.1). |
-| Strip magnification | Cards near the pointer grow and shrink as it moves (eases after it in ≈45 ms; grows in or settles back in ≈90 ms). |
+| Strip magnification | The card under the pointer and its neighbours grow; moving to another card glides (≈60 ms), growing in or settling back takes ≈90 ms. |
 | Strip expand | Each name morphs into its card: the pill grows into the card's size and corners while the name fades out and the desktop picture fades in; names reappear under the cards (260 ms ease-out). The window area moves down in step. |
 | Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
