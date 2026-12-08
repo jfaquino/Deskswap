@@ -80,6 +80,9 @@ internal sealed class MonitorOverview : Window
     private readonly List<Action> _motionsAtFirstFrame = [];
     private bool _rendering;
     private bool _allowClose;
+
+    /// <summary>Whether the window is shown cloaked for the warm-up.</summary>
+    private bool _warmingUp;
     private bool _stripFocused;
     private WindowId? _selected;
     private Tile? _pressed;
@@ -318,6 +321,7 @@ internal sealed class MonitorOverview : Window
         Place();
         _scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         SetBackdrop(monitor, backdrop); // Before the first frame, which must look exactly like the screen.
+        EndWarmUp(); // Opened right after startup, before the warm-up ended: it stays shown, now visible.
         Show();
         Place();
         _scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -458,37 +462,61 @@ internal sealed class MonitorOverview : Window
     public void CancelRename() => _strip.CancelRename();
 
     /// <summary>
-    /// Draws the window once, off-screen and without activating it, so the first real opening doesn't pay for
-    /// WPF's one-time work (graphics device, shaders, code compilation of the overview's paths).
+    /// Draws the window once, unseen and without activating it, so the first real opening doesn't pay for WPF's
+    /// one-time work (graphics device, shaders, code compilation of the overview's paths).
     /// </summary>
     /// <param name="state">A real state, so the strip and text paths are exercised too.</param>
     public void WarmUp(OverviewState state)
     {
-        if (_phase != Phase.Hidden)
+        // Cloaked rather than moved off-screen: showing the window raises DpiChanged, whose handler puts it back on
+        // its monitor, where it was seen for a moment. A cloaked window is still drawn (what the warm-up is for) at
+        // its monitor's scale, but never reaches the screen. Without the cloak there is no warm-up: a slower first
+        // opening is better than a flash. No fade either, so hiding it leaves nothing to see once it is uncloaked.
+        if (_phase != Phase.Hidden || _warmingUp || !WindowStyling.SetCloaked(_hwnd, cloaked: true))
         {
             return;
         }
 
+        _warmingUp = true;
+        _ = WindowStyling.SetTransitionsDisabled(_hwnd, disabled: true);
         _scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         _strip.Update(state, Monitor, Monitor.Bounds.Width / _scale, Monitor.Bounds.Height / _scale);
         _strip.SetExpanded(true);
-        WindowStyling.PlaceTopmost(_hwnd, Monitor.Bounds.Offset(-32000 - Monitor.Bounds.Left, -32000 - Monitor.Bounds.Top));
+        Place();
         Show();
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
         {
-            if (_phase == Phase.Hidden)
+            if (_warmingUp && _phase == Phase.Hidden)
             {
                 Hide();
                 _strip.Clear();
                 _strip.SetExpanded(false);
-                Place();
             }
+
+            EndWarmUp();
         });
+    }
+
+    /// <summary>Uncloaks the window after the warm-up, or as the overview opens if it comes first.</summary>
+    private void EndWarmUp()
+    {
+        if (!_warmingUp)
+        {
+            return;
+        }
+
+        _warmingUp = false;
+        _ = WindowStyling.SetTransitionsDisabled(_hwnd, disabled: false);
+        if (!WindowStyling.SetCloaked(_hwnd, cloaked: false))
+        {
+            _host.Report($"Could not uncloak the overview on {Monitor.Label}.");
+        }
     }
 
     /// <summary>Closes the window for good (app exit or monitor change).</summary>
     public void Destroy()
     {
+        _warmingUp = false; // A pending warm-up end has nothing left to hide.
         FinishClose();
         if (_rendering)
         {
