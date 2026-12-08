@@ -190,6 +190,54 @@ public class StripLayoutTests
         Assert.InRange(fit.CardWidth, MagnifiedMin, preferred);
     }
 
+    private static StripFit FitTiered(int count, double available, double maxMagnification = MaxMagnification) =>
+        StripLayout.FitTiered(count, 16, available, Preferred, maxMagnification > 1 ? MagnifiedMin : MinWidth, Gap, MinGap, maxMagnification, Radius);
+
+    [Fact]
+    public void Tiered_cards_have_only_two_sizes_whatever_the_count()
+    {
+        var widths = Enumerable.Range(1, 16).Select(n => FitTiered(n, 1752).CardWidth).Distinct().ToList();
+
+        Assert.Equal(2, widths.Count);
+        Assert.Equal(Preferred, widths[0]);
+        Assert.True(widths[1] < Preferred);
+    }
+
+    [Fact]
+    public void Tiered_cards_keep_the_preferred_size_while_the_row_fits_at_it()
+    {
+        var fit = FitTiered(7, (7 * Preferred) + (6 * Gap));
+
+        Assert.Equal(new StripFit(Preferred, Gap, false), fit);
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(16)]
+    public void Past_the_preferred_size_tiered_cards_take_the_size_that_fits_the_most(int count)
+    {
+        var fit = FitTiered(count, 1752);
+        var most = FitMagnified(16, 1752);
+
+        Assert.Equal(most.CardWidth, fit.CardWidth);
+        Assert.Equal(most.Gap, fit.Gap);
+        Assert.Equal(most.Magnification, fit.Magnification);
+        Assert.False(fit.Overflows);
+    }
+
+    [Fact]
+    public void Tiered_cards_overflow_only_when_this_many_do_not_fit_at_the_smaller_size()
+    {
+        // Too narrow for 16 even at the minimum: the minimum is the smaller size, and fewer cards may still fit.
+        var few = FitTiered(4, 700, 1);
+        var many = FitTiered(16, 700, 1);
+
+        Assert.Equal(many.CardWidth, few.CardWidth);
+        Assert.False(few.Overflows);
+        Assert.True(many.Overflows);
+    }
+
     [Fact]
     public void Magnification_off_fits_like_plain_cards()
     {

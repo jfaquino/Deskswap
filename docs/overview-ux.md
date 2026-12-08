@@ -111,7 +111,9 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
    apart, and the row is centered on the monitor (or, if that would reach the `+`, in the room left of it). A few
    desktops always get this size, and nothing magnifies.
 2. **Rest small, magnify near the pointer:** when the row (cards, gaps and a 48 DIP margin at each end) no longer
-   fits at about the preferred size (above 1/1.2 of it), cards and gaps shrink together and the cards rest small.
+   fits at the preferred size, cards and gaps take **one smaller size**, the one that fits 16 desktops, and the cards
+   rest small. There are **only these two sizes**: from that point up to 16 desktops the cards keep the smaller size
+   and the row just gets longer, so cards don't change size each time a desktop is added or removed.
    - The card under the pointer grows back toward the preferred size, at most 2.2×; its neighbours grow less,
      falling off smoothly (a raised cosine) to resting size 2.5 cards away on each side. Gaps don't grow.
    - Magnification is centered on **the card under the pointer** and stays on it while the pointer is anywhere on
@@ -133,9 +135,10 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
      (the drop target is the magnified card under it); the **keyboard selection** (`Tab`, arrows) and a desktop
      being **renamed** are magnified as if the pointer were on them. While a **card is dragged to reorder**, the
      cards settle to their resting size so slots stay put.
-   - Cards rest no smaller than 56 DIPs on their longer side. Examples: 16 desktops on 1920×1080 at 100 % rest at
-     ≈90 DIPs and grow to ≈197; at 150 % (1280 DIPs wide) they rest at 56 and grow to ≈123; 12 desktops at 100 %
-     rest at ≈122 and grow to the preferred 230.
+   - Cards rest no smaller than 56 DIPs on their longer side. Examples (width of a card): on 1920×1080 at 100 %,
+     1–7 desktops are 230; from 8 they rest at ≈86 and grow to ≈189. At 125 % (1536 DIPs wide), 1–6 are 184; from 7
+     they rest at ≈66 and grow to ≈145. At 150 % (1280 DIPs wide), 1–6 are 154; from 7 they rest at 56 and grow to
+     ≈94. On 2560×1440 at 100 %, 1–9 are 249; from 10 they rest at ≈122 and grow back to 249.
    - With little room for full magnification, cards magnify less; below 1.2× they don't magnify at all.
    - Card pictures are drawn at magnified size and shown smaller at rest, so they stay sharp as they grow.
 3. **Scroll (last resort):** if even resting cards don't fit (e.g. a narrow portrait monitor), nothing magnifies and
@@ -149,8 +152,8 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
    - **dragging** a window or a card near either end (72 DIPs) scrolls the row, faster the closer to the edge, so
      the last desktop can be reached in one drag (the `+` is always in reach). The card under a still pointer keeps updating as the row
      moves, and a drop lands on the card highlighted at that moment. Cards scrolled out of view are not drop targets.
-4. **Animation effects off:** nothing magnifies (growth that follows the pointer is motion). Cards shrink to fit
-   down to 96 DIPs on their longer side, and past that the row scrolls as in 3.
+4. **Animation effects off:** nothing magnifies (growth that follows the pointer is motion). The same two sizes,
+   the smaller one being what fits 16 desktops down to 96 DIPs on its longer side; past that the row scrolls as in 3.
 5. **Collapsed names** follow the same rule: names keep their full width while they fit; otherwise the longest are
    shortened (with an ellipsis) to a common width, never below 56 DIPs. If they still don't fit, the row is
    scrolled to keep this monitor's desktop in the middle, with faded edges. The names row is not scrolled by hand

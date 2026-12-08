@@ -629,9 +629,12 @@ internal sealed class DesktopStrip : Canvas
         bool magnify = SystemParameters.ClientAreaAnimation;
         double minSide = magnify ? MinMagnifiedSide : MinCardSide;
         double minWidth = aspect >= 1 ? minSide : minSide * aspect;
+        // Two sizes only (preferred, then one smaller size made for the most desktops), so cards don't change size with
+        // every desktop added or removed.
         int count = _state.Desktops.Count;
-        var fit = StripLayout.FitMagnified(
+        var fit = StripLayout.FitTiered(
             count,
+            DesktopPool.MaxDesktops,
             Math.Max(0, RowViewport - (2 * SideMargin)),
             preferredWidth,
             minWidth,
