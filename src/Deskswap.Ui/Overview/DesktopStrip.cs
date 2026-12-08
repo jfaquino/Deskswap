@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Shapes = System.Windows.Shapes;
 using Deskswap.Core;
 
 namespace Deskswap.Ui.Overview;
@@ -568,6 +569,13 @@ internal sealed class DesktopStrip : Canvas
         }
     }
 
+    private static Geometry CreatePlus()
+    {
+        var plus = Geometry.Parse("M 1,7 H 13 M 7,1 V 13");
+        plus.Freeze();
+        return plus;
+    }
+
     private static SolidColorBrush Frozen(Color color)
     {
         var brush = new SolidColorBrush(color);
@@ -807,10 +815,29 @@ internal sealed class DesktopStrip : Canvas
     /// The + button: a round, glassy button with a single glyph that stays the same through the expand (no card picture
     /// fading in), at the same size and place whatever the number of desktops.
     /// </summary>
+    private static readonly Geometry PlusGeometry = CreatePlus();
+
     private Item CreateAddItem(bool enabled)
     {
-        var glyph = Glyph("", 15);
+        // Drawn as two strokes rather than a font glyph: crisp at any scale, with no ClearType color fringes.
+        var glyph = new Shapes.Path
+        {
+            Data = PlusGeometry,
+            Width = 14,
+            Height = 14,
+            Stroke = _theme.Text,
+            StrokeThickness = 1.75,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         var item = CreateItem(new StripTarget(true, default), null, glyph, new Grid(), new Grid(), null, here: false, pinned: true);
+
+        // A clip on the ring's own edge would cut its anti-aliasing (a lumpy circle), and snapping a circle to pixels
+        // flattens it: the round border needs neither.
+        item.Container.Clip = null;
+        item.Container.SnapsToDevicePixels = false;
         string name = enabled ? _text.NewDesktop : _text.MaximumReached;
         item.Container.ToolTip = name;
         AutomationProperties.SetName(item.Container, name);
@@ -826,7 +853,8 @@ internal sealed class DesktopStrip : Canvas
     {
         // The preview is drawn at card size; the viewbox scales it to whatever size the item has mid-animation.
         var previewBox = new Viewbox { Stretch = Stretch.UniformToFill, Child = preview };
-        var face = new Grid { Children = { previewBox, overlay, pill } };
+        var innerClip = new RectangleGeometry();
+        var face = new Grid { Children = { previewBox, overlay, pill }, Clip = innerClip };
         var clip = new RectangleGeometry();
         var scale = new ScaleTransform(1, 1);
         var shift = new TranslateTransform();
@@ -867,6 +895,7 @@ internal sealed class DesktopStrip : Canvas
             PillNatural = pillWidth,
             PillWidth = pillWidth,
             Here = here,
+            InnerClip = innerClip,
         };
 
         container.MouseEnter += (_, _) => SetHover(item, true);
@@ -1125,13 +1154,12 @@ internal sealed class DesktopStrip : Canvas
         }
 
         // + stays put at the right end, whatever the number of desktops or the scroll: a round button beside the names
-        // while collapsed, then a larger one centered on the cards' band (which is as tall as a card at its preferred
-        // size, so the same for any number of desktops).
+        // while collapsed, then a larger one level with the top of the cards (as macOS puts it in the top-right corner).
         if (_addItem is { } add)
         {
             double center = _width - AddInset - (AddSize / 2);
             var collapsed = new Rect(center - (PillHeight / 2), TopPadding, PillHeight, PillHeight);
-            var expanded = new Rect(center - (AddSize / 2), TopPadding + ((_preferredHeight - AddSize) / 2), AddSize, AddSize);
+            var expanded = new Rect(center - (AddSize / 2), TopPadding, AddSize, AddSize);
             var r = Lerp(collapsed, expanded, eased);
             SetLeft(add.Container, r.X);
             SetTop(add.Container, r.Y);
@@ -1183,6 +1211,21 @@ internal sealed class DesktopStrip : Canvas
         item.LabelHost.Width = expanded.Width;
         item.LabelHost.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
         item.LabelHost.IsHitTestVisible = p >= 1;
+        ClipFace(item);
+    }
+
+    /// <summary>
+    /// Rounds the card's content concentrically with its border: the content sits inside the border, so its corners
+    /// get the outer radius less the border's width. Otherwise its square corners show inside the rounded outline.
+    /// </summary>
+    private static void ClipFace(Item item)
+    {
+        var container = item.Container;
+        double border = container.BorderThickness.Left;
+        double width = double.IsNaN(container.Width) ? 0 : container.Width;
+        double height = double.IsNaN(container.Height) ? 0 : container.Height;
+        item.InnerClip.Rect = new Rect(0, 0, Math.Max(0, width - (2 * border)), Math.Max(0, height - (2 * border)));
+        item.InnerClip.RadiusX = item.InnerClip.RadiusY = Math.Max(0, container.CornerRadius.TopLeft - border);
     }
 
     /// <summary>Fades the track's edges: 1 hides what passes under that edge, 0 leaves it as is.</summary>
@@ -1564,6 +1607,7 @@ internal sealed class DesktopStrip : Canvas
             item.Container.Background = item.Here ? _theme.AccentBrush : item.Hover || marked ? _theme.SurfaceHover : _theme.Surface;
             item.Container.BorderBrush = item.Here || marked ? _theme.AccentBrush : _theme.Stroke;
             item.Container.BorderThickness = new Thickness(item.Here || marked ? 2 : 1);
+            ClipFace(item); // The content's corners follow the border's new width.
             var foreground = item.Here ? _theme.OnAccent : _theme.Text;
             if (item.Pill is TextBlock glyph)
             {
@@ -1600,9 +1644,9 @@ internal sealed class DesktopStrip : Canvas
         item.Container.Background = active ? _theme.AccentBrush : Tint(item.Hover || marked ? 0.2 : 0.1);
         item.Container.BorderBrush = active ? _theme.AccentBrush : Tint(0.32);
         item.Container.BorderThickness = new Thickness(1);
-        if (item.Pill is TextBlock glyph)
+        if (item.Pill is Shapes.Shape glyph)
         {
-            glyph.Foreground = active ? _theme.OnAccent : _theme.Text;
+            glyph.Stroke = active ? _theme.OnAccent : _theme.Text;
         }
 
         if (_reordering)
@@ -1800,6 +1844,9 @@ internal sealed class DesktopStrip : Canvas
         public Border Container { get; } = container;
 
         public RectangleGeometry Clip { get; } = clip;
+
+        /// <summary>Gets the clip of the card's content, inside its border (see <see cref="ClipFace"/>).</summary>
+        public required RectangleGeometry InnerClip { get; init; }
 
         public ScaleTransform Scale { get; } = scale;
 

@@ -74,9 +74,10 @@ overview looks, moves and responds. Where they disagree, update both.
     monitor badge in its bottom-left corner.
 - **`+` (new desktop):** a round button pinned at the **right end** of the strip, as macOS puts it at the far right
   of the Spaces bar. Its size and place never depend on the number of desktops or the scroll, so going there always
-  means "new desktop": 30 DIPs beside the names while collapsed; once expanded, 44 DIPs, centered 28 DIPs from the
-  monitor's edge on the band the cards occupy (as tall as a card at its preferred size). Through the expand it only
-  grows; it doesn't morph into a card.
+  means "new desktop": 30 DIPs beside the names while collapsed; once expanded, 44 DIPs, 28 DIPs from the monitor's
+  edge and level with the top of the cards (macOS puts it in the top-right corner). Through the expand it only
+  grows; it doesn't morph into a card. The `+` is drawn as two round-capped strokes (crisp at any size), and the
+  ring is not clipped, so it stays a clean circle.
   - It is glass, not a card: a faint tint of the text color with a fine ring, so it sits lightly on any wallpaper.
     Pointing at it, selecting it with the keyboard or dragging a window over it fills it with the accent color (as
     the strip's arrows do) and grows it a little (1.08×, 1.12× as a drop target).
@@ -223,7 +224,8 @@ will switch desktops. (Design §3.4.)
   contrast themes use system colors and drop translucency.
 - **Typography:** Segoe UI Variable. Card names: Body (14 px). Window titles: Caption (12 px).
   Empty-state text: Subtitle (20 px), secondary color.
-- **Shape:** windows 8 px corner radius, cards 6 px, buttons 4 px.
+- **Shape:** windows 8 px corner radius, cards 6 px, buttons 4 px. Content inside an outline is rounded
+  **concentrically**: its radius is the outline's less the outline's width, so no square corners show inside it.
 - **Elevation:** window tiles shadow 8 (hover 16); cards shadow 4; dragged item shadow 28.
 - **Selection/focus:** 2 px accent outline + 1 px inner contrast stroke (visible on any content).
 - **Spacing:** 8 px grid; strip cards 16 px apart (down to 8 px with many desktops, §3.1); window tiles at least 24 px apart.
