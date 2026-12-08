@@ -152,8 +152,11 @@ cards nearest the pointer **grow** so small cards are easy to read, aim at and d
    - With little room for full magnification, cards magnify less; below 1.2× they don't magnify at all.
    - Card pictures are drawn at magnified size and shown smaller at rest, so they stay sharp as they grow. Each is
      drawn **once into a bitmap** (in device pixels) that the GPU scales as the card grows, rather than re-rendering
-     its wallpaper and window pictures at every new size; names under the cards are laid out again only when their
-     width changes by a whole pixel.
+     its wallpaper and window pictures at every new size.
+   - Text is laid out as little as possible while cards move: a name that fits keeps its own width and is only
+     centered under its growing card (only a name too long for its card takes the card's width, to be shortened),
+     and what can't be seen (the collapsed names once expanded, the picture while collapsed) is out of layout.
+   - The animation stops once it is within a quarter pixel of rest, since cards land on whole pixels anyway.
 3. **Scroll (last resort):** if even resting cards don't fit (e.g. a narrow portrait monitor), nothing magnifies and
    the row scrolls sideways:
    - an edge with more desktops beyond it **fades out** (40 DIPs) and shows a round **arrow** button; clicking it

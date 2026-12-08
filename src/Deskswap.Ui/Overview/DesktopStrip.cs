@@ -59,6 +59,14 @@ internal sealed class DesktopStrip : Canvas
     /// the same direction keeps its speed.
     /// </summary>
     private const double FocusFrequency = 15;
+
+    /// <summary>
+    /// How close magnification must come to rest before the animation stops: a quarter pixel of focus movement, and 0.2 %
+    /// of the growth (well under a pixel). Cards land on whole pixels, so finer motion changes nothing on screen and would
+    /// only keep drawing frames for another half second after the pointer stops.
+    /// </summary>
+    private const double FocusSettle = 0.25;
+    private const double AmountSettle = 0.002;
     private const double AmountFrequency = 15;
 
     /// <summary>How fast cards change size when a desktop added or removed moves them to another size step (the same ease).</summary>
@@ -1269,17 +1277,39 @@ internal sealed class DesktopStrip : Canvas
         item.Clip.Rect = new Rect(0, 0, r.Width, r.Height);
         item.Clip.RadiusX = item.Clip.RadiusY = radius;
 
-        // The name fades out quickly as the card's picture fades in, so they never muddle together.
+        // The name fades out quickly as the card's picture fades in, so they never muddle together. What can't be seen is
+        // taken out of layout too: an invisible name would still be laid out (its text formatted) every frame.
         item.Pill.Opacity = Math.Clamp(1 - (p * 2.5), 0, 1);
         item.Preview.Opacity = Math.Clamp((p * 1.6) - 0.3, 0, 1);
         item.Overlay.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
+        item.Pill.Visibility = item.Pill.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
+        item.Preview.Visibility = item.Preview.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
+        item.Overlay.Visibility = item.Overlay.Opacity > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        // Names are laid out again whenever their width changes: whole pixels only, so a card growing by fractions of a
-        // pixel doesn't re-format its name every frame.
+        // The name under the card. Text is formatted again whenever the width it is given changes, which for a growing
+        // card would be every frame; so a name that fits keeps its own width and is just centered under the card (moving
+        // it costs nothing), and only a name too long for its card gets the card's width, to be shortened.
         var label = Snap(new Rect(expanded.X, 0, expanded.Width, 0), pixel);
-        SetLeft(item.LabelHost, label.X);
+        double labelLeft = label.X;
+        double labelWidth = label.Width;
+        if (item.LabelHost.Child == item.Label)
+        {
+            if (double.IsNaN(item.LabelNatural))
+            {
+                item.Label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                item.LabelNatural = Math.Ceiling(item.Label.DesiredSize.Width / pixel) * pixel;
+            }
+
+            if (item.LabelNatural <= label.Width)
+            {
+                labelWidth = item.LabelNatural;
+                labelLeft = Math.Round((label.X + ((label.Width - labelWidth) / 2)) / pixel) * pixel;
+            }
+        }
+
+        SetLeft(item.LabelHost, labelLeft);
         SetTop(item.LabelHost, expanded.Bottom + LabelGap + ((1 - eased) * -8));
-        item.LabelHost.Width = label.Width;
+        item.LabelHost.Width = labelWidth;
         item.LabelHost.Opacity = Math.Clamp((p * 2) - 1, 0, 1);
         item.LabelHost.IsHitTestVisible = p >= 1;
         item.Ring.CornerRadius = new CornerRadius(radius);
@@ -1577,8 +1607,8 @@ internal sealed class DesktopStrip : Canvas
             _lastSizeTick = 0;
         }
 
-        bool focusMoving = !Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, 0.05);
-        bool amountMoving = !Spring.IsSettled(_amount, _amountVelocity, _amountTarget, 0.0005);
+        bool focusMoving = !Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, FocusSettle);
+        bool amountMoving = !Spring.IsSettled(_amount, _amountVelocity, _amountTarget, AmountSettle);
         if (focusMoving || amountMoving)
         {
             // Magnification rides springs: it glides from card to card and grows in or settles back, and a new target
@@ -1588,12 +1618,12 @@ internal sealed class DesktopStrip : Canvas
             (_focusX, _focusVelocity) = Spring.Step(_focusX, _focusVelocity, _focusTarget, FocusFrequency, 1, dt);
             (_amount, _amountVelocity) = Spring.Step(_amount, _amountVelocity, _amountTarget, AmountFrequency, 1, dt);
             _amount = Math.Clamp(_amount, 0, 1);
-            if (Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, 0.05))
+            if (Spring.IsSettled(_focusX, _focusVelocity, _focusTarget, FocusSettle))
             {
                 (_focusX, _focusVelocity) = (_focusTarget, 0);
             }
 
-            if (Spring.IsSettled(_amount, _amountVelocity, _amountTarget, 0.0005))
+            if (Spring.IsSettled(_amount, _amountVelocity, _amountTarget, AmountSettle))
             {
                 (_amount, _amountVelocity) = (_amountTarget, 0);
             }
@@ -1961,6 +1991,9 @@ internal sealed class DesktopStrip : Canvas
         public TextBlock Label { get; } = label;
 
         public Border LabelHost { get; } = labelHost;
+
+        /// <summary>Gets or sets the width the name needs untrimmed (measured once, in whole device pixels).</summary>
+        public double LabelNatural { get; set; } = double.NaN;
 
         /// <summary>Gets the width the name needs in full.</summary>
         public double PillNatural { get; init; }
