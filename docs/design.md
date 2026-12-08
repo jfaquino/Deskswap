@@ -192,8 +192,10 @@ low-level keyboard hook.
 
 ### 6.2 Feedback
 
-- **Indicator:** a small label ("Desktop 3", or the desktop's name) appears for about 1 second on the
-  monitor that changed. It also appears at the ends of next/previous, and when an action isn't allowed.
+- **Indicator:** a pill near the top center of the monitor that changed shows "Desktop 3" (or the desktop's
+  name) and a row of dots, one per desktop (this monitor's, other monitors', hidden), for about 1 second. It
+  also appears at the ends of next/previous, and when an action isn't allowed. Look and motion:
+  [overview-ux.md](overview-ux.md) §6 and §7.
 - **Slide animation:** a horizontal slide on the switching monitor only, about 200 ms. Can be turned off.
   It never delays input. A new shortcut finishes the current animation immediately.
 - **Desktop names:** set in the overview or the tray. Shown in the indicator, overview and tray menu.

@@ -446,7 +446,7 @@ internal sealed partial class DeskswapController : IDisposable
         RememberShownDesktops();
 
         // In the overview the result is visible already; only say why something didn't happen.
-        _indicators.Show(IsOverviewOpen ? indicators.Where(i => i.Kind is IndicatorKind.NotAllowed or IndicatorKind.NotAvailable) : indicators, _layout);
+        _indicators.Show(IsOverviewOpen ? indicators.Where(i => i.Kind is IndicatorKind.NotAllowed or IndicatorKind.NotAvailable) : indicators, _layout, _pool.GetDesktops());
         RefreshOverview();
     }
 
