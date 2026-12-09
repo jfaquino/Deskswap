@@ -201,10 +201,10 @@ low-level keyboard hook.
   slides out while the new one slides in beside it, gathering speed briefly and gliding into place, then dissolves
   into the real desktop (100 ms). Only the monitors that switch slide. A swap (§3.2) looks different, so it is clear
   the two desktops changed places: both monitors go black and each desktop travels across to the other monitor
-  (350 ms, same curve), the two crossing on the way, the one arriving under the mouse in front, then dissolves into the
-  real desktop there. It applies to go to N, next/previous, add, and moving a window with the monitor following it. It
-  doesn't apply in the overview (that has its own, overview-ux.md §7), to removing a desktop (its windows stay on
-  screen, merged into the desktop that takes its place), to switches an app's window asks for (§5.4: that window is
+  (350 ms, same curve), the two crossing on the way, the one arriving under the mouse in front, then dissolves into
+  the real desktop there. It applies to go to N, next/previous, add, and moving a window with the monitor following
+  it. It doesn't apply in the overview (that has its own, overview-ux.md §7), to removing a desktop (its windows stay
+  on screen, merged into the desktop that takes its place), to switches an app's window asks for (§5.4: that window is
   already on screen), or while displays are settling or Deskswap is paused. Desktops with a full-screen window (a game
   or video) slide like any other, by choice; skipping or fading them instead was tried and read as broken next to the
   other switches. Wherever the taskbar is (any edge, any size, hiding itself) the slide covers only the work area, so
@@ -214,10 +214,11 @@ low-level keyboard hook.
   screen (a window above that monitor's taskbar covering the whole monitor, maximized or not), not from which window
   is in use. Leaving it, the taskbar comes back with its own animation, so the new desktop's picture leaves it out and
   it shows up in place. Windows brings the taskbar to the front when the window in use changes, so while such a slide
-  is on screen it is put back under the covers over it each frame. Sliding the taskbar with every desktop was tried:
-  Windows animates its buttons for about a quarter of a second after a switch, so the new desktop's picture caught
-  them half drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment
-  as the slide passes over them, or show a stale or black picture in it (§13).
+  is on screen its covers are brought back above it each frame (moving Explorer's taskbar instead waited for Explorer,
+  busy with the switch, and it showed for a few frames). Sliding the taskbar with every desktop was tried: Windows
+  animates its buttons for about a quarter of a second after a switch, so the new desktop's picture caught them half
+  drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment as the
+  slide passes over them, or show a stale or black picture in it (§13).
   - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
     taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
     off for the windows it hides and shows (turned back on right after), or the next step would catch them half

@@ -252,7 +252,7 @@ public sealed class SlideAnimator : IDisposable
             }
 
             // Prepared a while ago: the taskbar may have come to the front since.
-            ScreenCover.KeepTaskbarsBelow();
+            ScreenCover.KeepAboveTaskbars();
 
             // A backdrop that couldn't be prepared goes up once the switch has started (Start), under the pictures. The
             // slides this switch replaces were kept until now, under the new covers, so the screen never shows the
@@ -663,7 +663,7 @@ public sealed class SlideAnimator : IDisposable
                 long now = Stopwatch.GetTimestamp();
                 var step = Step(now);
                 _onScreen = _active.Count;
-                ScreenCover.KeepTaskbarsBelow(); // The switch can raise the taskbar over the slide (design §6.2).
+                ScreenCover.KeepAboveTaskbars(); // The switch can raise the taskbar over the slide (design §6.2).
                 if (step == StepResult.Moved)
                 {
                     _timing.Frame(now);

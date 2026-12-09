@@ -240,34 +240,39 @@ public sealed class ScreenCover : IDisposable
     }
 
     /// <summary>
-    /// Puts each taskbar back under the covers over it, if it went above them. A slide covers the taskbar only when a
-    /// full-screen window leaves or arrives (design §6.2); the taskbar is topmost too, and Windows brings it to the
-    /// front when the window in use changes, as it does at a switch, so it would stand still over the moving picture.
-    /// Call on the covers' thread, every frame while they are on screen: it costs a few microseconds.
+    /// Brings the covers back above each taskbar over which one sits, if the taskbar went above them. A slide covers
+    /// the taskbar only when a full-screen window leaves or arrives (design §6.2); the taskbar is topmost too, and
+    /// Windows brings it to the front when the window in use changes, as it does at a switch, so it would show over the
+    /// moving picture. The covers are moved, not the taskbar: they are this thread's, so it takes effect at once, while
+    /// moving Explorer's taskbar waited for Explorer, busy with the switch, for a few frames. Call on the covers'
+    /// thread, every frame while they are on screen: it costs a few microseconds.
     /// </summary>
-    public static void KeepTaskbarsBelow()
+    public static void KeepAboveTaskbars()
     {
         foreach (var className in (string[])["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
         {
             var taskbar = HWND.Null;
             while ((taskbar = PInvoke.FindWindowEx(HWND.Null, taskbar, className, null)) != HWND.Null)
             {
-                PutBelowCovers(taskbar);
+                RaiseAbove(taskbar);
             }
         }
     }
 
-    /// <summary>Moves a topmost window just under the lowest cover on screen above it and over it, if any is.</summary>
-    private static void PutBelowCovers(HWND window)
+    /// <summary>
+    /// Moves the covers below a topmost window to just above it, in the order they were, if one of them is over it.
+    /// </summary>
+    private static void RaiseAbove(HWND window)
     {
         if (!PInvoke.GetWindowRect(window, out var rect))
         {
             return;
         }
 
-        var lowest = HWND.Null;
+        var below = new List<HWND>(); // Top to bottom.
+        bool over = false;
         var next = window;
-        for (int i = 0; i < 64; i++) // Only the topmost windows above the cover are walked: a handful.
+        for (int i = 0; i < 64; i++) // Only the topmost windows under it are walked: a handful.
         {
             next = PInvoke.GetWindow(next, GET_WINDOW_CMD.GW_HWNDNEXT);
             if (next == HWND.Null
@@ -278,26 +283,34 @@ public sealed class ScreenCover : IDisposable
 
             lock (s_gate)
             {
-                if (s_covers.TryGetValue(next, out var cover) && cover._shown && !cover._disposed
-                    && cover._area.Left < rect.right && cover._area.Right > rect.left
-                    && cover._area.Top < rect.bottom && cover._area.Bottom > rect.top)
+                if (s_covers.TryGetValue(next, out var cover) && !cover._disposed)
                 {
-                    lowest = next;
+                    below.Add(next);
+                    over |= cover._shown
+                        && cover._area.Left < rect.right && cover._area.Right > rect.left
+                        && cover._area.Top < rect.bottom && cover._area.Bottom > rect.top;
                 }
             }
         }
 
-        if (lowest != HWND.Null)
+        if (!over)
         {
+            return;
+        }
+
+        // Each goes just above the taskbar, the top one first, so the rest go under it and their order holds.
+        foreach (var cover in below)
+        {
+            var above = PInvoke.GetWindow(window, GET_WINDOW_CMD.GW_HWNDPREV);
             _ = PInvoke.SetWindowPos(
-                window,
-                lowest,
+                cover,
+                above == HWND.Null ? HWND.HWND_TOPMOST : above,
                 0,
                 0,
                 0,
                 0,
                 SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
-                    | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_NOSENDCHANGING);
+                    | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
         }
     }
 
