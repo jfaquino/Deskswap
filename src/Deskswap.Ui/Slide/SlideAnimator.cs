@@ -98,6 +98,8 @@ public sealed class SlideAnimator : IDisposable
     /// <summary>
     /// The longest a carried-on slide waits for a picture of its new desktop: switching faster than the switches land
     /// (a held key) would otherwise keep restarting the wait, and the row would stand still until the key is let go.
+    /// Counted from the first switch waiting at the next press (CaptureOverdue), and from its own switch while
+    /// stepping, where it only cuts short the wait for painting.
     /// </summary>
     private const double MaxAwaitingMs = 150;
 
@@ -708,10 +710,13 @@ public sealed class SlideAnimator : IDisposable
             }
 
             // Never before the switch has landed (or given up on an app): a picture taken earlier shows the old
-            // desktop's windows, which then slide in and vanish. A held key only skips the wait for painting.
+            // desktop's windows, which then slide in and vanish. The wait for painting is cut short only once the
+            // switch itself is that old: counted from the cover, a slow switch (100 ms and more) used it all up and
+            // the new desktop was captured before its windows had drawn. A held key's overdue picture is taken at the
+            // next press instead (CaptureOverdue).
             if (waiting.TrueForAll(a => a.LandedAt != 0
                 && ((a.FramesWaited >= PaintDelayFrames && Stopwatch.GetElapsedTime(a.LandedAt, now).TotalMilliseconds >= PaintDelayMs)
-                    || Stopwatch.GetElapsedTime(a.AwaitingSince, now).TotalMilliseconds >= MaxAwaitingMs)))
+                    || Stopwatch.GetElapsedTime(a.StartedAt, now).TotalMilliseconds >= MaxAwaitingMs)))
             {
                 // Capturing takes a frame or more: motion goes on from the next frame, timed from there.
                 CaptureNewDesktops(waiting);

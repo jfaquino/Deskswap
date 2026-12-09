@@ -416,9 +416,11 @@ All durations halve to fades if Windows "Animation effects" is off.
   for the overview's cards, and sees the real desktop because the covers are left out of captures), then captures the
   new desktop and adds it to the end, and the row heads there from where it is, starting at speed; pictures scrolled
   past are released. That capture always waits for the switch to land, including that of an earlier switch carried on
-  before it landed (with a held key, the 150 ms limit only skips the wait for painting, and an overdue picture is taken
-  at the next press, once the previous switch has landed and before the next one starts): capturing on a timer alone,
-  while a slow switch was still hiding windows, put the old desktop's windows in the new picture for a few frames. A
+  before it landed (an overdue picture is taken at the next press, once the previous switch has landed and before the
+  next one starts): capturing on a timer alone, while a slow switch was still hiding windows, put the old desktop's
+  windows in the new picture for a few frames. It also waits for the new windows to paint (two frames and 30 ms), cut
+  short only 150 ms after the switch: counted from the cover, as first done, a switch that took over 100 ms (it often
+  does) left no time to paint, and the picture caught the new windows before they had drawn. A
   shortcut the other way stops the row where it is and keeps it, still left out of captures, until the new slide's
   cover is up above it; taking it off first showed the real desktop for the length of a capture. Before this, every
   press took the slide off the screen at once: tapping or holding an arrow showed a string of half-started slides. A first version only slid the old picture off, uncovering the real desktop:
