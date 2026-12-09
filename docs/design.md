@@ -59,9 +59,18 @@ leaves the others alone. Deskswap keeps **one shared pool of desktops**, and eac
 | **Next / previous** (`Win+Ctrl+→/←`) | Move the target monitor to the next/previous desktop number that **isn't shown on another monitor** (skip those). At the end, stop: no wrap, indicator only. |
 | **Swap** | Each monitor shows the other's desktop. Windows travel with their desktop (§3.5). |
 
-On every switch the incoming desktop's windows come back **in the stacking order they had** (Windows puts
-every shown window on top, so they are shown bottom-most first), and its top-most window gets focus. That
-is the window that was active when the desktop was left, so no separate "last active" tracking is needed.
+On every switch the incoming desktop's windows come back **in the stacking order they had**, and its top-most
+window gets focus. That is the window that was active when the desktop was left, so no separate "last active"
+tracking is needed.
+
+A switch never waits for another app. Showing or moving another process's window synchronously waits until
+that app handles the message (Chrome took 7–12 ms per window), so windows are shown asynchronously: each app
+shows its own window when it gets to it. Windows puts every shown window on top, so async shows would land in
+whatever order the apps answer. To keep the order exact, Deskswap first stacks hidden windows of its own
+("anchors", one per shown window) at the top in the wanted order, which doesn't wait since they are its own,
+then posts each shown window to go right below its anchor. Topmost windows go to the top of the topmost band
+instead. Focus is set directly when Windows allows it (`SetForegroundWindow`); otherwise Deskswap briefly
+attaches to the foreground app's input, which waits for that app.
 
 ### 3.4 Moving windows
 
@@ -301,8 +310,16 @@ Owned windows (dialogs, tool palettes) follow their owner automatically when the
 
 ## 8. Safety: never lose a window
 
-1. **Write-ahead journal:** before hiding a window, append it (handle, pid, process start time, exe
-   path, title) to `journal.json` and flush to disk. Remove it after it is shown again.
+1. **Write-ahead journal:** before hiding a window, record it (handle, pid, process start time, exe
+   path, title) in `journal.json`. The file is replaced in one step (temp file, then rename), so a reader
+   never sees half of it. It is written through the OS file cache, not forced out to the disk: it only has
+   to outlive Deskswap's process, and a write in the cache survives the process being killed. A forced flush
+   would only matter if Windows itself crashed, and then the hidden windows are gone anyway. A window is
+   removed from the journal after it is shown again, once the switch is done. Until then the file can list
+   windows already shown, which recovery skips since they are visible.
+   A show that was posted (§3.3) stays in the app's own message queue, so it still lands if Deskswap dies
+   right after posting it. Until a posted show lands (at most 1.5 s, or longer while the app is hung),
+   Deskswap treats the window as shown.
 2. **Watchdog process:** a small helper started by Deskswap. If the main process dies unexpectedly,
    the watchdog shows every journaled window.
 3. **Startup recovery:** on start, show every window left in the journal (checking pid + start time so
@@ -333,7 +350,7 @@ a `schemaVersion`.
 | `settings.json` | Shortcuts, animation, indicator, language, restore period, start with Windows, minimized windows in the overview (last content or app icon; `DeskswapSettings`) | On change |
 | `rules.json` | User rules (§5.2) | On change |
 | `layout.json` | Pool, monitor mapping, window snapshot (§5.3) | Debounced (≥ 2 s after the last change), and on exit |
-| `journal.json` | Hidden windows (§8) | Before every hide, after every show |
+| `journal.json` | Hidden windows (§8) | Before every hide, and after a switch that showed windows |
 
 - Writes are atomic: write a temp file, then replace.
 - A corrupt file is renamed `*.corrupt-<timestamp>` and defaults are used, with a tray notice.
@@ -374,6 +391,25 @@ a `schemaVersion`.
   for one. It would put a just-hidden indicator or a slide's own cover in the picture. It also costs a 250–300 ms
   device and about 40 MB, so it isn't used. The log line ("Before the switch: covered X ms after the key (…); switch
   applied X ms later, Y ms after the key") breaks this down on every switch.
+- **The switch itself** waits for no app (§3.3). Measured on one monitor with 4 windows (before) and 5 (after), Chrome
+  among them, on one desktop and the others empty; key pressed to switch applied, median:
+
+  | | Before | After |
+  |---|---|---|
+  | Slide on, back to the windows | 72 ms | 33 ms |
+  | Slide on, away from them | 29 ms | 28 ms |
+  | Slide off, back to the windows | 51 ms | 12 ms |
+  | Slide off, away from them | 41 ms | 41 ms |
+
+  Before, showing 4 windows took 18–26 ms (one synchronous call per window), focus 20–33 ms (attaching to the
+  foreground app's input after a synchronous `BringWindowToTop`) and each journal write 4–9 ms (forced to disk,
+  twice per switch). Now the shows take 1–10 ms to post, focus 6–9 ms and the journal 3 ms, once. The windows
+  land on screen about 20 ms after the switch ("Last switch landed after X ms"). With the slide off, leaving a
+  desktop with windows first takes the overview cards' picture of it, about 34 ms, which is most of what is left.
+  Every switch logs its breakdown: with the slide, at the end of the slide's line; without it, in a "Switch:" line
+  ("switch X = fade off + titles + journal + order + hide (n) + move (n) + show (n) + focus (direct, attached,
+  failed or none) + forget"). To measure with the slide off before the settings window exists, start Deskswap
+  with the environment variable `DESKSWAP_SLIDE_ANIMATION=off`.
 - Hook callbacks only enqueue work. All processing happens on the UI thread.
 
 ## 13. Edge-case checklist

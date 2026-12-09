@@ -19,6 +19,8 @@ Modes (the number is how many runs per measurement, default 60):
 | `dxgi [n]` | DXGI Desktop Duplication: cold start, warm reads, and whether its picture matches GDI's. |
 | `fresh [n]` | How far behind the screen a Desktop Duplication frame is (a small window changes color; how long until the duplication shows it). |
 | `probe [n]`, `coverprobe [n]` | Where GDI's capture time goes, and what each step of putting up a cover costs. |
+| `stack [n]` | How long showing six hidden windows of six busy processes (each takes 2–8 ms per window message) holds up the caller, when they are all on screen, and whether they end up in the wanted stacking order: synchronous `SetWindowPos` one by one, `ShowWindowAsync`, and async `SetWindowPos` below Deskswap's own anchor windows (`StackingAnchors`, design §3.3). Briefly shows six small windows at the top left. |
+| `journal [n]` | What a journal write costs (design §8): `HiddenWindowJournal` as a switch uses it, and a temp file replaced with and without a forced flush to disk, or overwritten in place, for 10 and 30 windows. |
 | `all [n]` | `check`, `capture`, `dxgi` and `slide`. |
 
 To compare with an earlier version, check that version out and run the same command; `capture` and `slide` call the
@@ -47,3 +49,22 @@ monitors saves the second wait. Other findings:
   (median 29): it was stale in 20 of 20 changes even after a `DwmFlush`, while GDI was stale 0 times. It also costs a
   250–310 ms device and about 26 MB of working set (+41 MB private). A stale frame would put a just-hidden indicator
   or a slide's own cover into the picture, so it isn't used.
+
+## Switch results (December 2026)
+
+Same machine, 30 runs; median in ms.
+
+| Showing 6 windows of busy processes | Caller held up | All shown | Out of order |
+|---|---|---|---|
+| `SetWindowPos`, one by one | 88 | 88 | 0 of 30 |
+| `ShowWindowAsync` | 0.4 | 21 | 30 of 30 |
+| Async `SetWindowPos` below own anchors | 1.8 | 22 | 0 of 30 |
+
+A synchronous call waits for each app in turn; a plain async show lets every app answer at once, but Windows puts
+each shown window on top, so they land in whatever order the apps answer. Stacking Deskswap's own hidden windows
+first and posting each window below its own anchor keeps the order exact without waiting.
+
+Journal writes: `HiddenWindowJournal` record + forget (two writes, each flushed to disk, as before this change) took
+5.8 ms with 10 windows and 7.5 ms with 30. One temp file replaced without a flush takes about 1.8 ms, and an
+overwrite in place 0.4 ms. Deskswap now writes once before the hides, through the file cache and still atomically
+(about 3 ms in the app), and forgets shown windows after the switch.
