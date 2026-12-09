@@ -100,7 +100,7 @@ internal sealed class SwitchTiming
         }
 
         text.Append(culture, $" + titles {a.TitlesMs:0.0} + journal {a.RecordMs:0.0} + order {a.OrderMs:0.0} + hide {a.HidesMs:0.0} ({a.Hidden})");
-        text.Append(culture, $" + move {a.RelocationsMs:0.0} ({a.Relocated}) + show {a.ShowsMs:0.0} ({a.Shown}; slowest {a.SlowestShowMs:0.0} {a.SlowestShow ?? "-"})");
-        text.Append(culture, $" + forget {a.ForgetMs:0.0} + focus {a.FocusMs:0.0}");
+        text.Append(culture, $" + move {a.RelocationsMs:0.0} ({a.Relocated}) + show {a.ShowsMs:0.0} ({a.Shown})");
+        text.Append(culture, $" + focus {a.FocusMs:0.0} ({a.Focus?.ToString().ToLowerInvariant() ?? "none"}) + forget {a.ForgetMs:0.0}");
     }
 }

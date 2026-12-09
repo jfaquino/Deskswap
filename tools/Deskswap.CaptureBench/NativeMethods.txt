@@ -53,3 +53,9 @@ InvalidateRect
 PatBlt
 CreateCompatibleBitmap
 GetDIBits
+// The stack mode: showing other processes' windows in order.
+ShowWindowAsync
+GetMessage
+IsWindowVisible
+GetWindowLong
+WM_WINDOWPOSCHANGING

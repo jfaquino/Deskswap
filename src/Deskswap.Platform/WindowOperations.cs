@@ -61,19 +61,18 @@ public static class WindowOperations
     /// </summary>
     /// <remarks>
     /// Windows places every window it shows on top, and asynchronous calls may run in any order, so this uses
-    /// synchronous calls. A window that isn't responding gets the asynchronous <see cref="Show"/> instead, so a
-    /// hung application can never block Deskswap.
+    /// synchronous calls: each waits for the window's app. A window that isn't responding gets the asynchronous
+    /// <see cref="Show"/> instead, so a hung application can never block Deskswap. For recovery and "Show all windows";
+    /// a switch uses <see cref="StackingAnchors"/>, which waits for no app.
     /// </remarks>
     /// <param name="bottomMostFirst">The windows, bottom-most first.</param>
-    /// <param name="measured">Told how long each window took, in ms, if given.</param>
     /// <returns>The number of windows shown or posted.</returns>
-    public static int ShowStacked(IEnumerable<WindowId> bottomMostFirst, Action<WindowId, double>? measured = null)
+    public static int ShowStacked(IEnumerable<WindowId> bottomMostFirst)
     {
         ArgumentNullException.ThrowIfNull(bottomMostFirst);
         int shown = 0;
         foreach (var window in bottomMostFirst)
         {
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             var hwnd = new HWND((nint)window.Handle);
             bool ok = PInvoke.IsHungAppWindow(hwnd)
                 ? PInvoke.ShowWindowAsync(hwnd, SHOW_WINDOW_CMD.SW_SHOWNA)
@@ -87,7 +86,6 @@ public static class WindowOperations
                     SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOMOVE
                         | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
             shown += ok ? 1 : 0;
-            measured?.Invoke(window, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
 
         return shown;
@@ -131,11 +129,25 @@ public static class WindowOperations
     }
 
     /// <summary>Brings a window to the front and gives it keyboard focus.</summary>
+    /// <remarks>
+    /// When Windows lets Deskswap change the foreground window (it usually does, right after the user's shortcut), that
+    /// only posts the change to the apps, so nothing waits. Otherwise Deskswap borrows the foreground thread's input
+    /// state briefly, which waits for the app in front to let go.
+    /// </remarks>
     /// <param name="window">The window handle.</param>
-    /// <returns><see langword="true"/> if Windows made it the foreground window.</returns>
-    public static bool Focus(nint window)
+    /// <returns>How it went.</returns>
+    public static FocusResult Focus(nint window)
     {
         var target = new HWND(window);
+
+        // On top without waiting for its app; becoming the foreground window raises it too, but only if allowed.
+        PInvoke.SetWindowPos(target, HWND.Null, 0, 0, 0, 0, SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+        if (PInvoke.SetForegroundWindow(target) && PInvoke.GetForegroundWindow() == target)
+        {
+            return FocusResult.Direct;
+        }
+
         var foreground = PInvoke.GetForegroundWindow();
         uint foregroundThread = foreground == HWND.Null ? 0 : PInvoke.GetWindowThreadProcessId(foreground);
         uint currentThread = PInvoke.GetCurrentThreadId();
@@ -145,8 +157,7 @@ public static class WindowOperations
             && PInvoke.AttachThreadInput(currentThread, foregroundThread, true);
         try
         {
-            PInvoke.BringWindowToTop(target);
-            return PInvoke.SetForegroundWindow(target);
+            return PInvoke.SetForegroundWindow(target) ? FocusResult.Attached : FocusResult.Failed;
         }
         finally
         {
@@ -209,4 +220,17 @@ public static class WindowOperations
             current.Height + (to.WorkArea.Height - from.WorkArea.Height),
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
     }
+}
+
+/// <summary>How <see cref="WindowOperations.Focus"/> went, for the log (design §12).</summary>
+public enum FocusResult
+{
+    /// <summary>Windows let Deskswap set the foreground window; nothing waited.</summary>
+    Direct,
+
+    /// <summary>Deskswap borrowed the foreground thread's input state, which waits for the app in front.</summary>
+    Attached,
+
+    /// <summary>Windows refused even then.</summary>
+    Failed,
 }

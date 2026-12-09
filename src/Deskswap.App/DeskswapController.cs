@@ -301,6 +301,7 @@ internal sealed partial class DeskswapController : IDisposable
         _indicators.Dispose();
         _overview?.Dispose();
         _slideAnimator?.Dispose();
+        _applier.Dispose();
     }
 
     private void OnWindowEvent(WindowEvent e)
@@ -506,13 +507,16 @@ internal sealed partial class DeskswapController : IDisposable
             }
         }
 
+        _applier.SaveJournal(); // The windows shown again come off the file once the switch is done.
         RefreshOverview();
     }
 
     private List<ObservedWindow> ObserveWindows() =>
         [
-            .. _inspector.Observe(_layout, _applier.HiddenWindows.ToList())
-                .Select(w => w.IsVisible && _applier.IsHidePending(w.Id) ? w with { IsVisible = false } : w), // Our own hide, still in flight.
+            .. _inspector.Observe(_layout, _applier.WindowsToObserve())
+                .Select(w => w.IsVisible && _applier.IsHidePending(w.Id) ? w with { IsVisible = false } // Our own hide, still in flight.
+                    : !w.IsVisible && _applier.IsShowPending(w.Id) ? w with { IsVisible = true } // Our own show, still in flight.
+                    : w),
         ];
 
     private static PoolChanges OnFocusedWindow(Func<WindowId, PoolChanges> operation) =>

@@ -24,10 +24,16 @@ public sealed record JournalEntry(long Handle, int ProcessId, long ProcessStartT
 }
 
 /// <summary>
-/// Write-ahead journal of windows Deskswap hid (design §8). A window is recorded and flushed to disk
-/// <em>before</em> it is hidden and forgotten after it is shown again, so that if Deskswap dies the watchdog or
-/// the next start can show every window again.
+/// Write-ahead journal of windows Deskswap hid (design §8). A window is recorded in the file <em>before</em> it is hidden
+/// and forgotten after it is shown again, so that if Deskswap dies the watchdog or the next start can show every
+/// window again.
 /// </summary>
+/// <remarks>
+/// The file only has to outlive Deskswap's process, not Windows: after a crash of Windows or a restart, the hidden
+/// windows are gone too. A file written through Windows' file cache is there for every other process the moment the
+/// write returns, even if the writer is killed right after, so the journal isn't forced out to the disk (that cost
+/// several ms on every switch). It is still replaced atomically, so a reader never sees half a file.
+/// </remarks>
 public sealed class HiddenWindowJournal
 {
     /// <summary>The current file format version.</summary>
@@ -35,6 +41,9 @@ public sealed class HiddenWindowJournal
 
     private readonly string _path;
     private readonly Dictionary<WindowId, JournalEntry> _entries = [];
+
+    /// <summary>Whether the file is behind the entries (windows forgotten without saving).</summary>
+    private bool _unsaved;
 
     /// <summary>Initializes a new instance of the <see cref="HiddenWindowJournal"/> class and loads any entries left on disk.</summary>
     /// <param name="path">The journal file path.</param>
@@ -58,7 +67,7 @@ public sealed class HiddenWindowJournal
     /// <summary>Gets the path of the quarantined copy if the file was corrupt when loaded, otherwise <see langword="null"/>.</summary>
     public string? QuarantinedPath { get; private set; }
 
-    /// <summary>Records windows and flushes the journal to disk. Call before hiding them.</summary>
+    /// <summary>Records windows and writes the journal. Call before hiding them.</summary>
     /// <param name="entries">The windows about to be hidden.</param>
     public void Record(IEnumerable<JournalEntry> entries)
     {
@@ -77,16 +86,28 @@ public sealed class HiddenWindowJournal
 
     /// <summary>Forgets windows that are visible again and writes the journal if anything changed.</summary>
     /// <param name="windows">The windows that were shown.</param>
-    public void Forget(IEnumerable<WindowId> windows)
+    /// <param name="save">
+    /// Whether to write the file now; otherwise <see cref="Save"/> or the next <see cref="Record"/> does. Until then
+    /// the file lists windows that are visible again, which recovery leaves alone.
+    /// </param>
+    public void Forget(IEnumerable<WindowId> windows, bool save = true)
     {
         ArgumentNullException.ThrowIfNull(windows);
-        bool changed = false;
         foreach (var window in windows)
         {
-            changed |= _entries.Remove(window);
+            _unsaved |= _entries.Remove(window);
         }
 
-        if (changed)
+        if (save)
+        {
+            Save();
+        }
+    }
+
+    /// <summary>Writes the journal if <see cref="Forget"/> changed it without saving.</summary>
+    public void Save()
+    {
+        if (_unsaved)
         {
             Write();
         }
@@ -96,6 +117,7 @@ public sealed class HiddenWindowJournal
     public void Clear()
     {
         _entries.Clear();
+        _unsaved = false;
         if (File.Exists(_path))
         {
             File.Delete(_path);
@@ -131,18 +153,20 @@ public sealed class HiddenWindowJournal
         File.Move(_path, QuarantinedPath, overwrite: true);
     }
 
-    /// <summary>Writes atomically: a flushed temp file replaces the journal.</summary>
+    /// <summary>
+    /// Writes atomically: a temp file replaces the journal. Not forced out to the disk: see the remarks on the class.
+    /// </summary>
     private void Write()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         string temp = _path + ".tmp";
-        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             JsonSerializer.Serialize(stream, new JournalFile(SchemaVersion, [.. _entries.Values]), PlatformJsonContext.Default.JournalFile);
-            stream.Flush(flushToDisk: true);
         }
 
         File.Move(temp, _path, overwrite: true);
+        _unsaved = false;
     }
 }
 

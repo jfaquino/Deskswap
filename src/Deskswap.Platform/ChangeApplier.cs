@@ -5,12 +5,14 @@ namespace Deskswap.Platform;
 
 /// <summary>
 /// Applies <see cref="PoolChanges"/> to real windows in the order the safety rules require (design §8): journal,
-/// hide, relocate, show, forget, focus.
+/// hide, relocate, show, focus, forget. Nothing here waits for another app (design §12): hides and shows are requests
+/// each app carries out when it gets to them, and the journal is written to disk only before a hide.
 /// </summary>
 /// <param name="journal">The write-ahead journal of hidden windows.</param>
-public sealed class ChangeApplier(HiddenWindowJournal journal)
+public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 {
     private readonly HiddenWindowJournal _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+    private readonly StackingAnchors _anchors = new();
 
     /// <summary>
     /// Stacking rank of each hidden window, recorded just before it was hidden: higher was closer to the top.
@@ -22,7 +24,10 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
     /// <summary>When each window was last hidden, to tell Deskswap's own hide apart from an app showing itself.</summary>
     private readonly Dictionary<WindowId, long> _hiddenAt = [];
 
-    /// <summary>How long a hide may take to land (hide requests are asynchronous).</summary>
+    /// <summary>When each window was last asked to show, while its app may not have got to it yet.</summary>
+    private readonly Dictionary<WindowId, long> _shownAt = [];
+
+    /// <summary>How long a hide or show may take to land (both are asynchronous).</summary>
     private static readonly TimeSpan HideGracePeriod = TimeSpan.FromSeconds(1.5);
 
     /// <summary>
@@ -38,8 +43,39 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
         _hiddenAt.TryGetValue(window, out long at)
         && (Stopwatch.GetElapsedTime(at) < HideGracePeriod || WindowInspector.IsHung((nint)window.Handle));
 
-    /// <summary>Gets the windows Deskswap has hidden and not shown again.</summary>
-    public IEnumerable<WindowId> HiddenWindows => _journal.Windows;
+    /// <summary>
+    /// Gets a value indicating whether Deskswap asked to show this window moments ago and its app hasn't shown it yet.
+    /// It must not be taken for a window its app hid, nor be shown again.
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <returns>
+    /// <see langword="true"/> while the show may still be in flight: shortly after it was requested, or for as long as
+    /// the window's app isn't responding.
+    /// </returns>
+    public bool IsShowPending(WindowId window) =>
+        _shownAt.TryGetValue(window, out long at)
+        && (Stopwatch.GetElapsedTime(at) < HideGracePeriod || WindowInspector.IsHung((nint)window.Handle));
+
+    /// <summary>
+    /// Gets the windows to observe besides the eligible ones: those Deskswap hid, and those it asked to show whose app
+    /// may not have shown them yet (they aren't eligible until they are visible, but still belong to their desktop).
+    /// </summary>
+    /// <returns>The windows.</returns>
+    public IReadOnlyList<WindowId> WindowsToObserve()
+    {
+        foreach (var landed in _shownAt.Keys.Where(w => !IsShowPending(w)).ToList())
+        {
+            _shownAt.Remove(landed);
+        }
+
+        return [.. _journal.Windows.Union(_shownAt.Keys)];
+    }
+
+    /// <summary>
+    /// Writes the journal if <see cref="Apply"/> left it out of date. Call once the switch is done: it only removes
+    /// windows that are shown again, so until then the file merely lists a few windows too many (design §8.1).
+    /// </summary>
+    public void SaveJournal() => _journal.Save();
 
     /// <summary>Gets where the time went in the last <see cref="Apply"/>, for the log (design §12).</summary>
     public ApplyCost LastCost { get; private set; } = new();
@@ -71,6 +107,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
             {
                 _stackRank[window] = ++_nextRank;
                 _hiddenAt[window] = now;
+                _shownAt.Remove(window);
                 WindowOperations.Hide(window);
             }
 
@@ -96,29 +133,35 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
         }
 
         cost.RelocationsMs = Lap(ref mark);
+        IReadOnlyList<WindowId> shown = [];
         if (changes.Show.Count > 0)
         {
-            // Bottom-most first, so the desktop comes back stacked exactly as it was hidden.
-            nint slowest = 0;
-            WindowOperations.ShowStacked(InRecordedOrder(changes.Show), (window, ms) =>
+            // Bottom-most first, so the desktop comes back stacked exactly as it was hidden. Each app shows its window
+            // when it gets to it, all at once; none is waited for.
+            shown = InRecordedOrder(changes.Show);
+            _anchors.Show(shown);
+            long now = Stopwatch.GetTimestamp();
+            foreach (var window in shown)
             {
-                if (ms > cost.SlowestShowMs)
-                {
-                    cost.SlowestShowMs = ms;
-                    slowest = (nint)window.Handle;
-                }
-            });
-            cost.SlowestShow = slowest == 0 ? null : WindowInspector.GetClassName(slowest);
+                _shownAt[window] = now;
+            }
+
             cost.ShowsMs = Lap(ref mark);
-            _journal.Forget(changes.Show);
-            ForgetRanks(changes.Show);
-            cost.ForgetMs = Lap(ref mark);
         }
 
         if (changes.Focus is { } focus)
         {
-            ApplyFocus(focus, changes);
+            cost.Focus = ApplyFocus(focus, changes, shown);
             cost.FocusMs = Lap(ref mark);
+        }
+
+        if (changes.Show.Count > 0)
+        {
+            // A show already asked for lands even if Deskswap dies now: it waits in the app's own queue. The file
+            // catches up in SaveJournal, after the switch.
+            _journal.Forget(changes.Show, save: false);
+            ForgetRanks(changes.Show);
+            cost.ForgetMs = Lap(ref mark);
         }
 
         LastCost = cost;
@@ -148,8 +191,12 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
         _journal.Clear();
         _stackRank.Clear();
         _hiddenAt.Clear();
+        _shownAt.Clear();
         return shown;
     }
+
+    /// <inheritdoc/>
+    public void Dispose() => _anchors.Dispose();
 
     /// <summary>
     /// Gets the order <see cref="Apply"/> would stack windows in when it shows them, bottom-most first: the last one
@@ -182,19 +229,44 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
     /// window that was active when the desktop was left. Minimized windows are skipped because focusing them would
     /// not restore them.
     /// </summary>
-    private static void ApplyFocus(FocusRequest focus, PoolChanges changes)
+    /// <param name="focus">The monitor to focus.</param>
+    /// <param name="changes">The changes.</param>
+    /// <param name="shown">The windows just asked to show, bottom-most first: they will be on top of all others.</param>
+    private static FocusResult? ApplyFocus(FocusRequest focus, PoolChanges changes, IReadOnlyList<WindowId> shown)
     {
-        var candidates = new HashSet<long>(changes.Show.Select(w => w.Handle));
-        candidates.UnionWith(changes.Relocations.Where(r => r.To == focus.Monitor).Select(r => r.Window.Handle));
+        // The shows may not have landed yet, so the order they were asked for tells which one ends up in front.
+        if (TopMostNotMinimized(shown) is { } front)
+        {
+            return WindowOperations.Focus(front);
+        }
 
+        var candidates = new HashSet<long>(changes.Relocations.Where(r => r.To == focus.Monitor).Select(r => r.Window.Handle));
         foreach (nint window in WindowInspector.EnumerateTopLevel())
         {
             if (candidates.Contains(window) && !WindowInspector.IsMinimized(window))
             {
-                WindowOperations.Focus(window);
-                return;
+                return WindowOperations.Focus(window);
             }
         }
+
+        return null;
+    }
+
+    /// <summary>Gets the last window of a bottom-most-first list that isn't minimized, if any.</summary>
+    /// <param name="bottomMostFirst">The windows, bottom-most first.</param>
+    /// <returns>The window handle, or <see langword="null"/>.</returns>
+    private static nint? TopMostNotMinimized(IReadOnlyList<WindowId> bottomMostFirst)
+    {
+        for (int i = bottomMostFirst.Count - 1; i >= 0; i--)
+        {
+            nint handle = (nint)bottomMostFirst[i].Handle;
+            if (!WindowInspector.IsMinimized(handle))
+            {
+                return handle;
+            }
+        }
+
+        return null;
     }
 }
 
@@ -225,18 +297,15 @@ public sealed class ApplyCost
     /// <summary>Gets or sets the time spent moving windows to another monitor.</summary>
     public double RelocationsMs { get; set; }
 
-    /// <summary>Gets or sets the time spent showing windows, in their stacking order.</summary>
+    /// <summary>Gets or sets the time spent asking windows to show, in their stacking order.</summary>
     public double ShowsMs { get; set; }
 
-    /// <summary>Gets or sets the longest any one window took to show.</summary>
-    public double SlowestShowMs { get; set; }
-
-    /// <summary>Gets or sets the window class of the window that took longest to show.</summary>
-    public string? SlowestShow { get; set; }
-
-    /// <summary>Gets or sets the time spent writing the journal after showing.</summary>
+    /// <summary>Gets or sets the time spent taking the shown windows off the journal (in memory).</summary>
     public double ForgetMs { get; set; }
 
     /// <summary>Gets or sets the time spent focusing the desktop's top-most window.</summary>
     public double FocusMs { get; set; }
+
+    /// <summary>Gets or sets how focusing went; <see langword="null"/> if no window was focused.</summary>
+    public FocusResult? Focus { get; set; }
 }
