@@ -143,7 +143,9 @@ public static class WindowOperations
         // On top without waiting for its app; becoming the foreground window raises it too, but only if allowed.
         PInvoke.SetWindowPos(target, HWND.Null, 0, 0, 0, 0, SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
             | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
-        if (PInvoke.SetForegroundWindow(target) && PInvoke.GetForegroundWindow() == target)
+        // Its return value says whether Windows allowed it. Don't check GetForegroundWindow afterwards: for another
+        // process's window it only changes once that app handles the activation, so it would still show the old one.
+        if (PInvoke.SetForegroundWindow(target))
         {
             return FocusResult.Direct;
         }
@@ -228,7 +230,10 @@ public enum FocusResult
     /// <summary>Windows let Deskswap set the foreground window; nothing waited.</summary>
     Direct,
 
-    /// <summary>Deskswap borrowed the foreground thread's input state, which waits for the app in front.</summary>
+    /// <summary>
+    /// Windows refused at first, so Deskswap borrowed the foreground thread's input state, which waits for the app in
+    /// front.
+    /// </summary>
     Attached,
 
     /// <summary>Windows refused even then.</summary>

@@ -412,8 +412,8 @@ All durations halve to fades if Windows "Animation effects" is off.
   instead travel, uncut, from one monitor to the other over a black backdrop on each (prepared with the covers, transparent, and shown with them; made only once the pictures moved, it could appear a frame late and let the moved windows show through; removed the moment they land, or
   the dissolve would dim through black); nothing is captured after a swap, because relocated windows are still
   rescaling and repainting for a moment. Each monitor's pictures form a row with a scroll position: a shortcut
-  pressed the same way again keeps the row (no new cover before the switch; the outgoing capture is card-sized, only
-  for the overview's cards, and sees the real desktop because the covers are left out of captures), then captures the
+  pressed the same way again keeps the row (no new cover before the switch; the outgoing capture is only for the
+  overview's cards, and sees the real desktop because the covers are left out of captures), then captures the
   new desktop and adds it to the end, and the row heads there from where it is, starting at speed; pictures scrolled
   past are released. That capture always waits for the switch to land, including that of an earlier switch carried on
   before it landed (an overdue picture is taken at the next press, once the previous switch has landed and before the
@@ -429,7 +429,8 @@ All durations halve to fades if Windows "Animation effects" is off.
   instead of allocating again; the pool is freed 10 s after its last use, on a display change, on pause and on exit,
   so an idle Deskswap holds none of them. The new desktop's picture after the switch is taken into a cover made ahead
   too, while the switch lands. The desktop cards' window pictures are cut from a
-  card-sized copy of the old one after the switch, so no extra capture before the switch. Each slide logs its frame
+  card-sized copy of the old one after the switch, so no extra capture before the switch; without the slide, the
+  picture for the cards is taken full size the same way, and cut after the switch too. Each slide logs its frame
   times like the other animations ("Desktop slide: …"), how long after the switch the new desktop was captured and
   how long that took, and what the slide cost before the switch, from the key press to the switch landing: queue,
   preparation, pictures (screen read, buffers, card pictures), covers (slide thread, painting, how many were made

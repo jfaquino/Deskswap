@@ -48,6 +48,11 @@ internal static class Program
             Captures(monitors, n);
         }
 
+        if (mode is "cards")
+        {
+            Cards(monitors, n);
+        }
+
         if (mode is "immediate")
         {
             Immediate(monitors[0].WorkArea, n);
@@ -119,6 +124,28 @@ internal static class Program
                 Row(size, "gdi: reused DIB, SRCCOPY|CAPTUREBLT", Measure(n, () => buffer.Capture(area, captureBlt: true)));
                 Row(size, "gdi: reused DIB, SRCCOPY", Measure(n, () => buffer.Capture(area, captureBlt: false)));
             }
+        }
+
+        Console.WriteLine();
+    }
+
+    /// <summary>
+    /// The picture taken before a switch without a slide, for the desktop cards: card-sized straight from the screen,
+    /// or full size into a pooled buffer (cut down after the switch).
+    /// </summary>
+    private static void Cards(IReadOnlyList<DisplayMonitor> monitors, int n)
+    {
+        Console.WriteLine("The cards' picture of one monitor, before the switch (ms):");
+        Header();
+        foreach (var monitor in monitors)
+        {
+            var bounds = monitor.Bounds;
+            string size = $"{bounds.Width}x{bounds.Height}";
+            Row(size, "ScreenCapture.Capture, 640 wide (halftone)", Measure(n, () => ScreenCapture.Capture(bounds, 640)));
+            Row(size, "ScreenImage.Capture, full size + Dispose", Measure(n, () =>
+            {
+                using var image = ScreenImage.Capture(bounds, out _);
+            }));
         }
 
         Console.WriteLine();

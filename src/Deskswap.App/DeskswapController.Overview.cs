@@ -512,10 +512,11 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// </summary>
     /// <remarks>
     /// One capture serves both: a sliding monitor's picture is full size, and the card pictures are cut from a smaller
-    /// copy of it once the switch is done (<see cref="CutPendingPictures"/>), so they never delay the switch. Without a
-    /// slide, the capture is card-sized as before and costs nothing more.
+    /// copy of it once the switch is done (<see cref="CutPendingPictures"/>), so they never delay the switch. A monitor
+    /// that doesn't slide gets a full-size picture too, in the same read: that costs less than a card-sized read of the
+    /// screen, and its cards are cut after the switch the same way.
     /// </remarks>
-    /// <returns>Card pictures still to cut out of slide pictures after the switch; the caller disposes them.</returns>
+    /// <returns>Card pictures still to cut out after the switch; the caller disposes them.</returns>
     private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
     {
         // The covers' windows are made on the slide thread while the pictures are taken.
@@ -546,34 +547,39 @@ internal sealed partial class DeskswapController : IOverviewActions
         bool hidIndicators = _indicators.SetHiddenFromCapture(true);
         try
         {
-            // All sliding monitors at once, so they show the same moment (a swap's two in one read of the screen).
-            pictures = ScreenImage.CaptureAll([.. planned.Select(p => p.Area)], out var cost);
-            timing?.Capture = cost;
-
             var hiding = changes.Hide.ToHashSet();
-            foreach (var monitor in _layout.Monitors.Where(m => forCards.Contains(m.Id)))
+            var cardMonitors = _layout.Monitors
+                .Where(m => forCards.Contains(m.Id))
+                .Select(m => (Monitor: m, Windows: WindowFrames(hiding.Where(w => _layout.MonitorOf((nint)w.Handle)?.Id == m.Id))))
+                .Where(c => c.Windows.Count > 0)
+                .ToList();
+
+            // A sliding monitor's cards are cut from its slide picture; the others get a full-size picture of their own,
+            // since a full-size read into a kept buffer costs less than reading the screen card-sized (about 17 ms
+            // against 26 per 1080p monitor, CaptureBench `cards`). Either way the cards are cut after the switch.
+            var cardsOnly = cardMonitors.Where(c => !planned.Exists(p => p.Monitor == c.Monitor.Id)).ToList();
+
+            // All monitors at once, so they show the same moment (a swap's two in one read of the screen).
+            long read = Stopwatch.GetTimestamp();
+            pictures = ScreenImage.CaptureAll([.. planned.Select(p => p.Area), .. cardsOnly.Select(c => c.Monitor.Bounds)], out var cost);
+            timing?.Capture = cost;
+            if (planned.Count == 0)
             {
-                var windows = WindowFrames(hiding.Where(w => _layout.MonitorOf((nint)w.Handle)?.Id == monitor.Id));
-                if (windows.Count == 0)
+                _switchTiming?.CardPicturesMs += Stopwatch.GetElapsedTime(read).TotalMilliseconds;
+            }
+
+            foreach (var (monitor, windows) in cardMonitors)
+            {
+                int index = planned.FindIndex(p => p.Monitor == monitor.Id);
+                if (index < 0)
                 {
-                    continue;
+                    index = planned.Count + cardsOnly.FindIndex(c => c.Monitor.Id == monitor.Id);
                 }
 
-                // A sliding monitor's cards are cut from its slide picture after the switch.
-                int slide = planned.FindIndex(p => p.Monitor == monitor.Id);
-                if (slide >= 0 && pictures[slide] is { } picture)
+                if (pictures[index] is { } picture)
                 {
                     pending.Add(new PendingPictures(picture.Retain(), windows));
-                    continue;
                 }
-
-                long cards = Stopwatch.GetTimestamp();
-                if (ScreenCapture.Capture(monitor.Bounds, SnapshotWidth) is { } snapshot)
-                {
-                    CutWindowImages(snapshot, monitor.Bounds, windows);
-                }
-
-                _switchTiming?.CardPicturesMs += Stopwatch.GetElapsedTime(cards).TotalMilliseconds;
             }
 
             if (hidIndicators)
