@@ -212,13 +212,12 @@ low-level keyboard hook.
   is in front it hides the taskbar, so on that monitor the whole screen slides rather than just the work area; one
   behind other windows leaves the taskbar showing and gets the normal slide. Whether it is in front is read from the
   screen (a window above that monitor's taskbar covering the whole monitor, maximized or not), not from which window
-  is in use. Leaving it, the taskbar comes back with its own animation, so the new desktop's picture leaves it out and
-  it shows up in place. Windows brings the taskbar to the front when the window in use changes, so while such a slide
-  is on screen its covers are brought back above it each frame (moving Explorer's taskbar instead waited for Explorer,
-  busy with the switch, and it showed for a few frames). Sliding the taskbar with every desktop was tried: Windows
-  animates its buttons for about a quarter of a second after a switch, so the new desktop's picture caught them half
-  drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment as the
-  slide passes over them, or show a stale or black picture in it (§13).
+  is in use. Leaving it, Windows brings the taskbar back about a tenth of a second after the switch, over the slide;
+  it stays there, in place, and the new desktop's picture leaves it out. Putting the slide back over it each frame was
+  tried: it showed as a blink of the taskbar, worse than letting it be. So was sliding the taskbar with every desktop:
+  Windows animates its buttons for about a quarter of a second after a switch, so the new desktop's picture caught
+  them half drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment
+  as the slide passes over them, or show a stale or black picture in it (§13).
   - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
     taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
     off for the windows it hides and shows (turned back on right after), or the next step would catch them half

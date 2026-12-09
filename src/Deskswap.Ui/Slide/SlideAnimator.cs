@@ -123,8 +123,6 @@ public sealed class SlideAnimator : IDisposable
     private FrameTiming _timing = new(); // Slide thread only.
     private string? _captureNote; // Slide thread only.
     private int _carriedOn; // Slide thread only: switches that carried a slide on, for the log.
-    private readonly List<long> _taskbarOver = []; // Slide thread only: when a taskbar came over a cover, for the log.
-    private long _switchedAt; // Slide thread only: when the last switch started, for the log.
     private Thread? _thread;
     private volatile int _onScreen;
     private volatile int _preparedCount;
@@ -252,9 +250,6 @@ public sealed class SlideAnimator : IDisposable
             {
                 backdrop.Dispose();
             }
-
-            // Prepared a while ago: the taskbar may have come to the front since.
-            NoteTaskbar(ScreenCover.KeepAboveTaskbars(), now);
 
             // A backdrop that couldn't be prepared goes up once the switch has started (Start), under the pictures. The
             // slides this switch replaces were kept until now, under the new covers, so the screen never shows the
@@ -525,7 +520,6 @@ public sealed class SlideAnimator : IDisposable
         Post(() =>
         {
             long now = Stopwatch.GetTimestamp();
-            _switchedAt = now;
             var starting = _active.Where(a => a.StartedAt == 0).ToList();
             foreach (var active in starting)
             {
@@ -666,7 +660,6 @@ public sealed class SlideAnimator : IDisposable
                 long now = Stopwatch.GetTimestamp();
                 var step = Step(now);
                 _onScreen = _active.Count;
-                NoteTaskbar(ScreenCover.KeepAboveTaskbars(), Stopwatch.GetTimestamp()); // The switch can raise it (design §6.2).
                 if (step == StepResult.Moved)
                 {
                     _timing.Frame(now);
@@ -1027,24 +1020,11 @@ public sealed class SlideAnimator : IDisposable
         _awaitingCapture = awaiting;
     }
 
-    /// <summary>Remembers, for the log, that a taskbar had come over a slide's cover.</summary>
-    private void NoteTaskbar(int raised, long now)
-    {
-        if (raised > 0 && _taskbarOver.Count < 12)
-        {
-            _taskbarOver.Add(now);
-        }
-    }
-
     /// <summary>Hands the frame times of the animation that just ended to the UI thread, for the log.</summary>
     private void Report(bool cutShort)
     {
         string? note = _captureNote;
         int carriedOn = _carriedOn;
-        var taskbarOver = _taskbarOver.Count == 0 || _switchedAt == 0
-            ? null
-            : string.Join(", ", _taskbarOver.Select(t => ((t - _switchedAt) * 1000.0 / Stopwatch.Frequency).ToString("0", CultureInfo.InvariantCulture)));
-        _taskbarOver.Clear();
         _captureNote = null;
         _carriedOn = 0;
         if (_timing.Frames == 0)
@@ -1061,11 +1041,6 @@ public sealed class SlideAnimator : IDisposable
         if (note is not null)
         {
             report = $"{report} Last {char.ToLowerInvariant(note[0])}{note[1..]}";
-        }
-
-        if (taskbarOver is not null)
-        {
-            report = $"{report} Taskbar came over the slide at {taskbarOver} ms after the switch (put back under).";
         }
 
         _timing = new FrameTiming();
