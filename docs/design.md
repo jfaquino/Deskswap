@@ -392,21 +392,25 @@ a `schemaVersion`.
   for one. It would put a just-hidden indicator or a slide's own cover in the picture. It also costs a 250–300 ms
   device and about 40 MB, so it isn't used. The log line ("Before the switch: covered X ms after the key (…); switch
   applied X ms later, Y ms after the key") breaks this down on every switch.
-- **The switch itself** waits for no app (§3.3). Measured on one monitor with 4 windows (before) and 5 (after), Chrome
-  among them, on one desktop and the others empty; key pressed to switch applied, median:
+- **The switch itself** waits for no app (§3.3). Measured on one monitor with 4 windows (first column) and 5 (the
+  others), Chrome among them, on one desktop and the others empty; key pressed to switch applied, median. "Waits for
+  no app" is the async shows and journal change; "Now" adds the direct focus and the full-size cards picture:
 
-  | | Before | After |
-  |---|---|---|
-  | Slide on, back to the windows | 72 ms | 33 ms |
-  | Slide on, away from them | 29 ms | 28 ms |
-  | Slide off, back to the windows | 51 ms | 12 ms |
-  | Slide off, away from them | 41 ms | 41 ms |
+  | | Before | Waits for no app | Now |
+  |---|---|---|---|
+  | Slide on, back to the windows | 72 ms | 33 ms | 28 ms |
+  | Slide on, away from them | 29 ms | 28 ms | 31 ms |
+  | Slide off, back to the windows | 51 ms | 12 ms | 8 ms |
+  | Slide off, away from them | 41 ms | 41 ms | 30 ms |
 
   Before, showing 4 windows took 18–26 ms (one synchronous call per window), focus 20–33 ms (attaching to the
   foreground app's input after a synchronous `BringWindowToTop`) and each journal write 4–9 ms (forced to disk,
-  twice per switch). Now the shows take 1–10 ms to post, focus 6–9 ms and the journal 3 ms, once. The windows
-  land on screen about 20 ms after the switch ("Last switch landed after X ms"). With the slide off, leaving a
-  desktop with windows first takes the overview cards' picture of it, about 34 ms, which is most of what is left.
+  twice per switch). Now the shows take 2–12 ms to post, focus 3–5 ms (set directly; reading the foreground window
+  back right after made every switch fall back to attaching, 6–9 ms, since it only changes once the app handles the
+  activation) and the journal 3 ms, once. The windows land on screen about 20 ms after the switch ("Last switch
+  landed after X ms"). With the slide off, leaving a desktop with windows first takes the overview cards' picture of
+  it: 17–23 ms full size, where the card-sized read took about 34. With the slide on, what is left before the switch
+  is the slide's own picture (about 20 ms, see above).
   Every switch logs its breakdown: with the slide, at the end of the slide's line; without it, in a "Switch:" line
   ("switch X = fade off + titles + journal + order + hide (n) + move (n) + show (n) + focus (direct, attached,
   failed or none) + forget"). To measure with the slide off before the settings window exists, start Deskswap
