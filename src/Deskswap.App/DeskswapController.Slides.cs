@@ -336,20 +336,19 @@ internal sealed partial class DeskswapController
         }
     }
 
-    /// <summary>Notes that the switch was applied, and keeps what the slide cost before it for its log line.</summary>
-    private void NoteSwitchApplied()
+    /// <summary>
+    /// Notes that the switch was applied: keeps what the slide cost before it for its log line, or, when no new slide
+    /// covered it (the animation is off, or a slide carried on), logs where the time went right away (design §12).
+    /// </summary>
+    private void NoteSwitchApplied(PoolChanges changes)
     {
         if (_coveredMonitors > 0)
         {
-            if (_switchTiming is { } timing)
-            {
-                timing.Applied = Stopwatch.GetTimestamp();
-                _slideCost = timing.Format(_coveredMonitors);
-            }
-            else
-            {
-                _slideCost = null;
-            }
+            _slideCost = _switchTiming?.Format(_coveredMonitors);
+        }
+        else if (_switchTiming is { } timing && (changes.Hide.Count > 0 || changes.Show.Count > 0))
+        {
+            Log.Info(timing.FormatUncovered(carriedOn: _slideAnimator?.IsActive == true));
         }
 
         _coveredMonitors = 0;

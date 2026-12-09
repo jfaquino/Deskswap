@@ -61,6 +61,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
 
         _controller = new DeskswapController();
+
+        // Until the settings window exists (M4): DESKSWAP_SLIDE_ANIMATION=off turns the slide off, to compare switches.
+        if (string.Equals(Environment.GetEnvironmentVariable("DESKSWAP_SLIDE_ANIMATION"), "off", StringComparison.OrdinalIgnoreCase))
+        {
+            _controller.Settings = DeskswapSettings.Default with { SlideAnimation = false };
+        }
+
         _controller.Notify += (_, message) => _trayIcon.ShowBalloonTip(5000, ProductInfo.Name, message, ToolTipIcon.Info);
         _controller.PausedChanged += (_, _) => OnPausedChanged();
         _controller.OverviewOpenChanged += (_, _) => UpdateShortcutMap();

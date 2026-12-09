@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Deskswap.Core;
 
 namespace Deskswap.Platform;
@@ -35,10 +36,13 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
     /// </returns>
     public bool IsHidePending(WindowId window) =>
         _hiddenAt.TryGetValue(window, out long at)
-        && (System.Diagnostics.Stopwatch.GetElapsedTime(at) < HideGracePeriod || WindowInspector.IsHung((nint)window.Handle));
+        && (Stopwatch.GetElapsedTime(at) < HideGracePeriod || WindowInspector.IsHung((nint)window.Handle));
 
     /// <summary>Gets the windows Deskswap has hidden and not shown again.</summary>
     public IEnumerable<WindowId> HiddenWindows => _journal.Windows;
+
+    /// <summary>Gets where the time went in the last <see cref="Apply"/>, for the log (design §12).</summary>
+    public ApplyCost LastCost { get; private set; } = new();
 
     /// <summary>Applies changes.</summary>
     /// <param name="changes">The changes from the pool.</param>
@@ -49,20 +53,28 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(layout);
 
+        var cost = new ApplyCost { Hidden = changes.Hide.Count, Shown = changes.Show.Count };
+        long mark = Stopwatch.GetTimestamp();
         if (changes.Hide.Count > 0)
         {
             // Write-ahead: the journal is on disk before any window disappears.
-            _journal.Record(changes.Hide.Select(w => JournalEntry.For(w, WindowInspector.GetTitle((nint)w.Handle))));
+            var entries = changes.Hide.Select(w => JournalEntry.For(w, WindowInspector.GetTitle((nint)w.Handle))).ToList();
+            cost.TitlesMs = Lap(ref mark);
+            _journal.Record(entries);
+            cost.RecordMs = Lap(ref mark);
 
             // Record the stack, then hide bottom-most first so only the last (top-most) hide moves activation.
             var bottomMostFirst = WindowOperations.TopMostFirst(changes.Hide).Reverse().ToList();
-            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            cost.OrderMs = Lap(ref mark);
+            long now = Stopwatch.GetTimestamp();
             foreach (var window in bottomMostFirst)
             {
                 _stackRank[window] = ++_nextRank;
                 _hiddenAt[window] = now;
                 WindowOperations.Hide(window);
             }
+
+            cost.HidesMs = Lap(ref mark);
         }
 
         foreach (var relocation in changes.Relocations)
@@ -79,23 +91,46 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
             if (from is not null && from != to)
             {
                 WindowOperations.Relocate(relocation.Window, from, to, layout.Primary);
+                cost.Relocated++;
             }
         }
 
+        cost.RelocationsMs = Lap(ref mark);
         if (changes.Show.Count > 0)
         {
             // Bottom-most first, so the desktop comes back stacked exactly as it was hidden.
-            WindowOperations.ShowStacked(InRecordedOrder(changes.Show));
+            nint slowest = 0;
+            WindowOperations.ShowStacked(InRecordedOrder(changes.Show), (window, ms) =>
+            {
+                if (ms > cost.SlowestShowMs)
+                {
+                    cost.SlowestShowMs = ms;
+                    slowest = (nint)window.Handle;
+                }
+            });
+            cost.SlowestShow = slowest == 0 ? null : WindowInspector.GetClassName(slowest);
+            cost.ShowsMs = Lap(ref mark);
             _journal.Forget(changes.Show);
             ForgetRanks(changes.Show);
+            cost.ForgetMs = Lap(ref mark);
         }
 
         if (changes.Focus is { } focus)
         {
             ApplyFocus(focus, changes);
+            cost.FocusMs = Lap(ref mark);
         }
 
+        LastCost = cost;
         return changes.Indicators;
+
+        static double Lap(ref long mark)
+        {
+            long now = Stopwatch.GetTimestamp();
+            double ms = Stopwatch.GetElapsedTime(mark, now).TotalMilliseconds;
+            mark = now;
+            return ms;
+        }
     }
 
     /// <summary>
@@ -161,4 +196,47 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
             }
         }
     }
+}
+
+/// <summary>Where the time went in one <see cref="ChangeApplier.Apply"/>, in ms (design §12).</summary>
+public sealed class ApplyCost
+{
+    /// <summary>Gets or sets how many windows were hidden.</summary>
+    public int Hidden { get; set; }
+
+    /// <summary>Gets or sets how many windows were shown.</summary>
+    public int Shown { get; set; }
+
+    /// <summary>Gets or sets how many windows were moved to another monitor.</summary>
+    public int Relocated { get; set; }
+
+    /// <summary>Gets or sets the time spent reading the titles of the windows to hide, for the journal.</summary>
+    public double TitlesMs { get; set; }
+
+    /// <summary>Gets or sets the time spent writing the journal before hiding.</summary>
+    public double RecordMs { get; set; }
+
+    /// <summary>Gets or sets the time spent reading the stacking order of the windows to hide.</summary>
+    public double OrderMs { get; set; }
+
+    /// <summary>Gets or sets the time spent asking windows to hide.</summary>
+    public double HidesMs { get; set; }
+
+    /// <summary>Gets or sets the time spent moving windows to another monitor.</summary>
+    public double RelocationsMs { get; set; }
+
+    /// <summary>Gets or sets the time spent showing windows, in their stacking order.</summary>
+    public double ShowsMs { get; set; }
+
+    /// <summary>Gets or sets the longest any one window took to show.</summary>
+    public double SlowestShowMs { get; set; }
+
+    /// <summary>Gets or sets the window class of the window that took longest to show.</summary>
+    public string? SlowestShow { get; set; }
+
+    /// <summary>Gets or sets the time spent writing the journal after showing.</summary>
+    public double ForgetMs { get; set; }
+
+    /// <summary>Gets or sets the time spent focusing the desktop's top-most window.</summary>
+    public double FocusMs { get; set; }
 }

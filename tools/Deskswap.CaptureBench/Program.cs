@@ -65,6 +65,14 @@ internal static class Program
             CoverProbe.Run(area, n, (path, times) => Row($"{area.Width}x{area.Height}", path, times));
         }
 
+        if (mode is "journal")
+        {
+            Console.WriteLine("Writing the hidden-window journal (ms):");
+            Header();
+            JournalBench.Run(n, Row);
+            Console.WriteLine();
+        }
+
         if (mode is "dxgi" or "all" && OperatingSystem.IsWindowsVersionAtLeast(8))
         {
             Duplications(monitors, n);

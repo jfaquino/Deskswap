@@ -65,13 +65,15 @@ public static class WindowOperations
     /// hung application can never block Deskswap.
     /// </remarks>
     /// <param name="bottomMostFirst">The windows, bottom-most first.</param>
+    /// <param name="measured">Told how long each window took, in ms, if given.</param>
     /// <returns>The number of windows shown or posted.</returns>
-    public static int ShowStacked(IEnumerable<WindowId> bottomMostFirst)
+    public static int ShowStacked(IEnumerable<WindowId> bottomMostFirst, Action<WindowId, double>? measured = null)
     {
         ArgumentNullException.ThrowIfNull(bottomMostFirst);
         int shown = 0;
         foreach (var window in bottomMostFirst)
         {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
             var hwnd = new HWND((nint)window.Handle);
             bool ok = PInvoke.IsHungAppWindow(hwnd)
                 ? PInvoke.ShowWindowAsync(hwnd, SHOW_WINDOW_CMD.SW_SHOWNA)
@@ -85,6 +87,7 @@ public static class WindowOperations
                     SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOMOVE
                         | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
             shown += ok ? 1 : 0;
+            measured?.Invoke(window, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
 
         return shown;
