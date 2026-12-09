@@ -246,7 +246,7 @@ internal sealed partial class DeskswapController
 
         foreach (var hiding in changes.Hide.Select(w => _layout.MonitorOf((nint)w.Handle)).OfType<DisplayMonitor>().DistinctBy(m => m.Id))
         {
-            if (!leaving.Contains(hiding.Id) && WindowInspector.IsTaskbarCovered(hiding.Bounds))
+            if (!leaving.Contains(hiding.Id) && WindowInspector.IsTaskbarCovered(hiding.Bounds) == true)
             {
                 leaving.Add(hiding.Id);
             }

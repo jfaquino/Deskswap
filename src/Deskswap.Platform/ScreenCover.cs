@@ -247,26 +247,30 @@ public sealed class ScreenCover : IDisposable
     /// moving Explorer's taskbar waited for Explorer, busy with the switch, for a few frames. Call on the covers'
     /// thread, every frame while they are on screen: it costs a few microseconds.
     /// </summary>
-    public static void KeepAboveTaskbars()
+    /// <returns>How many taskbars had come above a cover over them.</returns>
+    public static int KeepAboveTaskbars()
     {
+        int raised = 0;
         foreach (var className in (string[])["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
         {
             var taskbar = HWND.Null;
             while ((taskbar = PInvoke.FindWindowEx(HWND.Null, taskbar, className, null)) != HWND.Null)
             {
-                RaiseAbove(taskbar);
+                raised += RaiseAbove(taskbar) ? 1 : 0;
             }
         }
+
+        return raised;
     }
 
     /// <summary>
     /// Moves the covers below a topmost window to just above it, in the order they were, if one of them is over it.
     /// </summary>
-    private static void RaiseAbove(HWND window)
+    private static bool RaiseAbove(HWND window)
     {
         if (!PInvoke.GetWindowRect(window, out var rect))
         {
-            return;
+            return false;
         }
 
         var below = new List<HWND>(); // Top to bottom.
@@ -295,7 +299,7 @@ public sealed class ScreenCover : IDisposable
 
         if (!over)
         {
-            return;
+            return false;
         }
 
         // Each goes just above the taskbar, the top one first, so the rest go under it and their order holds.
@@ -312,6 +316,8 @@ public sealed class ScreenCover : IDisposable
                 SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
                     | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
         }
+
+        return true;
     }
 
     /// <summary>

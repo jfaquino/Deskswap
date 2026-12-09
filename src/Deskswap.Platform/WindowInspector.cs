@@ -89,10 +89,14 @@ public sealed class WindowInspector
     /// Gets a value indicating whether the taskbar on a monitor is hidden behind a window in front of it that fills the
     /// whole monitor (a full-screen app, game, video or browser): what is on screen, whatever window is in use.
     /// </summary>
-    /// <param name="monitor">The monitor's bounds.</param>
-    /// <returns><see langword="true"/> if a visible window above that monitor's taskbar covers all of the monitor.</returns>
-    public static bool IsTaskbarCovered(ScreenRect monitor)
+    /// <param name="monitor">The monitor's bounds (or any area of it the taskbar overlaps).</param>
+    /// <returns>
+    /// <see langword="true"/> if a visible window above that monitor's taskbar covers all of the area;
+    /// <see langword="false"/> if the taskbar shows; <see langword="null"/> if no taskbar is there.
+    /// </returns>
+    public static bool? IsTaskbarCovered(ScreenRect monitor)
     {
+        bool? covered = null;
         foreach (var className in (string[])["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
         {
             var taskbar = HWND.Null;
@@ -104,6 +108,7 @@ public sealed class WindowInspector
                     continue; // Another monitor's.
                 }
 
+                covered = false;
                 var above = taskbar;
                 for (int i = 0; i < 1024; i++)
                 {
@@ -121,7 +126,7 @@ public sealed class WindowInspector
             }
         }
 
-        return false;
+        return covered;
     }
 
     // Deskswap's own windows (a slide's covers, the overview) aren't what hides the taskbar.
