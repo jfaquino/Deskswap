@@ -28,6 +28,19 @@ public static class WindowStyling
     }
 
     /// <summary>
+    /// Cloaks one of Deskswap's own windows, or uncloaks it. A cloaked window is still drawn and composed, but
+    /// Windows never puts it on screen.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="cloaked">Whether to cloak it.</param>
+    /// <returns><see langword="true"/> if Windows accepted it.</returns>
+    public static unsafe bool SetCloaked(nint window, bool cloaked)
+    {
+        BOOL value = cloaked;
+        return PInvoke.DwmSetWindowAttribute(new HWND(window), DWMWINDOWATTRIBUTE.DWMWA_CLOAK, &value, (uint)sizeof(BOOL)).Succeeded;
+    }
+
+    /// <summary>
     /// Keeps a window out of screen captures, or lets them see it again. Deskswap's windows are normally visible to
     /// screenshots and recordings; this is only for the moment Deskswap takes its own snapshot while one of them is
     /// on screen (e.g. a switch indicator), and must be undone right after.

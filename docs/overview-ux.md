@@ -357,8 +357,9 @@ All durations halve to fades if Windows "Animation effects" is off.
   compacting garbage collection (large object heap included) and logs the result ("Memory after overview"),
   because an idle tray app otherwise rarely gives back the several megabytes of images each opening allocates.
   (Background garbage collection stays on: blocking collections would make animations stutter.)
-- **First opening:** at startup each overview window is drawn once off-screen, so the first `Win+Tab` doesn't
-  pay WPF's one-time costs (graphics setup, shaders, code compilation).
+- **First opening:** at startup each overview window is drawn once, cloaked (`DWMWA_CLOAK`: drawn but never put on
+  screen) and with Windows' fade turned off, so the first `Win+Tab` doesn't pay WPF's one-time costs (graphics setup,
+  shaders, code compilation) and nothing flashes at startup. If the window can't be cloaked, it isn't warmed up.
 - **Window layout** (exposé) is computed in Core: pure, unit-tested, deterministic.
 - **UI technology:** WPF on .NET 10 in its own project (`Deskswap.Ui`), one borderless per-monitor window.
   The backdrop is the monitor's image taken at opening, blurred and tinted (it looks like Acrylic and works on
