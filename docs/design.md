@@ -367,10 +367,11 @@ a `schemaVersion`.
 - Switching (hide + show + focus) finishes in under **50 ms**, not counting animation, with 30 windows.
 - Idle CPU is about 0%. Deskswap is event-driven (WinEvent hooks). Its safety-net reconciliation scan
   runs every **5 s** at most and does no work when nothing changed.
-- No disk writes while idle. Live thumbnails only while the overview is open; the one exception is a small
-  in-memory snapshot of a monitor taken right before its desktop is hidden (overview-ux.md §9). With the slide
-  animation (§6.2) that snapshot is full size, held in memory only for the slide (about 400 ms), and the desktop
-  cards' pictures are cut from it after the switch, so it is still one capture before the switch. Its buffer goes
+- No disk writes while idle. Live thumbnails only while the overview is open; the one exception is an
+  in-memory snapshot of a monitor taken right before its desktop is hidden (overview-ux.md §9). It is full size,
+  held in memory only for the slide (about 400 ms), or without the slide only until the desktop cards' pictures are
+  cut from it right after the switch, so it is still one capture before the switch. (A card-sized read of the screen
+  cost more: about 26 ms against 17 per 1080p monitor, `tools/Deskswap.CaptureBench cards`.) Its buffer goes
   back to a small pool (at most 3, two per size), freed 10 s after its last use, on a display change, on pause and
   on exit, so a run of switches doesn't allocate a full-size picture each time. The new desktop's
   picture is captured once after the switch, on the slide's own thread, so it never delays it. (Capturing it again

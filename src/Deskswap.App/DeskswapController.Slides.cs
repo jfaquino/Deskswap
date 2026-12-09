@@ -384,14 +384,14 @@ internal sealed partial class DeskswapController
     }
 
     /// <summary>
-    /// Window pictures for the overview's desktop cards still to be cut out of a slide's full-size picture: their
+    /// Window pictures for the overview's desktop cards still to be cut out of a full-size picture: their
     /// frames were read before the switch hid them; the cutting waits until the switch is done.
     /// </summary>
     /// <param name="Image">The full-size picture (this holds its own reference).</param>
     /// <param name="Frames">Each window's frame, on screen, before it was hidden.</param>
     private sealed record PendingPictures(ScreenImage Image, List<(WindowId Window, ScreenRect Frame)> Frames);
 
-    /// <summary>Cuts the windows' pictures out of slide pictures (card-sized), then releases them.</summary>
+    /// <summary>Cuts the windows' card-sized pictures out of the full-size pictures.</summary>
     private void CutPendingPictures(List<PendingPictures> pending)
     {
         foreach (var item in pending)
