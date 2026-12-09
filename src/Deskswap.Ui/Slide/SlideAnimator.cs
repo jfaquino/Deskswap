@@ -101,18 +101,29 @@ public sealed class SlideAnimator : IDisposable
     /// </summary>
     private const double MaxAwaitingMs = 150;
 
+    /// <summary>
+    /// The longest a slide being replaced (a shortcut the other way) waits for its own switch to land before the screen
+    /// under it is captured; within <see cref="CommandTimeout"/>, so the UI thread never gives up on it.
+    /// </summary>
+    private const double MaxRetiringLandingMs = 100;
+
+    /// <summary>A slide being replaced whose replacement never covered it by then is removed anyway.</summary>
+    private const double MaxRetiringMs = 250;
+
     private readonly Lock _gate = new();
     private readonly Queue<Command> _commands = [];
     private readonly AutoResetEvent _wake = new(initialState: false);
     private readonly SynchronizationContext? _ui;
     private readonly List<Active> _active = []; // Slide thread only.
     private readonly List<(CoverPlan Plan, ScreenCover Cover, long PreparedAt)> _prepared = []; // Slide thread only.
+    private readonly List<(Active Slide, long RetiredAt)> _retiring = []; // Slide thread only.
     private FrameTiming _timing = new(); // Slide thread only.
     private string? _captureNote; // Slide thread only.
     private int _carriedOn; // Slide thread only: switches that carried a slide on, for the log.
     private Thread? _thread;
     private volatile int _onScreen;
     private volatile int _preparedCount;
+    private volatile int _retiringCount;
     private int _preparing;
     private volatile bool _awaitingCapture;
     private volatile bool _stopping;
@@ -212,8 +223,10 @@ public sealed class SlideAnimator : IDisposable
             }
 
             // A swap's black stage goes up once the switch has started (Start): until the pictures move it is hidden
-            // under them, so it needn't delay the switch.
+            // under them, so it needn't delay the switch. The slides this switch replaces were kept until now, under
+            // the new covers, so the screen never shows the desktop between the two.
             DisposePrepared();
+            DisposeRetiring();
             _onScreen = _active.Count;
             UpdateAwaitingCapture();
             finished = Stopwatch.GetTimestamp();
@@ -269,12 +282,19 @@ public sealed class SlideAnimator : IDisposable
         });
     }
 
-    /// <summary>Removes covers prepared for a switch that won't cover after all (none of its monitors slide).</summary>
+    /// <summary>
+    /// Removes covers prepared for a switch that won't cover after all (none of its monitors slide), and the slides it
+    /// was to replace.
+    /// </summary>
     private void FinishPrepared()
     {
-        if (Volatile.Read(ref _preparing) > 0 || _preparedCount > 0)
+        if (Volatile.Read(ref _preparing) > 0 || _preparedCount > 0 || _retiringCount > 0)
         {
-            Run(DisposePrepared);
+            Run(() =>
+            {
+                DisposePrepared();
+                DisposeRetiring();
+            });
         }
     }
 
@@ -305,10 +325,24 @@ public sealed class SlideAnimator : IDisposable
         _preparedCount = 0;
     }
 
+    /// <summary>Removes the slides kept on screen until the switch replacing them covered. Slide thread only.</summary>
+    private void DisposeRetiring()
+    {
+        foreach (var (slide, _) in _retiring)
+        {
+            slide.Dispose();
+        }
+
+        _retiring.Clear();
+        _retiringCount = 0;
+    }
+
     /// <summary>
     /// Right before a switch, while slides may be on screen: each slide on a monitor that is about to switch again the
-    /// same way carries on (the switch's new desktop will join its row); every other slide is removed at once. Returns
-    /// once that is done, so the switch happens under the slides that carry on.
+    /// same way carries on (the switch's new desktop will join its row); every other slide stops where it is. One left
+    /// out of captures stays on screen, once its own switch has landed, until the next <see cref="Cover"/> puts the new
+    /// covers above it (so the desktop never shows between the two); any other is removed at once. Returns once that
+    /// is done, so the switch happens under the slides that carry on.
     /// </summary>
     /// <param name="next">The monitors about to switch, and which way each slides.</param>
     /// <returns>
@@ -333,10 +367,25 @@ public sealed class SlideAnimator : IDisposable
                 var active = _active[i];
                 bool same = next.Contains(new SlideContinuation(active.Area, active.Direction))
                     || (active.IncomingArea is { } incomingArea && next.Contains(new SlideContinuation(incomingArea, active.Direction)));
+                if (same)
+                {
+                    CaptureOverdue(active, now);
+                }
+
                 if (same && active.CarryOn(now))
                 {
                     carriedOn.Add(active.Area);
                     _carriedOn++;
+                }
+                else if (!active.Fade && active.TravelTo is null)
+                {
+                    // Left out of captures: the screen under it can be captured while it stays, once its own switch
+                    // has landed (or the capture would catch that switch's windows half hidden or shown).
+                    removed = true;
+                    WaitToLand(active, now);
+                    _active.RemoveAt(i);
+                    _retiring.Add((active, now));
+                    _retiringCount = _retiring.Count;
                 }
                 else
                 {
@@ -353,6 +402,50 @@ public sealed class SlideAnimator : IDisposable
             }
         });
         return (carriedOn, removed);
+    }
+
+    /// <summary>
+    /// Waits, briefly, for a slide's switch to land, so the screen under it is no longer changing. Slide thread only.
+    /// </summary>
+    /// <returns><see langword="true"/> if it has landed, or was given up on (an app not responding).</returns>
+    private static bool WaitToLand(Active active, long now)
+    {
+        if (active.StartedAt == 0 || active.LandedAt != 0 || active.Landing is not { } landing)
+        {
+            return active.StartedAt != 0;
+        }
+
+        while (true)
+        {
+            if (landing.HasLanded() || Stopwatch.GetElapsedTime(active.StartedAt).TotalMilliseconds >= MaxLandingMs)
+            {
+                active.LandedAt = Stopwatch.GetTimestamp();
+                return true;
+            }
+
+            if (Stopwatch.GetElapsedTime(now).TotalMilliseconds >= MaxRetiringLandingMs)
+            {
+                return false;
+            }
+
+            ScreenCover.PumpMessages();
+            Thread.Sleep(1);
+        }
+    }
+
+    /// <summary>
+    /// Right before another switch carries a slide on (a held key): if its new desktop's picture is overdue, takes it
+    /// now, once that switch has landed and before the next one starts, so the row keeps moving with a true picture.
+    /// Slide thread only.
+    /// </summary>
+    private void CaptureOverdue(Active active, long now)
+    {
+        if (active.AwaitingCapture && active.StartedAt != 0
+            && Stopwatch.GetElapsedTime(active.AwaitingSince, now).TotalMilliseconds >= MaxAwaitingMs
+            && WaitToLand(active, now))
+        {
+            CaptureNewDesktops([active], notify: false); // Carried on next, so it awaits a capture again at once.
+        }
     }
 
     /// <summary>
@@ -379,7 +472,8 @@ public sealed class SlideAnimator : IDisposable
             foreach (var active in starting)
             {
                 active.StartedAt = now;
-                active.Landing = landing;
+                active.Landing = active.Unlanded is { } before ? before.Then(landing) : landing;
+                active.Unlanded = null;
 
                 // The new desktop's cover, ready (transparent, under the old picture) while the switch lands. Only
                 // while the row stands still: making a window can take longer than a frame.
@@ -400,6 +494,18 @@ public sealed class SlideAnimator : IDisposable
     }
 
     /// <summary>
+    /// Removes the slides <see cref="ContinueOrFinish"/> kept on screen for a replacement, if <see cref="Cover"/>
+    /// hasn't: call once the switch's covers are up, or once it is clear there are none. Returns once they are gone.
+    /// </summary>
+    public void FinishReplaced()
+    {
+        if (!_disposed && _retiringCount > 0)
+        {
+            Run(DisposeRetiring);
+        }
+    }
+
+    /// <summary>
     /// Removes every cover now, wherever its animation is (the overview opening, pause, an error, another kind of
     /// switch). Returns once they are gone.
     /// </summary>
@@ -412,7 +518,7 @@ public sealed class SlideAnimator : IDisposable
             pending = _commands.Count > 0;
         }
 
-        if (_disposed || (!IsActive && !pending && _preparedCount == 0 && Volatile.Read(ref _preparing) == 0))
+        if (_disposed || (!IsActive && !pending && _preparedCount == 0 && _retiringCount == 0 && Volatile.Read(ref _preparing) == 0))
         {
             return false;
         }
@@ -420,9 +526,10 @@ public sealed class SlideAnimator : IDisposable
         bool any = false;
         Run(() =>
         {
-            any = _active.Count > 0;
+            any = _active.Count > 0 || _retiring.Count > 0;
             RemoveAll();
             DisposePrepared();
+            DisposeRetiring();
         });
         return any;
     }
@@ -489,7 +596,10 @@ public sealed class SlideAnimator : IDisposable
                 ExpirePrepared();
                 if (_active.Count == 0)
                 {
-                    _wake.WaitOne(_prepared.Count > 0 ? TimeSpan.FromMilliseconds(MaxCoveredMs) : Timeout.InfiniteTimeSpan);
+                    _wake.WaitOne(
+                        _retiring.Count > 0 ? TimeSpan.FromMilliseconds(MaxRetiringMs)
+                        : _prepared.Count > 0 ? TimeSpan.FromMilliseconds(MaxCoveredMs)
+                        : Timeout.InfiniteTimeSpan);
                     continue;
                 }
 
@@ -522,20 +632,30 @@ public sealed class SlideAnimator : IDisposable
             {
                 RemoveAll();
                 DisposePrepared();
+                DisposeRetiring();
                 _ui?.Post(_ => Failed?.Invoke(this, ex), null);
             }
         }
 
         RemoveAll();
         DisposePrepared();
+        DisposeRetiring();
     }
 
-    /// <summary>Removes prepared covers whose switch never came (it failed, or covered nothing).</summary>
+    /// <summary>
+    /// Removes prepared covers whose switch never came (it failed, or covered nothing), and slides kept for a
+    /// replacement that never covered.
+    /// </summary>
     private void ExpirePrepared()
     {
         if (_prepared.Count > 0 && Stopwatch.GetElapsedTime(_prepared[0].PreparedAt).TotalMilliseconds >= MaxCoveredMs)
         {
             DisposePrepared();
+        }
+
+        if (_retiring.Count > 0 && Stopwatch.GetElapsedTime(_retiring[0].RetiredAt).TotalMilliseconds >= MaxRetiringMs)
+        {
+            DisposeRetiring();
         }
     }
 
@@ -581,9 +701,11 @@ public sealed class SlideAnimator : IDisposable
                 }
             }
 
-            if (waiting.TrueForAll(a => (a.LandedAt != 0 && a.FramesWaited >= PaintDelayFrames
-                    && Stopwatch.GetElapsedTime(a.LandedAt, now).TotalMilliseconds >= PaintDelayMs)
-                || Stopwatch.GetElapsedTime(a.AwaitingSince, now).TotalMilliseconds >= MaxAwaitingMs))
+            // Never before the switch has landed (or given up on an app): a picture taken earlier shows the old
+            // desktop's windows, which then slide in and vanish. A held key only skips the wait for painting.
+            if (waiting.TrueForAll(a => a.LandedAt != 0
+                && ((a.FramesWaited >= PaintDelayFrames && Stopwatch.GetElapsedTime(a.LandedAt, now).TotalMilliseconds >= PaintDelayMs)
+                    || Stopwatch.GetElapsedTime(a.AwaitingSince, now).TotalMilliseconds >= MaxAwaitingMs)))
             {
                 // Capturing takes a frame or more: motion goes on from the next frame, timed from there.
                 CaptureNewDesktops(waiting);
@@ -750,7 +872,7 @@ public sealed class SlideAnimator : IDisposable
     /// just under the others, ready to slide in; the row then heads for it. A monitor whose capture fails just
     /// uncovers its new desktop.
     /// </summary>
-    private void CaptureNewDesktops(List<Active> waiting)
+    private void CaptureNewDesktops(List<Active> waiting, bool notify = true)
     {
         long from = Stopwatch.GetTimestamp();
         foreach (var active in waiting)
@@ -794,7 +916,10 @@ public sealed class SlideAnimator : IDisposable
         _captureNote = string.Create(
             CultureInfo.InvariantCulture,
             $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.");
-        UpdateAwaitingCapture();
+        if (notify)
+        {
+            UpdateAwaitingCapture();
+        }
     }
 
     private void Remove(int index)
@@ -911,6 +1036,9 @@ public sealed class SlideAnimator : IDisposable
         /// <summary>Gets or sets what the switch changed, to tell when it has landed.</summary>
         public Landing? Landing { get; set; }
 
+        /// <summary>Gets or sets the landing of an earlier switch carried on before it landed: the next one waits for it too.</summary>
+        public Landing? Unlanded { get; set; }
+
         /// <summary>Gets or sets when the switch had landed (or the wait for it was given up); 0 until then.</summary>
         public long LandedAt { get; set; }
 
@@ -988,6 +1116,12 @@ public sealed class SlideAnimator : IDisposable
             }
 
             AwaitingCapture = true;
+            if (Landing is { } landing)
+            {
+                Unlanded = LandedAt == 0 && !landing.HasLanded()
+                    ? (Unlanded is { } before ? before.Then(landing) : landing)
+                    : null;
+            }
             StartedAt = 0;
             Landing = null;
             LandedAt = 0;
@@ -1027,6 +1161,18 @@ public sealed class SlideAnimator : IDisposable
     private sealed class Landing(WindowId[] hidden, WindowId[] shown)
     {
         private readonly Dictionary<uint, long> _startTimes = [];
+
+        private WindowId[] Hidden => hidden;
+
+        private WindowId[] Shown => shown;
+
+        /// <summary>
+        /// The landing of this switch followed by another: each window as the later one leaves it (a window the first
+        /// showed and the second hides must be hidden).
+        /// </summary>
+        public Landing Then(Landing next) => new(
+            [.. hidden.Where(w => Array.IndexOf(next.Shown, w) < 0).Concat(next.Hidden).Distinct()],
+            [.. shown.Where(w => Array.IndexOf(next.Hidden, w) < 0).Concat(next.Shown).Distinct()]);
 
         /// <summary>Gets a value indicating whether every window is as the switch left it (closed windows count).</summary>
         public bool HasLanded() =>

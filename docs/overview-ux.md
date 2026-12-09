@@ -415,8 +415,13 @@ All durations halve to fades if Windows "Animation effects" is off.
   pressed the same way again keeps the row (no new cover before the switch; the outgoing capture is card-sized, only
   for the overview's cards, and sees the real desktop because the covers are left out of captures), then captures the
   new desktop and adds it to the end, and the row heads there from where it is, starting at speed; pictures scrolled
-  past are released. Before this, every press took the slide off the screen at once: tapping or holding an arrow
-  showed a string of half-started slides. A first version only slid the old picture off, uncovering the real desktop:
+  past are released. That capture always waits for the switch to land, including that of an earlier switch carried on
+  before it landed (with a held key, the 150 ms limit only skips the wait for painting, and an overdue picture is taken
+  at the next press, once the previous switch has landed and before the next one starts): capturing on a timer alone,
+  while a slow switch was still hiding windows, put the old desktop's windows in the new picture for a few frames. A
+  shortcut the other way stops the row where it is and keeps it, still left out of captures, until the new slide's
+  cover is up above it; taking it off first showed the real desktop for the length of a capture. Before this, every
+  press took the slide off the screen at once: tapping or holding an arrow showed a string of half-started slides. A first version only slid the old picture off, uncovering the real desktop:
   it was quicker to start, but read as a flash rather than a slide. The pictures are native memory (a 4K monitor is about 33 MB each), released the moment the
   slide ends or is cut short into a small pool of buffers (at most 3, two per size) that the next switch reuses
   instead of allocating again; the pool is freed 10 s after its last use, on a display change, on pause and on exit,

@@ -225,9 +225,13 @@ low-level keyboard hook.
     use, §12). Slides never queue. A shortcut that switches the same monitor the same way again while it slides
     (pressed repeatedly or held) carries it on: the next desktop joins the end of the moving row and the slide
     continues from where it is, at speed, to the new desktop; a desktop passed before its picture was taken is
-    skipped, and while a key is held a new picture is taken at least every 150 ms so the row keeps moving. Any other
-    shortcut (the other way, a swap, another kind), opening the overview, pause, the emergency shortcut, a display
-    change or any error takes it off the screen at once. It never takes focus or the mouse.
+    skipped, and while a key is held a new picture is taken at least every 150 ms so the row keeps moving. A new
+    desktop's picture is never taken before its switch has landed, even then: taken earlier, it showed the old
+    desktop's windows, which slid in and then vanished. A shortcut the other way stops the slide where it is and keeps
+    it on screen until the new slide's cover is up over it (after its own switch lands, at most 100 ms), so the
+    desktop never shows in between. Any other shortcut (a swap, another kind), opening the overview, pause, the
+    emergency shortcut, a display change or any error takes it off the screen at once. It never takes focus or the
+    mouse.
   - On by default; it can be turned off (`DeskswapSettings.SlideAnimation`, in Settings from M4). With Windows
     "Animation effects" off, the picture fades instead, in half the time.
 - **Desktop names:** set in the overview or the tray. Shown in the indicator, overview and tray menu.

@@ -481,6 +481,7 @@ internal sealed partial class DeskswapController : IDisposable
             wholeScreen);
         try
         {
+            _slideAnimator?.FinishReplaced(); // A slide replaced by one the other way stayed until it was covered.
             TurnOffTransitionsForSlide(changes);
             var indicators = _applier.Apply(changes, _layout);
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
