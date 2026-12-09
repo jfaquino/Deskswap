@@ -444,49 +444,6 @@ public sealed class WindowInspector
         return (nint)(int)PInvoke.GetClassLong(hwnd, GET_CLASS_LONG_INDEX.GCL_HICON);
     }
 
-    /// <summary>
-    /// Describes the mouse cursor when it shows busy or working in background, and the window under it, for the log;
-    /// <see langword="null"/> when it shows anything else.
-    /// </summary>
-    /// <returns>For example "busy over Chrome_WidgetWin_1 (chrome)".</returns>
-    public static unsafe string? BusyCursor()
-    {
-        var info = new CURSORINFO { cbSize = (uint)sizeof(CURSORINFO) };
-        if (!PInvoke.GetCursorInfo(ref info) || info.hCursor.IsNull)
-        {
-            return null;
-        }
-
-        string? kind = info.hCursor == PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_WAIT) ? "busy"
-            : info.hCursor == PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_APPSTARTING) ? "working in background"
-            : null;
-        if (kind is null)
-        {
-            return null;
-        }
-
-        var under = PInvoke.GetAncestor(PInvoke.WindowFromPoint(info.ptScreenPos), GET_ANCESTOR_FLAGS.GA_ROOT);
-        if (under.IsNull)
-        {
-            return kind;
-        }
-
-        Span<char> name = stackalloc char[128];
-        int length = PInvoke.GetClassName(under, name);
-        string process;
-        try
-        {
-            using var owner = System.Diagnostics.Process.GetProcessById((int)ProcessIdOf(under));
-            process = owner.ProcessName;
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            process = "?";
-        }
-
-        return $"{kind} over {name[..Math.Max(0, length)]} ({process})";
-    }
-
     private static unsafe bool IsCloaked(HWND hwnd)
     {
         int cloaked = 0;
