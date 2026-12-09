@@ -224,9 +224,14 @@ public sealed class SlideAnimator : IDisposable
 
             // A swap's black stage goes up once the switch has started (Start): until the pictures move it is hidden
             // under them, so it needn't delay the switch. The slides this switch replaces were kept until now, under
-            // the new covers, so the screen never shows the desktop between the two.
+            // the new covers, so the screen never shows the desktop between the two; they go right after this returns
+            // (destroying their windows takes several milliseconds the switch needn't wait for).
             DisposePrepared();
-            DisposeRetiring();
+            if (_retiring.Count > 0)
+            {
+                Post(DisposeRetiring);
+            }
+
             _onScreen = _active.Count;
             UpdateAwaitingCapture();
             finished = Stopwatch.GetTimestamp();
@@ -495,13 +500,14 @@ public sealed class SlideAnimator : IDisposable
 
     /// <summary>
     /// Removes the slides <see cref="ContinueOrFinish"/> kept on screen for a replacement, if <see cref="Cover"/>
-    /// hasn't: call once the switch's covers are up, or once it is clear there are none. Returns once they are gone.
+    /// hasn't: call once the switch's covers are up, or once it is clear there are none. Returns at once; they go
+    /// next on the slide thread.
     /// </summary>
     public void FinishReplaced()
     {
         if (!_disposed && _retiringCount > 0)
         {
-            Run(DisposeRetiring);
+            Post(DisposeRetiring);
         }
     }
 
