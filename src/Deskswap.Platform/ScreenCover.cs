@@ -28,20 +28,24 @@ public sealed class ScreenCover : IDisposable
     private static bool s_registered;
 
     private readonly HWND _hwnd;
-    private readonly ScreenImage? _image; // Null for a backdrop: plain black.
     private readonly ScreenRect _area;
+    private ScreenImage? _image; // Null until shown, and for a backdrop (plain black).
+    private bool _backdrop;
+    private bool _shown;
     private int _offset;
     private bool _disposed;
 
-    private ScreenCover(HWND hwnd, ScreenImage? image, ScreenRect area)
+    private ScreenCover(HWND hwnd, ScreenRect area)
     {
         _hwnd = hwnd;
-        _image = image;
         _area = area;
     }
 
     /// <summary>Gets the screen area the cover is over, in physical pixels.</summary>
     public ScreenRect Area => _area;
+
+    /// <summary>Gets a value indicating whether it shows its picture (or black) yet, rather than nothing.</summary>
+    public bool IsShown => _shown;
 
     /// <summary>Covers the screen area a picture was taken of with that picture, above every normal window.</summary>
     /// <param name="image">The picture; the cover takes its own reference and releases it when disposed.</param>
@@ -57,17 +61,70 @@ public sealed class ScreenCover : IDisposable
     public static ScreenCover? Show(ScreenImage image, int offset = 0, ScreenCover? below = null, bool hiddenFromCapture = false)
     {
         ArgumentNullException.ThrowIfNull(image);
-        return Create(image.Source, image.Retain(), offset, below, hiddenFromCapture); // Retained before the window exists.
+        var cover = Prepare(image.Source, offset, below, hiddenFromCapture);
+        cover?.Show(image);
+        return cover;
     }
 
     /// <summary>Covers a screen area with plain black, above every normal window: the stage pictures move over.</summary>
     /// <param name="area">The area, in physical pixels.</param>
     /// <param name="below">A cover to place it just under; <see langword="null"/> puts it on top.</param>
     /// <returns>The backdrop, on screen; or <see langword="null"/> if Windows refused to create its window.</returns>
-    public static ScreenCover? ShowBackdrop(ScreenRect area, ScreenCover? below = null) =>
-        Create(area, picture: null, offset: 0, below, hiddenFromCapture: false);
+    public static ScreenCover? ShowBackdrop(ScreenRect area, ScreenCover? below = null)
+    {
+        var cover = Prepare(area, offset: 0, below, hiddenFromCapture: false);
+        if (cover is not null)
+        {
+            cover._backdrop = true;
+            cover.Paint();
+        }
 
-    private static unsafe ScreenCover? Create(ScreenRect area, ScreenImage? picture, int offset, ScreenCover? below, bool hiddenFromCapture)
+        return cover;
+    }
+
+    /// <summary>
+    /// Gets a backdrop ready ahead, as <see cref="Prepare"/> does a cover: made, placed on top and painted black, but
+    /// transparent until <see cref="ShowAsBackdrop"/>. Covers prepared after it go above it.
+    /// </summary>
+    /// <param name="area">The area, in physical pixels.</param>
+    /// <returns>The backdrop, not visible yet; or <see langword="null"/> if Windows refused to create its window.</returns>
+    public static ScreenCover? PrepareBackdrop(ScreenRect area)
+    {
+        var cover = Prepare(area);
+        if (cover is not null)
+        {
+            cover._backdrop = true;
+            _ = PInvoke.RedrawWindow(cover._hwnd, (RECT?)null, null, REDRAW_WINDOW_FLAGS.RDW_INVALIDATE | REDRAW_WINDOW_FLAGS.RDW_UPDATENOW);
+        }
+
+        return cover;
+    }
+
+    /// <summary>Shows a backdrop made with <see cref="PrepareBackdrop"/>, now.</summary>
+    /// <returns><see langword="true"/> if it is on screen; <see langword="false"/> if it isn't a backdrop or already showed.</returns>
+    public bool ShowAsBackdrop()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_backdrop || _shown)
+        {
+            return false;
+        }
+
+        Paint();
+        return true;
+    }
+
+    /// <summary>
+    /// Gets a cover ready ahead of its picture: its window is made, placed and put on screen fully transparent, so that
+    /// once the picture is there <see cref="Show(ScreenImage)"/> only has to paint it (a slide prepares its covers while
+    /// it captures the screen, design §12). A transparent cover changes nothing on screen or in a capture.
+    /// </summary>
+    /// <param name="area">The screen area it will cover, in physical pixels.</param>
+    /// <param name="offset">Where it will start, as for <see cref="Slide"/>.</param>
+    /// <param name="below">A cover to place it just under; <see langword="null"/> puts it on top.</param>
+    /// <param name="hiddenFromCapture">Whether screen captures leave it out, as for <see cref="Show(ScreenImage, int, ScreenCover?, bool)"/>.</param>
+    /// <returns>The cover, not visible yet; or <see langword="null"/> if Windows refused to create its window.</returns>
+    public static unsafe ScreenCover? Prepare(ScreenRect area, int offset = 0, ScreenCover? below = null, bool hiddenFromCapture = false)
     {
         EnsureClass();
         var hwnd = PInvoke.CreateWindowEx(
@@ -86,11 +143,10 @@ public sealed class ScreenCover : IDisposable
             null);
         if (hwnd.IsNull)
         {
-            picture?.Dispose();
             return null;
         }
 
-        var cover = new ScreenCover(hwnd, picture, area);
+        var cover = new ScreenCover(hwnd, area);
         lock (s_gate)
         {
             s_covers[hwnd] = cover;
@@ -102,7 +158,7 @@ public sealed class ScreenCover : IDisposable
             cover.SetHiddenFromCapture(true);
         }
 
-        // Invisible until painted, so its first visible frame is the picture (never an empty window). It is painted
+        // Transparent until painted, so its first visible frame is the picture (never an empty window). It is painted
         // whole before it is clipped: painting only reaches the visible part, and a picture sliding in starts with none.
         _ = PInvoke.SetLayeredWindowAttributes(hwnd, default, 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
         offset = Math.Clamp(offset, -area.Width, area.Width);
@@ -115,11 +171,62 @@ public sealed class ScreenCover : IDisposable
             area.Width,
             area.Height,
             SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
-        _ = PInvoke.UpdateWindow(hwnd);
-        _ = PInvoke.GdiFlush();
-        cover.ClipTo(offset);
-        _ = PInvoke.SetLayeredWindowAttributes(hwnd, default, 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
         return cover;
+    }
+
+    /// <summary>Shows a picture in a cover made with <see cref="Prepare"/>, now: painted, clipped, then made opaque.</summary>
+    /// <param name="image">The picture, of the cover's area; the cover takes its own reference and releases it when disposed.</param>
+    /// <returns><see langword="true"/> if it is on screen; <see langword="false"/> if it already showed something.</returns>
+    public bool Show(ScreenImage image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_shown || _backdrop)
+        {
+            return false;
+        }
+
+        _image = image.Retain();
+        Paint();
+        return true;
+    }
+
+    /// <summary>
+    /// Shows a picture in a cover made with <see cref="Prepare"/>, now, after moving it to where the picture starts.
+    /// </summary>
+    /// <param name="image">The picture, of the cover's area; the cover takes its own reference and releases it when disposed.</param>
+    /// <param name="offset">Where it starts, as for <see cref="Slide"/>.</param>
+    /// <returns><see langword="true"/> if it is on screen; <see langword="false"/> if it already showed something.</returns>
+    public bool Show(ScreenImage image, int offset)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        offset = Math.Clamp(offset, -_area.Width, _area.Width);
+        if (!_shown && !_backdrop && offset != _offset)
+        {
+            _offset = offset;
+            _ = PInvoke.SetWindowPos(
+                _hwnd,
+                HWND.Null,
+                _area.Left + offset,
+                _area.Top,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                    | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+        }
+
+        return Show(image);
+    }
+
+    /// <summary>Paints the whole window now (picture or black), cuts it to the area, and makes it opaque.</summary>
+    private void Paint()
+    {
+        // Invalidated first: a prepared cover may have been painted, with nothing to show, before it had its picture.
+        _ = PInvoke.RedrawWindow(_hwnd, (RECT?)null, null, REDRAW_WINDOW_FLAGS.RDW_INVALIDATE | REDRAW_WINDOW_FLAGS.RDW_UPDATENOW);
+        _ = PInvoke.GdiFlush();
+        ClipTo(_offset);
+        _ = PInvoke.SetLayeredWindowAttributes(_hwnd, default, 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+        _shown = true;
     }
 
     /// <summary>Handles the window messages Windows sent to this thread's covers. Call often while covers exist.</summary>
@@ -290,9 +397,15 @@ public sealed class ScreenCover : IDisposable
 
             if (cover is not null && !hdc.IsNull)
             {
-                _ = cover._image is { } image
-                    ? image.DrawAt(hdc, 0, 0, cover._area.Width, cover._area.Height, 0, 0)
-                    : (bool)PInvoke.PatBlt(hdc, 0, 0, cover._area.Width, cover._area.Height, ROP_CODE.BLACKNESS);
+                // A cover prepared ahead has nothing to paint yet (it is transparent); it is painted again once it has.
+                if (cover._image is { } image)
+                {
+                    _ = image.DrawAt(hdc, 0, 0, cover._area.Width, cover._area.Height, 0, 0);
+                }
+                else if (cover._backdrop)
+                {
+                    _ = PInvoke.PatBlt(hdc, 0, 0, cover._area.Width, cover._area.Height, ROP_CODE.BLACKNESS);
+                }
             }
         }
         finally

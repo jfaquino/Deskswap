@@ -8,6 +8,7 @@ IsWindowVisible
 IsIconic
 IsZoomed
 GetWindow
+FindWindowEx
 GetWindowLong
 WINDOW_EX_STYLE
 GetWindowTextLength
@@ -155,3 +156,4 @@ WM_MOUSEACTIVATE
 HTTRANSPARENT
 MA_NOACTIVATE
 HWND_TOP
+RedrawWindow

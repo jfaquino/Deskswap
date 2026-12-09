@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Deskswap.Core;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -5,26 +6,61 @@ using Windows.Win32.Graphics.Gdi;
 
 namespace Deskswap.Platform;
 
+/// <summary>What taking full-size pictures of the screen cost, for the log (design §12).</summary>
+/// <param name="AllocateMs">Time spent getting memory for them, in ms (new pages cost more than reused ones).</param>
+/// <param name="CopyMs">Time spent copying from the screen, in ms.</param>
+/// <param name="Captures">How many times the screen was read.</param>
+/// <param name="BuffersReused">How many reads went into memory kept from an earlier slide.</param>
+public readonly record struct CaptureCost(double AllocateMs, double CopyMs, int Captures, int BuffersReused)
+{
+    /// <summary>Adds up two costs.</summary>
+    /// <param name="left">One cost.</param>
+    /// <param name="right">The other.</param>
+    /// <returns>The sum.</returns>
+    public static CaptureCost operator +(CaptureCost left, CaptureCost right) => new(
+        left.AllocateMs + right.AllocateMs,
+        left.CopyMs + right.CopyMs,
+        left.Captures + right.Captures,
+        left.BuffersReused + right.BuffersReused);
+
+    /// <summary>Adds up two costs.</summary>
+    /// <param name="left">One cost.</param>
+    /// <param name="right">The other.</param>
+    /// <returns>The sum.</returns>
+    public static CaptureCost Add(CaptureCost left, CaptureCost right) => left + right;
+}
+
 /// <summary>
 /// A full-resolution picture of part of the screen, in native memory (a GDI DIB section), for the slide animation
 /// (design §6.2). It is large (a 4K monitor is about 33 MB), so it lives only while a slide needs it: it is shared by
-/// reference counting, and its memory is freed the moment the last holder disposes it, without waiting for a garbage
-/// collection. Thread-safe.
+/// reference counting, and when the last holder disposes it its memory goes back to a small pool for the next slide
+/// for a few seconds (<see cref="PixelBuffer"/>), then to Windows, without waiting for a garbage collection.
+/// Thread-safe.
 /// </summary>
+/// <remarks>
+/// Pictures are read from the screen with plain <c>BitBlt</c> (<c>SRCCOPY</c>): Windows reads what the compositor
+/// shows, layered windows included and windows hidden from capture left out, and it reflects a change to Deskswap's
+/// own windows (one just hidden, destroyed or hidden from capture) at once, without waiting for a frame (measured with
+/// <c>tools/Deskswap.CaptureBench</c>). <c>CAPTUREBLT</c> adds nothing under the compositor and makes the mouse
+/// pointer flicker. Each read of the screen waits about a frame for the compositor, whatever its size, so
+/// <see cref="CaptureAll"/> reads neighbouring areas together.
+/// </remarks>
 public sealed unsafe class ScreenImage : IDisposable
 {
     private const int Halftone = 4;
     private const int ColorOnColor = 3;
 
-    private readonly HBITMAP _bitmap;
-    private readonly void* _bits;
+    private readonly PixelBuffer _buffer;
+    private readonly int _x; // Where the picture is in the buffer.
+    private readonly int _y;
     private int _references = 1;
 
-    private ScreenImage(ScreenRect source, HBITMAP bitmap, void* bits)
+    private ScreenImage(ScreenRect source, PixelBuffer buffer, int x, int y)
     {
         Source = source;
-        _bitmap = bitmap;
-        _bits = bits;
+        _buffer = buffer;
+        _x = x;
+        _y = y;
     }
 
     /// <summary>Gets the screen rectangle the picture shows, in physical pixels (also its size: one pixel per pixel).</summary>
@@ -33,50 +69,100 @@ public sealed unsafe class ScreenImage : IDisposable
     /// <summary>Captures part of the screen at full resolution.</summary>
     /// <param name="source">The screen rectangle, in physical pixels.</param>
     /// <returns>The picture, or <see langword="null"/> if the screen couldn't be read (e.g. the session is locked).</returns>
-    public static ScreenImage? Capture(ScreenRect source)
+    public static ScreenImage? Capture(ScreenRect source) => Capture(source, out _);
+
+    /// <summary>Captures part of the screen at full resolution, and says what that cost.</summary>
+    /// <param name="source">The screen rectangle, in physical pixels.</param>
+    /// <param name="cost">What it cost, for the log.</param>
+    /// <returns>The picture, or <see langword="null"/> if the screen couldn't be read (e.g. the session is locked).</returns>
+    public static ScreenImage? Capture(ScreenRect source, out CaptureCost cost) => CaptureAll([source], out cost)[0];
+
+    /// <summary>
+    /// Captures several parts of the screen at full resolution, all as they are at the same moment: neighbouring ones
+    /// in one read of the screen (<see cref="CaptureGroups"/>), sharing its memory.
+    /// </summary>
+    /// <param name="sources">The screen rectangles, in physical pixels.</param>
+    /// <param name="cost">What it cost, for the log.</param>
+    /// <returns>A picture per rectangle, in the same order; <see langword="null"/> for one that couldn't be read.</returns>
+    public static IReadOnlyList<ScreenImage?> CaptureAll(IReadOnlyList<ScreenRect> sources, out CaptureCost cost)
     {
-        if (source.Width <= 0 || source.Height <= 0)
+        ArgumentNullException.ThrowIfNull(sources);
+        cost = default;
+        var pictures = new ScreenImage?[sources.Count];
+        if (sources.Count == 0)
         {
-            return null;
+            return pictures;
         }
 
         var screen = PInvoke.GetDC(HWND.Null);
         if (screen.IsNull)
         {
-            return null;
+            return pictures;
         }
 
         var memory = PInvoke.CreateCompatibleDC(screen);
         try
         {
-            var info = Header(source.Width, source.Height);
-            void* bits;
-            var bitmap = PInvoke.CreateDIBSection(memory, &info, DIB_USAGE.DIB_RGB_COLORS, &bits, HANDLE.Null, 0);
-            if (bitmap.IsNull || bits is null)
+            if (memory.IsNull)
             {
-                return null;
+                return pictures;
             }
 
-            var previous = PInvoke.SelectObject(memory, bitmap);
-            bool copied = PInvoke.BitBlt(
-                memory, 0, 0, source.Width, source.Height,
-                screen, source.Left, source.Top,
-                ROP_CODE.SRCCOPY | ROP_CODE.CAPTUREBLT);
-            PInvoke.SelectObject(memory, previous);
-            if (!copied)
+            foreach (var group in CaptureGroups.Plan(sources))
             {
-                PInvoke.DeleteObject(bitmap);
-                return null;
+                var area = group.Capture;
+                if (area.Width <= 0 || area.Height <= 0)
+                {
+                    continue;
+                }
+
+                long start = Stopwatch.GetTimestamp();
+                var buffer = PixelBuffer.Rent(area.Width, area.Height, out bool reused);
+                if (buffer is null)
+                {
+                    continue;
+                }
+
+                long rented = Stopwatch.GetTimestamp();
+                var previous = PInvoke.SelectObject(memory, buffer.Bitmap);
+                bool copied = PInvoke.BitBlt(memory, 0, 0, area.Width, area.Height, screen, area.Left, area.Top, ROP_CODE.SRCCOPY);
+                PInvoke.SelectObject(memory, previous);
+                long done = Stopwatch.GetTimestamp();
+                cost += new CaptureCost(
+                    Stopwatch.GetElapsedTime(start, rented).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(rented, done).TotalMilliseconds,
+                    Captures: 1,
+                    BuffersReused: reused ? 1 : 0);
+                if (copied)
+                {
+                    foreach (int member in group.Members)
+                    {
+                        var source = sources[member];
+                        pictures[member] = new ScreenImage(source, buffer.Retain(), source.Left - area.Left, source.Top - area.Top);
+                    }
+                }
+
+                buffer.Release(); // The pictures hold their own references.
             }
 
-            return new ScreenImage(source, bitmap, bits);
+            return pictures;
         }
         finally
         {
-            PInvoke.DeleteDC(memory);
+            if (!memory.IsNull)
+            {
+                PInvoke.DeleteDC(memory);
+            }
+
             _ = PInvoke.ReleaseDC(HWND.Null, screen);
         }
     }
+
+    /// <summary>
+    /// Frees the memory kept for the next slide's pictures now, rather than a few seconds after the last slide (the
+    /// displays changed, or Deskswap pauses or exits).
+    /// </summary>
+    public static void ReleaseKeptMemory() => PixelBuffer.ReleaseKept();
 
     /// <summary>Takes another reference: the picture stays alive until each holder has disposed it.</summary>
     /// <returns>This picture.</returns>
@@ -94,12 +180,12 @@ public sealed unsafe class ScreenImage : IDisposable
         return this;
     }
 
-    /// <summary>Releases this holder's reference; the memory is freed with the last one.</summary>
+    /// <summary>Releases this holder's reference; the memory goes with the last one.</summary>
     public void Dispose()
     {
         if (Interlocked.Decrement(ref _references) == 0)
         {
-            PInvoke.DeleteObject(_bitmap);
+            _buffer.Release();
         }
     }
 
@@ -121,7 +207,7 @@ public sealed unsafe class ScreenImage : IDisposable
 
         try
         {
-            var target = Header(width, height);
+            var target = PixelBuffer.Header(width, height);
             void* bits;
             var bitmap = PInvoke.CreateDIBSection(memory, &target, DIB_USAGE.DIB_RGB_COLORS, &bits, HANDLE.Null, 0);
             if (bitmap.IsNull || bits is null)
@@ -156,6 +242,14 @@ public sealed unsafe class ScreenImage : IDisposable
         }
     }
 
+    /// <summary>Makes a picture of part of a buffer's pixels (for tests). It takes its own reference to the buffer.</summary>
+    /// <param name="source">The screen rectangle it stands for (also its size).</param>
+    /// <param name="buffer">The buffer.</param>
+    /// <param name="x">Where the picture's left edge is in the buffer.</param>
+    /// <param name="y">Where the picture's top edge is in the buffer.</param>
+    /// <returns>The picture.</returns>
+    internal static ScreenImage FromBuffer(ScreenRect source, PixelBuffer buffer, int x, int y) => new(source, buffer.Retain(), x, y);
+
     /// <summary>Draws part of the picture one pixel per pixel. The caller holds a reference.</summary>
     /// <param name="target">The device context to draw into.</param>
     /// <param name="x">The left edge in <paramref name="target"/>.</param>
@@ -171,26 +265,19 @@ public sealed unsafe class ScreenImage : IDisposable
         return Draw(target, x, y, width, height, sourceX, sourceY, width, height);
     }
 
-    /// <summary>Draws from the pixels directly, so the bitmap is never selected into a device context (one at a time).</summary>
+    /// <summary>
+    /// Draws from the pixels directly, so the bitmap is never selected into a device context (one at a time). The
+    /// coordinates are the picture's own; it may be part of a larger buffer (a read of two monitors at once).
+    /// </summary>
     private bool Draw(HDC target, int x, int y, int width, int height, int sourceX, int sourceY, int sourceWidth, int sourceHeight)
     {
-        var info = Header(Source.Width, Source.Height);
+        var info = PixelBuffer.Header(_buffer.Width, _buffer.Height);
+
+        // StretchDIBits counts a top-down DIB's source rows from the bottom, as for a bottom-up one.
+        int fromBottom = _buffer.Height - (_y + sourceY) - sourceHeight;
         return PInvoke.StretchDIBits(
             target, x, y, width, height,
-            sourceX, sourceY, sourceWidth, sourceHeight,
-            _bits, &info, DIB_USAGE.DIB_RGB_COLORS, ROP_CODE.SRCCOPY) != 0;
+            _x + sourceX, fromBottom, sourceWidth, sourceHeight,
+            _buffer.Bits, &info, DIB_USAGE.DIB_RGB_COLORS, ROP_CODE.SRCCOPY) != 0;
     }
-
-    private static BITMAPINFO Header(int width, int height) => new()
-    {
-        bmiHeader = new BITMAPINFOHEADER
-        {
-            biSize = (uint)sizeof(BITMAPINFOHEADER),
-            biWidth = width,
-            biHeight = -height, // Top-down rows.
-            biPlanes = 1,
-            biBitCount = 32,
-            biCompression = 0, // BI_RGB
-        },
-    };
 }

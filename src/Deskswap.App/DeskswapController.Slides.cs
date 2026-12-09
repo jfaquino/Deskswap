@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using Deskswap.Core;
 using Deskswap.Core.Input;
 using Deskswap.Platform;
@@ -25,6 +24,12 @@ internal sealed partial class DeskswapController
 
     /// <summary>What the last slide cost before its switch, for the log line written when it ends.</summary>
     private string? _slideCost;
+
+    /// <summary>Where the time goes in the sliding switch under way, for <see cref="_slideCost"/>; null otherwise.</summary>
+    private SwitchTiming? _switchTiming;
+
+    /// <summary>How many monitors the switch under way covered, for <see cref="_slideCost"/>.</summary>
+    private int _coveredMonitors;
 
     /// <summary>The windows whose show/hide fade is off for a slide, until it has captured the new desktop.</summary>
     private List<WindowId> _transitionsOff = [];
@@ -222,19 +227,29 @@ internal sealed partial class DeskswapController
             : null;
 
     /// <summary>
-    /// The monitors where a full-screen window (a game or video) in front is leaving or arriving. Only a full-screen
-    /// window in front hides the taskbar: one behind other windows leaves it showing, and the normal slide fits.
+    /// The monitors where a full-screen window (a game, video or browser in F11) in front is leaving or arriving. Only
+    /// a full-screen window in front hides the taskbar: one behind other windows leaves it showing, and the normal slide
+    /// fits. Wherever the taskbar is (any edge, any size, hiding itself), the work area leaves it out.
     /// </summary>
     private FullScreenSwitch FullScreenMonitors(PoolChanges changes)
     {
         var leaving = new HashSet<MonitorId>();
         var arriving = new HashSet<MonitorId>();
 
-        // Leaving: the window in use, if this switch hides it.
+        // Leaving: the window in use, if this switch hides it; or, on any monitor the switch hides windows on, one
+        // in front of the taskbar that hides it (it needn't be the window in use).
         nint foreground = WindowInspector.ForegroundWindow;
         if (changes.Hide.Any(w => (nint)w.Handle == foreground) && IsFullScreen(foreground) is { } monitor)
         {
             leaving.Add(monitor);
+        }
+
+        foreach (var hiding in changes.Hide.Select(w => _layout.MonitorOf((nint)w.Handle)).OfType<DisplayMonitor>().DistinctBy(m => m.Id))
+        {
+            if (!leaving.Contains(hiding.Id) && WindowInspector.IsTaskbarCovered(hiding.Bounds) == true)
+            {
+                leaving.Add(hiding.Id);
+            }
         }
 
         // Arriving: the window the switch brings to the front, and focuses, on the monitor it acts on.
@@ -256,32 +271,88 @@ internal sealed partial class DeskswapController
     }
 
     /// <summary>
+    /// The covers a switch's slides need, in the order they stack (later ones on top): a swap's desktop arriving under
+    /// the mouse, where the shortcut acted, crosses in front.
+    /// </summary>
+    private List<PlannedCover> PlanCovers(List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
+    {
+        var planned = new List<PlannedCover>();
+        foreach (var slide in slides)
+        {
+            // The work area, so the taskbar stays where it is while the desktop slides (unless a game covers it).
+            if (SlideArea(slide.Monitor, wholeScreen) is { } area)
+            {
+                // In a swap the desktop travels to the other monitor, if that one is covered too.
+                var travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other) ? SlideArea(other, wholeScreen) : null;
+                planned.Add(new PlannedCover(slide.Monitor, area, slide.Direction, travelTo, IncomingSlideArea(slide.Monitor, wholeScreen)));
+            }
+        }
+
+        var acting = _layout.MonitorUnderCursor()?.WorkArea;
+        return [.. planned.OrderBy(p => p.TravelTo is { } to && to == acting)];
+    }
+
+    /// <summary>
     /// Covers each sliding monitor's work area with its full-size picture, right before the switch, so the switch
     /// happens underneath. The covers take their own references to the pictures.
     /// </summary>
-    private void CoverForSlides(List<SlideCover> covers, long capturedFrom)
+    /// <param name="covers">The pictures, in the order they stack.</param>
+    /// <param name="prepared">Whether covers were prepared for this switch (they are removed if none is used).</param>
+    private void CoverForSlides(List<SlideCover> covers, bool prepared)
     {
+        _coveredMonitors = 0;
         if (covers.Count == 0)
         {
+            if (prepared)
+            {
+                _slideAnimator?.Cover(covers); // Takes away the covers prepared for pictures that couldn't be taken.
+            }
+
             return;
         }
 
         try
         {
-            long covering = Stopwatch.GetTimestamp();
-            int shown = Slides.Cover(covers);
+            if (_switchTiming is { } timing)
+            {
+                timing.Captured = Stopwatch.GetTimestamp();
+            }
+
+            _coveredMonitors = Slides.Cover(covers);
             _indicators.BringToTop(); // A pill already on screen stays above the slide.
-            _slideCost = shown == 0 ? null : string.Create(
-                CultureInfo.InvariantCulture,
-                $"Before the switch: pictures {Stopwatch.GetElapsedTime(capturedFrom, covering).TotalMilliseconds:0.0} ms, covers {Stopwatch.GetElapsedTime(covering).TotalMilliseconds:0.0} ms ({shown} monitors).");
+            if (_switchTiming is { } covered)
+            {
+                covered.Covered = Stopwatch.GetTimestamp();
+                covered.Covers = Slides.LastCoverCost;
+            }
         }
 #pragma warning disable CA1031 // The slide is cosmetic: whatever went wrong, the switch goes on without it.
         catch (Exception ex)
 #pragma warning restore CA1031
         {
             Log.Error("Could not start the slide animation; switching without it.", ex);
+            _coveredMonitors = 0;
             FinishSlides();
         }
+    }
+
+    /// <summary>Notes that the switch was applied, and keeps what the slide cost before it for its log line.</summary>
+    private void NoteSwitchApplied()
+    {
+        if (_coveredMonitors > 0)
+        {
+            if (_switchTiming is { } timing)
+            {
+                timing.Applied = Stopwatch.GetTimestamp();
+                _slideCost = timing.Format(_coveredMonitors);
+            }
+            else
+            {
+                _slideCost = null;
+            }
+        }
+
+        _coveredMonitors = 0;
     }
 
     /// <summary>Starts the slides, right after the switch.</summary>
@@ -292,6 +363,14 @@ internal sealed partial class DeskswapController
             _slideAnimator.Start(changes.Hide, changes.Show);
         }
     }
+
+    /// <summary>A cover a switch's slide needs, planned before its picture is taken.</summary>
+    /// <param name="Monitor">The monitor.</param>
+    /// <param name="Area">The area it covers, and its picture's.</param>
+    /// <param name="Direction">Which way it slides.</param>
+    /// <param name="TravelTo">In a swap, the area of the monitor it travels to.</param>
+    /// <param name="IncomingArea">The area to capture the new desktop from, when it isn't <paramref name="Area"/>.</param>
+    private sealed record PlannedCover(MonitorId Monitor, ScreenRect Area, SlideDirection Direction, ScreenRect? TravelTo, ScreenRect? IncomingArea);
 
     /// <summary>The monitors a full-screen window in front is leaving, and those one is arriving on.</summary>
     /// <param name="Leaving">Monitors whose full-screen window in use the switch hides.</param>

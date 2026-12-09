@@ -202,16 +202,22 @@ low-level keyboard hook.
   into the real desktop (100 ms). Only the monitors that switch slide. A swap (§3.2) looks different, so it is clear
   the two desktops changed places: both monitors go black and each desktop travels across to the other monitor
   (350 ms, same curve), the two crossing on the way, the one arriving under the mouse in front, then dissolves into
-  the real desktop there. It applies to go to N, next/previous, add, and
-  moving a window with the monitor following it. It doesn't apply in the overview (that has its own, overview-ux.md
-  §7), to removing a desktop (its windows stay on screen, merged into the desktop that takes its place), to switches an
-  app's window asks for (§5.4: that window is already on screen), or while displays are settling or Deskswap is
-  paused. Desktops with a full-screen window (a game or video) slide like any other, by choice; skipping or fading
-  them instead was tried and read as broken next to the other switches. When such a window is in front it hides the
-  taskbar, so on that monitor the whole screen slides rather than just the work area; one behind other windows leaves
-  the taskbar showing and gets the normal slide. Leaving it, the taskbar comes back with its own animation, so the new
-  desktop's picture leaves it out and it shows up in place. Some games may stutter for a moment as the slide passes
-  over them, or show a stale or black picture in it (§13).
+  the real desktop there. It applies to go to N, next/previous, add, and moving a window with the monitor following
+  it. It doesn't apply in the overview (that has its own, overview-ux.md §7), to removing a desktop (its windows stay
+  on screen, merged into the desktop that takes its place), to switches an app's window asks for (§5.4: that window is
+  already on screen), or while displays are settling or Deskswap is paused. Desktops with a full-screen window (a game
+  or video) slide like any other, by choice; skipping or fading them instead was tried and read as broken next to the
+  other switches. Wherever the taskbar is (any edge, any size, hiding itself) the slide covers only the work area, so
+  the taskbar stays put and its buttons change in place. When a full-screen window (a game, a video, a browser in F11)
+  is in front it hides the taskbar, so on that monitor the whole screen slides rather than just the work area; one
+  behind other windows leaves the taskbar showing and gets the normal slide. Whether it is in front is read from the
+  screen (a window above that monitor's taskbar covering the whole monitor, maximized or not), not from which window
+  is in use. Leaving it, Windows brings the taskbar back about a tenth of a second after the switch, over the slide;
+  it stays there, in place, and the new desktop's picture leaves it out. Putting the slide back over it each frame was
+  tried: it showed as a blink of the taskbar, worse than letting it be. So was sliding the taskbar with every desktop:
+  Windows animates its buttons for about a quarter of a second after a switch, so the new desktop's picture caught
+  them half drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment
+  as the slide passes over them, or show a stale or black picture in it (§13).
   - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
     taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
     off for the windows it hides and shows (turned back on right after), or the next step would catch them half
@@ -225,9 +231,13 @@ low-level keyboard hook.
     use, §12). Slides never queue. A shortcut that switches the same monitor the same way again while it slides
     (pressed repeatedly or held) carries it on: the next desktop joins the end of the moving row and the slide
     continues from where it is, at speed, to the new desktop; a desktop passed before its picture was taken is
-    skipped, and while a key is held a new picture is taken at least every 150 ms so the row keeps moving. Any other
-    shortcut (the other way, a swap, another kind), opening the overview, pause, the emergency shortcut, a display
-    change or any error takes it off the screen at once. It never takes focus or the mouse.
+    skipped, and while a key is held a new picture is taken at least every 150 ms so the row keeps moving. A new
+    desktop's picture is never taken before its switch has landed, even then: taken earlier, it showed the old
+    desktop's windows, which slid in and then vanished. A shortcut the other way stops the slide where it is and keeps
+    it on screen until the new slide's cover is up over it (after its own switch lands, at most 100 ms), so the
+    desktop never shows in between. Any other shortcut (a swap, another kind), opening the overview, pause, the
+    emergency shortcut, a display change or any error takes it off the screen at once. It never takes focus or the
+    mouse.
   - On by default; it can be turned off (`DeskswapSettings.SlideAnimation`, in Settings from M4). With Windows
     "Animation effects" off, the picture fades instead, in half the time.
 - **Desktop names:** set in the overview or the tray. Shown in the indicator, overview and tray menu.
@@ -343,10 +353,27 @@ a `schemaVersion`.
 - No disk writes while idle. Live thumbnails only while the overview is open; the one exception is a small
   in-memory snapshot of a monitor taken right before its desktop is hidden (overview-ux.md §9). With the slide
   animation (§6.2) that snapshot is full size, held in memory only for the slide (about 400 ms), and the desktop
-  cards' pictures are cut from it after the switch, so it is still one capture before the switch. The new desktop's
+  cards' pictures are cut from it after the switch, so it is still one capture before the switch. Its buffer goes
+  back to a small pool (at most 3, two per size), freed 10 s after its last use, on a display change, on pause and
+  on exit, so a run of switches doesn't allocate a full-size picture each time. The new desktop's
   picture is captured once after the switch, on the slide's own thread, so it never delays it. (Capturing it again
   and again while it slid in was tried: each screen capture stalls the compositor, and the slide dropped from about
   44 frames to 14.)
+- **The slide's cost before the switch** (key pressed to cover up), measured with `tools/Deskswap.CaptureBench` on
+  two 1080p monitors: about 28–30 ms for one monitor (was 35–36) and 48–50 ms for a swap (was 85). Nearly all of it
+  is the screen read: a GDI read waits about 8 ms for the compositor and copies about 16 ms per 1080p monitor, so a
+  4K monitor costs about 70 ms. To get there:
+  - all sliding monitors are read at once (one wait; side-by-side monitors in one read when that reads at most 10%
+    more pixels);
+  - no wait for a frame first, since a read already reflects a window just hidden, destroyed or left out of captures;
+  - the covers' windows are made on the slide thread while the pictures are taken, at alpha 0 (invisible to
+    captures), so only painting them is left (about 3 ms per 1080p monitor);
+  - a swap's black backdrops are prepared the same way, under the pictures, and shown with them (made after the
+    switch instead, a new window could reach the screen a frame late and the moved windows showed through).
+  Desktop Duplication (DXGI) reads a frame in 3–9 ms, but its frame lags the screen by about 30 ms even after waiting
+  for one. It would put a just-hidden indicator or a slide's own cover in the picture. It also costs a 250–300 ms
+  device and about 40 MB, so it isn't used. The log line ("Before the switch: covered X ms after the key (…); switch
+  applied X ms later, Y ms after the key") breaks this down on every switch.
 - Hook callbacks only enqueue work. All processing happens on the UI thread.
 
 ## 13. Edge-case checklist
