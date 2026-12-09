@@ -8,6 +8,7 @@ IsWindowVisible
 IsIconic
 IsZoomed
 GetWindow
+FindWindowEx
 GetWindowLong
 WINDOW_EX_STYLE
 GetWindowTextLength

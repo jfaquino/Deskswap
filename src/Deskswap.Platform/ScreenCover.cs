@@ -240,6 +240,61 @@ public sealed class ScreenCover : IDisposable
     }
 
     /// <summary>
+    /// Puts each taskbar back under the covers on screen, if it went above them. The taskbar is topmost too, and
+    /// Windows brings it to the front when the window in use changes, as it does at a switch; a slide covers the whole
+    /// monitor, taskbar included (design §6.2), so it would stand still over the moving picture. Call on the covers'
+    /// thread, every frame while they are on screen: it costs a few microseconds when there is nothing to do.
+    /// </summary>
+    public static void KeepTaskbarsBelow()
+    {
+        foreach (var className in (string[])["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
+        {
+            var taskbar = HWND.Null;
+            while ((taskbar = PInvoke.FindWindowEx(HWND.Null, taskbar, className, null)) != HWND.Null)
+            {
+                PutBelowCovers(taskbar);
+            }
+        }
+    }
+
+    /// <summary>Moves a topmost window just under the lowest cover on screen above it, if any is.</summary>
+    private static void PutBelowCovers(HWND window)
+    {
+        var lowest = HWND.Null;
+        var next = window;
+        for (int i = 0; i < 64; i++) // Only the topmost windows above the cover are walked: a handful.
+        {
+            next = PInvoke.GetWindow(next, GET_WINDOW_CMD.GW_HWNDNEXT);
+            if (next == HWND.Null
+                || ((WINDOW_EX_STYLE)PInvoke.GetWindowLong(next, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE) & WINDOW_EX_STYLE.WS_EX_TOPMOST) == 0)
+            {
+                break;
+            }
+
+            lock (s_gate)
+            {
+                if (s_covers.TryGetValue(next, out var cover) && cover._shown && !cover._disposed)
+                {
+                    lowest = next;
+                }
+            }
+        }
+
+        if (lowest != HWND.Null)
+        {
+            _ = PInvoke.SetWindowPos(
+                window,
+                lowest,
+                0,
+                0,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                    | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_NOSENDCHANGING);
+        }
+    }
+
+    /// <summary>
     /// Moves the picture sideways; the part that leaves the covered area is cut off, and what it uncovers shows the
     /// screen as it really is.
     /// </summary>

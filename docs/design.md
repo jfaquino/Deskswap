@@ -213,7 +213,9 @@ low-level keyboard hook.
     place meant working out its place and size, auto-hide, which side it is on, and whether a full-screen window in
     front hid it (then that monitor slid whole, and leaving one the taskbar came back with an animation of its own
     that had to be left out of the picture); each was a case to get wrong, and a missed one (a browser's F11 full
-    screen) left a band standing still where the taskbar would be.
+    screen) left a band standing still where the taskbar would be. The taskbar is topmost like the covers and Windows
+    brings it to the front when the window in use changes, as it does at a switch, so while a slide is on screen
+    Deskswap puts it back under the covers each frame (and right as they go up); nothing else about it changes.
   - **How:** right before the switch, each switching monitor is covered with a picture of itself. The switch then
     happens underneath at full speed, with Windows' own show/hide fade turned off for the windows it hides and shows
     (turned back on right after), or the next step would catch them half faded. Once it has landed (every hidden
