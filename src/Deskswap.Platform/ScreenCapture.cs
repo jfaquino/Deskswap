@@ -94,6 +94,9 @@ public static class ScreenCapture
 {
     private const int Halftone = 4;
 
+    /// <summary><c>PW_RENDERFULLCONTENT</c>: lets <c>PrintWindow</c> read what the compositor has of the window.</summary>
+    private const Windows.Win32.Storage.Xps.PRINT_WINDOW_FLAGS RenderFullContent = (Windows.Win32.Storage.Xps.PRINT_WINDOW_FLAGS)2;
+
     /// <summary>
     /// Waits until the compositor has drawn the next frame, so windows just hidden (or hidden from capture) are no
     /// longer in what a capture reads. Takes up to one refresh interval.
@@ -112,8 +115,42 @@ public static class ScreenCapture
             return null;
         }
 
-        int width = Math.Min(source.Width, maxWidth);
-        int height = Math.Max(1, (int)Math.Round(source.Height * (double)width / source.Width));
+        var screen = PInvoke.GetDC(HWND.Null);
+        if (screen.IsNull)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Scale(screen, source, maxWidth);
+        }
+        finally
+        {
+            _ = PInvoke.ReleaseDC(HWND.Null, screen);
+        }
+    }
+
+    /// <summary>
+    /// Gets a window's own content, as if nothing covered it, scaled down so it is at most <paramref name="maxWidth"/>
+    /// pixels wide: its visible frame, without the invisible resize borders. Unlike <see cref="Capture"/>, other
+    /// windows over it aren't in the picture, and neither are Deskswap's own windows.
+    /// </summary>
+    /// <remarks>
+    /// The window draws it on request (<c>PrintWindow</c>), which takes a few milliseconds; a window that isn't
+    /// responding is skipped, so it can never block Deskswap. Some windows (games, protected video) draw nothing.
+    /// </remarks>
+    /// <param name="window">The window handle; it must be visible and not minimized.</param>
+    /// <param name="maxWidth">The largest width of the result.</param>
+    /// <returns>The image, or <see langword="null"/> if the window couldn't be drawn or drew nothing.</returns>
+    public static PixelImage? CaptureWindow(nint window, int maxWidth)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidth);
+        if (WindowInspector.IsHung(window) || !WindowInspector.TryGetFrame(window, out var frame, out var outer)
+            || outer.Width <= 0 || outer.Height <= 0 || frame.Intersect(outer) is not { } visible)
+        {
+            return null;
+        }
 
         var screen = PInvoke.GetDC(HWND.Null);
         if (screen.IsNull)
@@ -122,6 +159,61 @@ public static class ScreenCapture
         }
 
         var memory = PInvoke.CreateCompatibleDC(screen);
+        var bitmap = PInvoke.CreateCompatibleBitmap(screen, outer.Width, outer.Height);
+        try
+        {
+            if (memory.IsNull || bitmap.IsNull)
+            {
+                return null;
+            }
+
+            var previous = PInvoke.SelectObject(memory, bitmap);
+            try
+            {
+                return PInvoke.PrintWindow(new HWND(window), memory, RenderFullContent)
+                    && Scale(memory, visible.Offset(-outer.Left, -outer.Top), maxWidth) is { } image && !IsBlank(image)
+                    ? image
+                    : null;
+            }
+            finally
+            {
+                PInvoke.SelectObject(memory, previous);
+            }
+        }
+        finally
+        {
+            if (!bitmap.IsNull)
+            {
+                PInvoke.DeleteObject(bitmap);
+            }
+
+            PInvoke.DeleteDC(memory);
+            _ = PInvoke.ReleaseDC(HWND.Null, screen);
+        }
+    }
+
+    /// <summary>Gets a value indicating whether an image is all black, as windows that can't be drawn come out.</summary>
+    private static bool IsBlank(PixelImage image)
+    {
+        var pixels = image.Pixels;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] != 0 || pixels[i + 1] != 0 || pixels[i + 2] != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Copies part of a device context into an image, scaled down to at most <paramref name="maxWidth"/> wide.</summary>
+    private static unsafe PixelImage? Scale(HDC from, ScreenRect source, int maxWidth)
+    {
+        int width = Math.Min(source.Width, maxWidth);
+        int height = Math.Max(1, (int)Math.Round(source.Height * (double)width / source.Width));
+
+        var memory = PInvoke.CreateCompatibleDC(from);
         try
         {
             var info = new BITMAPINFO
@@ -151,7 +243,7 @@ public static class ScreenCapture
                 _ = PInvoke.SetBrushOrgEx(memory, 0, 0, null);
                 bool copied = PInvoke.StretchBlt(
                     memory, 0, 0, width, height,
-                    screen, source.Left, source.Top, source.Width, source.Height,
+                    from, source.Left, source.Top, source.Width, source.Height,
                     ROP_CODE.SRCCOPY | ROP_CODE.CAPTUREBLT);
                 PInvoke.SelectObject(memory, previous);
                 if (!copied)
@@ -171,7 +263,6 @@ public static class ScreenCapture
         finally
         {
             PInvoke.DeleteDC(memory);
-            _ = PInvoke.ReleaseDC(HWND.Null, screen);
         }
     }
 }

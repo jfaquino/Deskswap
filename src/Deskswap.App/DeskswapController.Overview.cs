@@ -518,6 +518,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
     {
         var pending = new List<PendingPictures>();
+        PictureWindowsMovedAlone(changes);
         var forCards = changes.Hide.Count == 0 ? [] : _layout.Monitors
             .Where(m => !_picturedByOverview.Contains(m.Id)
                 && _lastShown.TryGetValue(m.Id, out var before) && before != _pool.GetShownDesktop(m.Id))
@@ -601,6 +602,32 @@ internal sealed partial class DeskswapController : IOverviewActions
         }
 
         return pending;
+    }
+
+    /// <summary>
+    /// Pictures each window a change hides on its own, from its own content: one moved to a desktop no monitor shows
+    /// (dropped on its card in the overview, or moved there by shortcut) while its monitor keeps its desktop. Its
+    /// picture cut from the screen holds whatever covered it, which its old desktop's card hid under the same windows,
+    /// but the card it is moved to shows it on its own. Call before the change hides it.
+    /// </summary>
+    private void PictureWindowsMovedAlone(PoolChanges changes)
+    {
+        const int MaxWindows = 4; // Each takes a few milliseconds; a move is one window.
+        int pictured = 0;
+        foreach (var window in changes.Hide)
+        {
+            nint handle = (nint)window.Handle;
+            if (pictured < MaxWindows && _layout.MonitorOf(handle) is { } monitor
+                && _lastShown.TryGetValue(monitor.Id, out var before) && before == _pool.GetShownDesktop(monitor.Id)
+                && WindowInspector.IsVisible(handle) && !WindowInspector.IsMinimized(handle))
+            {
+                pictured++;
+                if (ScreenCapture.CaptureWindow(handle, WindowImageWidth) is { } picture)
+                {
+                    _windowImages[window] = picture;
+                }
+            }
+        }
     }
 
     /// <summary>Cuts each window's visible frame out of a monitor image and keeps it as that window's picture.</summary>

@@ -132,6 +132,8 @@ DESKTOP_WALLPAPER_POSITION
 // Slide animation (M3, design §6.2): a still picture of the screen over it, moved aside
 BitBlt
 PatBlt
+PrintWindow
+CreateCompatibleBitmap
 StretchDIBits
 RegisterClassEx
 CreateWindowEx
