@@ -350,8 +350,12 @@ All durations halve to fades if Windows "Animation effects" is off.
   resized while the overview is open (window events refresh just that tile). A minimized window has no frame to
   measure, so the borders learned while it was on screen are used.
 - **Desktop cards** are composed, not screenshots: wallpaper (decoded once, cached) plus each window's last
-  picture, cut from a monitor image taken when the overview opens and when a desktop is hidden. Pictures are
-  kept in memory only, dropped when their window closes, and never written to disk.
+  picture, cut from a monitor image taken when the overview opens and when a desktop is hidden. A window moved on
+  its own to a desktop no monitor shows (dropped on its card, or by shortcut) is pictured from its own content
+  instead (`PrintWindow`, skipped for windows not responding): a cut from the screen holds whatever covered it,
+  hidden under the same windows on its old card but plain on the card it goes to. Where the window draws nothing
+  (some games, protected video) its last picture stays. Pictures are kept in memory only, dropped when their
+  window closes, and never written to disk.
 - **Memory stays flat:** when the overview closes, its windows drop every image, card and state they held, and
   window pictures are kept at card size (at most 360 px wide). Two seconds after closing, Deskswap runs one
   compacting garbage collection (large object heap included) and logs the result ("Memory after overview"),
