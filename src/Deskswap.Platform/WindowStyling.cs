@@ -54,7 +54,7 @@ public static class WindowStyling
     /// <summary>Brings one of Deskswap's own windows to the foreground so it gets the keyboard.</summary>
     /// <param name="window">The window handle.</param>
     /// <returns><see langword="true"/> if it became the foreground window.</returns>
-    public static bool Activate(nint window) => WindowOperations.Focus(window);
+    public static bool Activate(nint window) => WindowOperations.Focus(window) != FocusResult.Failed;
 
     /// <summary>Places one of Deskswap's own windows above all normal windows at exact physical-pixel bounds.</summary>
     /// <param name="window">The window handle.</param>

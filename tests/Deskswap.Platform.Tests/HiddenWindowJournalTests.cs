@@ -34,6 +34,32 @@ public sealed class HiddenWindowJournalTests : IDisposable
     }
 
     [Fact]
+    public void Forget_without_saving_leaves_the_file_until_Save()
+    {
+        var journal = new HiddenWindowJournal(JournalPath);
+        journal.Record([Entry(1), Entry(2)]);
+
+        journal.Forget([Window(1)], save: false);
+
+        Assert.Equal([Window(2)], journal.Windows);
+        Assert.Equal(2, new HiddenWindowJournal(JournalPath).Entries.Count); // Lists a window too many, never too few.
+        journal.Save();
+        Assert.Equal([Window(2)], new HiddenWindowJournal(JournalPath).Windows);
+    }
+
+    [Fact]
+    public void Record_after_an_unsaved_Forget_writes_both()
+    {
+        var journal = new HiddenWindowJournal(JournalPath);
+        journal.Record([Entry(1), Entry(2)]);
+        journal.Forget([Window(1)], save: false);
+
+        journal.Record([Entry(3)]);
+
+        Assert.Equal([Window(2), Window(3)], new HiddenWindowJournal(JournalPath).Windows.OrderBy(w => w.Handle));
+    }
+
+    [Fact]
     public void Recording_the_same_window_twice_keeps_one_entry()
     {
         var journal = new HiddenWindowJournal(JournalPath);

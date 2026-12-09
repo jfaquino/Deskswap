@@ -175,6 +175,7 @@ internal sealed partial class DeskswapController : IDisposable
         {
             // Adopt windows opened since the last pass, so they belong to the desktop they were opened on.
             Reconcile(ReconcileMode.FollowActivation);
+            long reconciled = Stopwatch.GetTimestamp();
 
             if (_layout.MonitorUnderCursor() is not { } monitor)
             {
@@ -183,7 +184,7 @@ internal sealed partial class DeskswapController : IDisposable
 
             var target = monitor.Id;
             var before = CommandSlides(action.Command) ? _pool.GetDesktops() : null;
-            _switchTiming = before is null ? null : new SwitchTiming { Pressed = pressed, Started = started };
+            _switchTiming = before is null ? null : new SwitchTiming { Pressed = pressed, Started = started, Reconciled = reconciled };
             var changes = action.Command switch
             {
                 ShortcutCommand.PreviousDesktop => _pool.GoToPrevious(target),
@@ -300,6 +301,7 @@ internal sealed partial class DeskswapController : IDisposable
         _indicators.Dispose();
         _overview?.Dispose();
         _slideAnimator?.Dispose();
+        _applier.Dispose();
     }
 
     private void OnWindowEvent(WindowEvent e)
@@ -482,10 +484,14 @@ internal sealed partial class DeskswapController : IDisposable
         try
         {
             _slideAnimator?.FinishReplaced(); // A slide replaced by one the other way stayed until it was covered.
+            _switchTiming?.Switching = Stopwatch.GetTimestamp();
             TurnOffTransitionsForSlide(changes);
+            _switchTiming?.Applying = Stopwatch.GetTimestamp();
             var indicators = _applier.Apply(changes, _layout);
+            _switchTiming?.Applied = Stopwatch.GetTimestamp();
+            _switchTiming?.Apply = _applier.LastCost;
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
-            NoteSwitchApplied();
+            NoteSwitchApplied(changes);
             RememberShownDesktops();
 
             // In the overview the result is visible already; only say why something didn't happen.
@@ -501,13 +507,16 @@ internal sealed partial class DeskswapController : IDisposable
             }
         }
 
+        _applier.SaveJournal(); // The windows shown again come off the file once the switch is done.
         RefreshOverview();
     }
 
     private List<ObservedWindow> ObserveWindows() =>
         [
-            .. _inspector.Observe(_layout, _applier.HiddenWindows.ToList())
-                .Select(w => w.IsVisible && _applier.IsHidePending(w.Id) ? w with { IsVisible = false } : w), // Our own hide, still in flight.
+            .. _inspector.Observe(_layout, _applier.WindowsToObserve())
+                .Select(w => w.IsVisible && _applier.IsHidePending(w.Id) ? w with { IsVisible = false } // Our own hide, still in flight.
+                    : !w.IsVisible && _applier.IsShowPending(w.Id) ? w with { IsVisible = true } // Our own show, still in flight.
+                    : w),
         ];
 
     private static PoolChanges OnFocusedWindow(Func<WindowId, PoolChanges> operation) =>

@@ -22,6 +22,12 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args.Length == 3 && args[0] == StackBench.ChildMode)
+        {
+            StackBench.Child(int.Parse(args[1], CultureInfo.InvariantCulture), int.Parse(args[2], CultureInfo.InvariantCulture));
+            return 0;
+        }
+
         string mode = args.Length > 0 ? args[0] : "all";
         int n = args.Length > 1 ? int.Parse(args[1], CultureInfo.InvariantCulture) : 60;
         var monitors = MonitorLayout.Capture().Monitors;
@@ -63,6 +69,22 @@ internal static class Program
             Header();
             var area = monitors[0].WorkArea;
             CoverProbe.Run(area, n, (path, times) => Row($"{area.Width}x{area.Height}", path, times));
+        }
+
+        if (mode is "stack")
+        {
+            Console.WriteLine("Showing windows of other (busy) processes in their stacking order (ms):");
+            Header();
+            StackBench.Run(n, Row);
+            Console.WriteLine();
+        }
+
+        if (mode is "journal")
+        {
+            Console.WriteLine("Writing the hidden-window journal (ms):");
+            Header();
+            JournalBench.Run(n, Row);
+            Console.WriteLine();
         }
 
         if (mode is "dxgi" or "all" && OperatingSystem.IsWindowsVersionAtLeast(8))

@@ -573,7 +573,7 @@ internal sealed partial class DeskswapController : IOverviewActions
                     CutWindowImages(snapshot, monitor.Bounds, windows);
                 }
 
-                timing?.CardPicturesMs += Stopwatch.GetElapsedTime(cards).TotalMilliseconds;
+                _switchTiming?.CardPicturesMs += Stopwatch.GetElapsedTime(cards).TotalMilliseconds;
             }
 
             if (hidIndicators)
