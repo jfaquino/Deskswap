@@ -384,7 +384,9 @@ All durations halve to fades if Windows "Animation effects" is off.
   without it), or, for an indicator still on screen, hide it from capture only for that snapshot. While the
   overview is open, hiding a desktop keeps the pictures taken as it opened (nothing else was on screen since).
 - **Slide animation (design §6.2):** right before a shortcut switches a monitor, Deskswap takes one full-size picture
-  of its work area (indicators left out of it, as for any snapshot) and covers the work area with it: a plain Win32
+  of its work area (the whole monitor when a full-screen window leaves or arrives there: it covers the taskbar's
+  place too, so a work-area slide left its bottom edge standing still; indicators left out of it, as for any
+  snapshot) and covers that area with it: a plain Win32
   window, topmost, click-through, never activated, painted once before it becomes visible, so there is no frame
   without it. The switch happens underneath; the cover then moves aside each frame and is cut off at the work area's
   edge (a window region), so nothing spills onto a neighbouring monitor, and the compositor just moves it (no

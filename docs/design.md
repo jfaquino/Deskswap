@@ -205,8 +205,13 @@ low-level keyboard hook.
   the real desktop there. It applies to go to N, next/previous, add, and
   moving a window with the monitor following it. It doesn't apply in the overview (that has its own, overview-ux.md
   §7), to removing a desktop (its windows stay on screen, merged into the desktop that takes its place), to switches an
-  app's window asks for (§5.4: that window is already on screen), while displays are settling or Deskswap is paused, or
-  on a monitor where a full-screen window (a game or video) is leaving or arriving (§13).
+  app's window asks for (§5.4: that window is already on screen), or while displays are settling or Deskswap is
+  paused. Desktops with a full-screen window (a game or video) slide like any other, by choice; skipping or fading
+  them instead was tried and read as broken next to the other switches. When such a window is in front it hides the
+  taskbar, so on that monitor the whole screen slides rather than just the work area; one behind other windows leaves
+  the taskbar showing and gets the normal slide. Leaving it, the taskbar comes back with its own animation, so the new
+  desktop's picture leaves it out and it shows up in place. Some games may stutter for a moment as the slide passes
+  over them, or show a stale or black picture in it (§13).
   - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
     taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
     off for the windows it hides and shows (turned back on right after), or the next step would catch them half

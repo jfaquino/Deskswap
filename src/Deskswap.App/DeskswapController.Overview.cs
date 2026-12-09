@@ -515,7 +515,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// slide, the capture is card-sized as before and costs nothing more.
     /// </remarks>
     /// <returns>Card pictures still to cut out of slide pictures after the switch; the caller disposes them.</returns>
-    private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides)
+    private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
     {
         var pending = new List<PendingPictures>();
         var forCards = changes.Hide.Count == 0 ? [] : _layout.Monitors
@@ -548,16 +548,15 @@ internal sealed partial class DeskswapController : IOverviewActions
                     ? WindowFrames(hiding.Where(w => _layout.MonitorOf((nint)w.Handle)?.Id == monitor.Id))
                     : [];
 
-                // The work area only: the taskbar stays where it is while the desktop slides.
+                // The work area, so the taskbar stays where it is while the desktop slides (unless a game covers it).
                 var slide = slides.Find(s => s.Monitor == monitor.Id);
-                if (slide is not null && ScreenImage.Capture(monitor.WorkArea) is { } picture)
+                if (slide is not null && SlideArea(monitor.Id, wholeScreen) is { } area && ScreenImage.Capture(area) is { } picture)
                 {
                     // In a swap the desktop travels to the other monitor, if that one is covered too.
-                    ScreenRect? travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other)
-                        && _layout.TryGet(other, out var destination)
-                        ? destination.WorkArea
+                    var travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other)
+                        ? SlideArea(other, wholeScreen)
                         : null;
-                    covers.Add(new SlideCover(picture, slide.Direction, travelTo));
+                    covers.Add(new SlideCover(picture, slide.Direction, travelTo, IncomingSlideArea(monitor.Id, wholeScreen)));
                     if (windows.Count > 0)
                     {
                         pending.Add(new PendingPictures(picture.Retain(), windows));

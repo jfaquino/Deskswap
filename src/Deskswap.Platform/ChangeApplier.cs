@@ -117,6 +117,14 @@ public sealed class ChangeApplier(HiddenWindowJournal journal)
     }
 
     /// <summary>
+    /// Gets the order <see cref="Apply"/> would stack windows in when it shows them, bottom-most first: the last one
+    /// ends up in front.
+    /// </summary>
+    /// <param name="windows">The windows to show.</param>
+    /// <returns>The windows, bottom-most first.</returns>
+    public IReadOnlyList<WindowId> StackingOrder(IEnumerable<WindowId> windows) => InRecordedOrder(windows);
+
+    /// <summary>
     /// Orders windows bottom-most first by recorded rank. Hidden windows without a rank go to the bottom; windows that
     /// are already visible (e.g. one just moved to this desktop) go to the top so they keep focus.
     /// </summary>
