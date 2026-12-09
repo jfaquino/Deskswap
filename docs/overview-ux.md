@@ -409,7 +409,7 @@ All durations halve to fades if Windows "Animation effects" is off.
   (`DWMWA_TRANSITIONS_FORCEDISABLED`) is turned off for the windows the switch hides and shows, and on the covers
   themselves; without that the capture caught old windows fading out over the new ones. It is turned back on once the
   new desktop is captured (assuming the app hadn't turned it off itself, which apps rarely do). A swap's pictures
-  instead travel, uncut, from one monitor to the other over a black backdrop on each (made just after the switch, while the pictures still hide it, and removed the moment they land, or
+  instead travel, uncut, from one monitor to the other over a black backdrop on each (prepared with the covers, transparent, and shown with them; made only once the pictures moved, it could appear a frame late and let the moved windows show through; removed the moment they land, or
   the dissolve would dim through black); nothing is captured after a swap, because relocated windows are still
   rescaling and repainting for a moment. Each monitor's pictures form a row with a scroll position: a shortcut
   pressed the same way again keeps the row (no new cover before the switch; the outgoing capture is card-sized, only

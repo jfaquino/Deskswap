@@ -118,6 +118,7 @@ public sealed class SlideAnimator : IDisposable
     private readonly SynchronizationContext? _ui;
     private readonly List<Active> _active = []; // Slide thread only.
     private readonly List<(CoverPlan Plan, ScreenCover Cover, long PreparedAt)> _prepared = []; // Slide thread only.
+    private readonly List<(ScreenRect Area, ScreenCover Backdrop, long PreparedAt)> _preparedBackdrops = []; // Slide thread only.
     private readonly List<(Active Slide, long RetiredAt)> _retiring = []; // Slide thread only.
     private FrameTiming _timing = new(); // Slide thread only.
     private string? _captureNote; // Slide thread only.
@@ -189,6 +190,10 @@ public sealed class SlideAnimator : IDisposable
         {
             long now = Stopwatch.GetTimestamp();
             started = now;
+            var backdrops = new List<(ScreenRect Area, ScreenCover Backdrop, long PreparedAt)>(_preparedBackdrops);
+            _preparedBackdrops.Clear(); // Kept, whatever happens to the prepared covers above them.
+            CountPrepared();
+            var travellers = new List<Active>();
             foreach (var request in covers)
             {
                 var travelTo = fade ? null : request.TravelTo;
@@ -213,21 +218,43 @@ public sealed class SlideAnimator : IDisposable
 
                 if (cover is not null)
                 {
-                    _active.Add(new Active(cover, request.Direction, fade, now)
+                    var active = new Active(cover, request.Direction, fade, now)
                     {
                         TravelTo = travelTo,
                         IncomingArea = request.IncomingArea,
                         AwaitingCapture = hidden,
                         AwaitingSince = now,
-                    });
+                    };
+                    _active.Add(active);
                     shown++;
+                    if (travelTo is not null)
+                    {
+                        travellers.Add(active);
+                    }
                 }
             }
 
-            // A swap's black stage goes up once the switch has started (Start): until the pictures move it is hidden
-            // under them, so it needn't delay the switch. The slides this switch replaces were kept until now, under
-            // the new covers, so the screen never shows the desktop between the two; they go right after this returns
-            // (destroying their windows takes several milliseconds the switch needn't wait for).
+            // A swap's black stage, prepared under the pictures, goes up with them: made only once they start moving,
+            // its window could reach the screen a frame or two late, and the windows the swap moved showed through.
+            foreach (var active in travellers)
+            {
+                int index = backdrops.FindIndex(b => b.Area == active.Area);
+                if (index >= 0 && backdrops[index].Backdrop.ShowAsBackdrop())
+                {
+                    active.Backdrop = backdrops[index].Backdrop;
+                    backdrops.RemoveAt(index);
+                }
+            }
+
+            foreach (var (_, backdrop, _) in backdrops)
+            {
+                backdrop.Dispose();
+            }
+
+            // A backdrop that couldn't be prepared goes up once the switch has started (Start), under the pictures. The
+            // slides this switch replaces were kept until now, under the new covers, so the screen never shows the
+            // desktop between the two; they go right after this returns (destroying their windows takes several
+            // milliseconds the switch needn't wait for).
             DisposePrepared();
             if (_retiring.Count > 0)
             {
@@ -271,6 +298,16 @@ public sealed class SlideAnimator : IDisposable
             {
                 DisposePrepared(); // Any left from a switch that never covered.
                 long now = Stopwatch.GetTimestamp();
+
+                // A swap's black stages first, so the pictures prepared next go above them.
+                foreach (var plan in plans.Where(p => p.Travels && !fade))
+                {
+                    if (ScreenCover.PrepareBackdrop(plan.Area) is { } backdrop)
+                    {
+                        _preparedBackdrops.Add((plan.Area, backdrop, now));
+                    }
+                }
+
                 foreach (var plan in plans)
                 {
                     var travels = plan.Travels && !fade;
@@ -280,7 +317,7 @@ public sealed class SlideAnimator : IDisposable
                     }
                 }
 
-                _preparedCount = _prepared.Count;
+                CountPrepared();
             }
             finally
             {
@@ -316,9 +353,11 @@ public sealed class SlideAnimator : IDisposable
 
         var cover = _prepared[index].Cover;
         _prepared.RemoveAt(index);
-        _preparedCount = _prepared.Count;
+        CountPrepared();
         return cover;
     }
+
+    private void CountPrepared() => _preparedCount = _prepared.Count + _preparedBackdrops.Count;
 
     /// <summary>Removes the covers prepared and not used. Slide thread only.</summary>
     private void DisposePrepared()
@@ -329,6 +368,12 @@ public sealed class SlideAnimator : IDisposable
         }
 
         _prepared.Clear();
+        foreach (var (_, backdrop, _) in _preparedBackdrops)
+        {
+            backdrop.Dispose();
+        }
+
+        _preparedBackdrops.Clear();
         _preparedCount = 0;
     }
 
@@ -606,7 +651,7 @@ public sealed class SlideAnimator : IDisposable
                 {
                     _wake.WaitOne(
                         _retiring.Count > 0 ? TimeSpan.FromMilliseconds(MaxRetiringMs)
-                        : _prepared.Count > 0 ? TimeSpan.FromMilliseconds(MaxCoveredMs)
+                        : _preparedCount > 0 ? TimeSpan.FromMilliseconds(MaxCoveredMs)
                         : Timeout.InfiniteTimeSpan);
                     continue;
                 }
@@ -656,7 +701,10 @@ public sealed class SlideAnimator : IDisposable
     /// </summary>
     private void ExpirePrepared()
     {
-        if (_prepared.Count > 0 && Stopwatch.GetElapsedTime(_prepared[0].PreparedAt).TotalMilliseconds >= MaxCoveredMs)
+        long preparedAt = _prepared.Count > 0 ? _prepared[0].PreparedAt
+            : _preparedBackdrops.Count > 0 ? _preparedBackdrops[0].PreparedAt
+            : 0;
+        if (preparedAt != 0 && Stopwatch.GetElapsedTime(preparedAt).TotalMilliseconds >= MaxCoveredMs)
         {
             DisposePrepared();
         }

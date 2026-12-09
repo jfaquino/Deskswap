@@ -83,6 +83,38 @@ public sealed class ScreenCover : IDisposable
     }
 
     /// <summary>
+    /// Gets a backdrop ready ahead, as <see cref="Prepare"/> does a cover: made, placed on top and painted black, but
+    /// transparent until <see cref="ShowAsBackdrop"/>. Covers prepared after it go above it.
+    /// </summary>
+    /// <param name="area">The area, in physical pixels.</param>
+    /// <returns>The backdrop, not visible yet; or <see langword="null"/> if Windows refused to create its window.</returns>
+    public static ScreenCover? PrepareBackdrop(ScreenRect area)
+    {
+        var cover = Prepare(area);
+        if (cover is not null)
+        {
+            cover._backdrop = true;
+            _ = PInvoke.RedrawWindow(cover._hwnd, (RECT?)null, null, REDRAW_WINDOW_FLAGS.RDW_INVALIDATE | REDRAW_WINDOW_FLAGS.RDW_UPDATENOW);
+        }
+
+        return cover;
+    }
+
+    /// <summary>Shows a backdrop made with <see cref="PrepareBackdrop"/>, now.</summary>
+    /// <returns><see langword="true"/> if it is on screen; <see langword="false"/> if it isn't a backdrop or already showed.</returns>
+    public bool ShowAsBackdrop()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_backdrop || _shown)
+        {
+            return false;
+        }
+
+        Paint();
+        return true;
+    }
+
+    /// <summary>
     /// Gets a cover ready ahead of its picture: its window is made, placed and put on screen fully transparent, so that
     /// once the picture is there <see cref="Show(ScreenImage)"/> only has to paint it (a slide prepares its covers while
     /// it captures the screen, design §12). A transparent cover changes nothing on screen or in a capture.

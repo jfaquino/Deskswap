@@ -362,7 +362,8 @@ a `schemaVersion`.
   - no wait for a frame first, since a read already reflects a window just hidden, destroyed or left out of captures;
   - the covers' windows are made on the slide thread while the pictures are taken, at alpha 0 (invisible to
     captures), so only painting them is left (about 3 ms per 1080p monitor);
-  - a swap's black backdrops are made after the switch, while the pictures still hide them.
+  - a swap's black backdrops are prepared the same way, under the pictures, and shown with them (made after the
+    switch instead, a new window could reach the screen a frame late and the moved windows showed through).
   Desktop Duplication (DXGI) reads a frame in 3–9 ms, but its frame lags the screen by about 30 ms even after waiting
   for one. It would put a just-hidden indicator or a slide's own cover in the picture. It also costs a 250–300 ms
   device and about 40 MB, so it isn't used. The log line ("Before the switch: covered X ms after the key (…); switch
