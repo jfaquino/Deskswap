@@ -90,7 +90,7 @@ internal sealed partial class DeskswapController
     /// taken off the screen at once.
     /// </summary>
     /// <returns>The work areas whose slide carries on: they get no new cover.</returns>
-    private HashSet<ScreenRect> CarryOnSlides(List<DesktopSlide> slides)
+    private HashSet<ScreenRect> CarryOnSlides(List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
     {
         if (_slideAnimator is null)
         {
@@ -100,9 +100,9 @@ internal sealed partial class DeskswapController
         var next = new List<SlideContinuation>();
         foreach (var slide in slides)
         {
-            if (slide.SwapsWith is null && _layout.TryGet(slide.Monitor, out var monitor))
+            if (slide.SwapsWith is null && SlideArea(slide.Monitor, wholeScreen) is { } area)
             {
-                next.Add(new SlideContinuation(monitor.WorkArea, slide.Direction));
+                next.Add(new SlideContinuation(area, slide.Direction)); // A slide over another area starts over.
             }
         }
 
@@ -187,10 +187,10 @@ internal sealed partial class DeskswapController
     }
 
     /// <summary>
-    /// The monitors that slide for a change: those whose desktop changed, unless the animation is off, the overview is
-    /// open, or a full-screen window (a game or video, design §13) is leaving or arriving there.
+    /// The monitors that slide for a change: those whose desktop changed, unless the animation is off or the overview is
+    /// open. Desktops with a full-screen window (a game or video) slide like any other (design §6.2).
     /// </summary>
-    private List<DesktopSlide> PlanSlides(IReadOnlyList<DesktopInfo>? before, PoolChanges changes)
+    private List<DesktopSlide> PlanSlides(IReadOnlyList<DesktopInfo>? before)
     {
         if (before is null || IsOverviewOpen || IsPaused || _displaysSettling)
         {
@@ -198,30 +198,61 @@ internal sealed partial class DeskswapController
         }
 
         var slides = DesktopSlides.Plan(before, _pool.GetDesktops(), _settings.SlideAnimation);
-        if (slides.Count == 0)
-        {
-            return [];
-        }
-
-        var fullScreen = FullScreenMonitors(changes);
-        return [.. slides.Where(s => _layout.TryGet(s.Monitor, out _) && !fullScreen.Contains(s.Monitor))];
+        return [.. slides.Where(s => _layout.TryGet(s.Monitor, out _))];
     }
 
-    /// <summary>The monitors a full-screen window is leaving or arriving on.</summary>
-    private HashSet<MonitorId> FullScreenMonitors(PoolChanges changes)
+    /// <summary>
+    /// The part of a monitor its slide covers: the work area, so the taskbar stays put; or the whole monitor when a
+    /// full-screen window in front (hiding the taskbar) is leaving or arriving there, so it slides whole.
+    /// </summary>
+    /// <returns>The area; <see langword="null"/> if the monitor is gone.</returns>
+    private ScreenRect? SlideArea(MonitorId monitor, FullScreenSwitch wholeScreen) =>
+        _layout.TryGet(monitor, out var display) ? wholeScreen.Covers(monitor) ? display.Bounds : display.WorkArea : null;
+
+    /// <summary>
+    /// The area a slide captures its new desktop from, when it isn't the slide's own: leaving a full-screen game for
+    /// a desktop without one, the taskbar comes back with an animation of its own, so it is left out of the new
+    /// desktop's picture and shows up in place rather than half-drawn in a moving picture. Only with the taskbar at
+    /// the top or bottom, where the work area is as wide as the monitor and the row of pictures lines up.
+    /// </summary>
+    private ScreenRect? IncomingSlideArea(MonitorId monitor, FullScreenSwitch wholeScreen) =>
+        wholeScreen.Leaving.Contains(monitor) && !wholeScreen.Arriving.Contains(monitor) && _layout.TryGet(monitor, out var display)
+            && display.WorkArea.Left == display.Bounds.Left && display.WorkArea.Right == display.Bounds.Right
+            ? display.WorkArea
+            : null;
+
+    /// <summary>
+    /// The monitors where a full-screen window (a game or video) in front is leaving or arriving. Only a full-screen
+    /// window in front hides the taskbar: one behind other windows leaves it showing, and the normal slide fits.
+    /// </summary>
+    private FullScreenSwitch FullScreenMonitors(PoolChanges changes)
     {
-        var monitors = new HashSet<MonitorId>();
-        foreach (var window in changes.Hide.Concat(changes.Show))
+        var leaving = new HashSet<MonitorId>();
+        var arriving = new HashSet<MonitorId>();
+
+        // Leaving: the window in use, if this switch hides it.
+        nint foreground = WindowInspector.ForegroundWindow;
+        if (changes.Hide.Any(w => (nint)w.Handle == foreground) && IsFullScreen(foreground) is { } monitor)
         {
-            nint handle = (nint)window.Handle;
-            if (_layout.MonitorOf(handle) is { } monitor && WindowInspector.IsFullScreen(handle, monitor.Bounds))
+            leaving.Add(monitor);
+        }
+
+        // Arriving: the window the switch brings to the front, and focuses, on the monitor it acts on.
+        if (changes.Focus is { } focus)
+        {
+            var landing = changes.Show.Where(w => (changes.Relocations.FirstOrDefault(r => r.Window == w)?.To
+                ?? _layout.MonitorOf((nint)w.Handle)?.Id) == focus.Monitor);
+            var front = _applier.StackingOrder(landing).LastOrDefault(w => !WindowInspector.IsMinimized((nint)w.Handle));
+            if (front != default && IsFullScreen((nint)front.Handle) is not null)
             {
-                monitors.Add(monitor.Id);
-                monitors.UnionWith(changes.Relocations.Where(r => r.Window == window).Select(r => r.To));
+                arriving.Add(focus.Monitor);
             }
         }
 
-        return monitors;
+        return new FullScreenSwitch(leaving, arriving);
+
+        MonitorId? IsFullScreen(nint window) =>
+            _layout.MonitorOf(window) is { } monitor && WindowInspector.IsFullScreen(window, monitor.Bounds) ? monitor.Id : null;
     }
 
     /// <summary>
@@ -260,6 +291,18 @@ internal sealed partial class DeskswapController
         {
             _slideAnimator.Start(changes.Hide, changes.Show);
         }
+    }
+
+    /// <summary>The monitors a full-screen window in front is leaving, and those one is arriving on.</summary>
+    /// <param name="Leaving">Monitors whose full-screen window in use the switch hides.</param>
+    /// <param name="Arriving">Monitors where the switch brings a full-screen window to the front.</param>
+    private sealed record FullScreenSwitch(HashSet<MonitorId> Leaving, HashSet<MonitorId> Arriving)
+    {
+        /// <summary>No full-screen window involved.</summary>
+        public static readonly FullScreenSwitch None = new([], []);
+
+        /// <summary>Gets a value indicating whether a monitor's slide covers the whole monitor.</summary>
+        public bool Covers(MonitorId monitor) => Leaving.Contains(monitor) || Arriving.Contains(monitor);
     }
 
     /// <summary>
