@@ -19,6 +19,13 @@ namespace Deskswap.Ui.Slide;
 /// </param>
 public sealed record SlideCover(ScreenImage Image, SlideDirection Direction, ScreenRect? TravelTo = null, ScreenRect? IncomingArea = null);
 
+/// <summary>What putting up the covers before a switch cost, for the log (design §12).</summary>
+/// <param name="QueuedMs">How long the slide thread took to start on it, in ms.</param>
+/// <param name="WorkMs">How long it took there to put the covers on screen, in ms.</param>
+/// <param name="Created">How many windows it had to create.</param>
+/// <param name="Reused">How many windows it reused.</param>
+public readonly record struct CoverCost(double QueuedMs, double WorkMs, int Created, int Reused);
+
 /// <summary>A monitor about to switch again while it slides: its slide may carry on instead of starting over.</summary>
 /// <param name="Area">The monitor's work area.</param>
 /// <param name="Direction">Which way the new switch slides.</param>
@@ -127,6 +134,9 @@ public sealed class SlideAnimator : IDisposable
     /// </summary>
     public bool AwaitsNewDesktopCapture => _awaitingCapture;
 
+    /// <summary>Gets what the last <see cref="Cover"/> cost.</summary>
+    public CoverCost LastCoverCost { get; private set; }
+
     /// <summary>Gets a value indicating whether the slides use the new desktop's picture, which is captured after the switch.</summary>
     public static bool CapturesNewDesktop => SystemParameters.ClientAreaAnimation;
 
@@ -147,9 +157,14 @@ public sealed class SlideAnimator : IDisposable
 
         bool fade = !CapturesNewDesktop; // Reduced motion (overview-ux.md §7, §8).
         int shown = 0;
+        int created = 0;
+        long asked = Stopwatch.GetTimestamp();
+        long started = 0;
+        long finished = 0;
         bool done = Run(() =>
         {
             long now = Stopwatch.GetTimestamp();
+            started = now;
             ScreenCover? lowestTraveller = null;
             var travellers = new List<Active>();
             foreach (var request in covers)
@@ -169,6 +184,7 @@ public sealed class SlideAnimator : IDisposable
                     };
                     _active.Add(active);
                     shown++;
+                    created++;
                     if (travelTo is not null)
                     {
                         lowestTraveller ??= cover;
@@ -182,11 +198,20 @@ public sealed class SlideAnimator : IDisposable
             foreach (var active in travellers)
             {
                 active.Backdrop = ScreenCover.ShowBackdrop(active.Area, below: lowestTraveller);
+                created += active.Backdrop is null ? 0 : 1;
             }
 
             _onScreen = _active.Count;
             UpdateAwaitingCapture();
+            finished = Stopwatch.GetTimestamp();
         });
+        LastCoverCost = started == 0 || finished == 0
+            ? default
+            : new CoverCost(
+                Stopwatch.GetElapsedTime(asked, started).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds,
+                created,
+                Reused: 0);
         return done ? shown : 0;
     }
 

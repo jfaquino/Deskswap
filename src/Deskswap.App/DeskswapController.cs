@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Deskswap.App.Resources;
 using Deskswap.Core;
 using Deskswap.Core.Input;
@@ -122,8 +123,10 @@ internal sealed partial class DeskswapController : IDisposable
 
     /// <summary>Runs a shortcut command on the monitor under the mouse cursor or on the focused window.</summary>
     /// <param name="action">The action from the keyboard hook.</param>
-    public void Execute(ShortcutAction action)
+    /// <param name="pressed">When the hook saw the key (a <see cref="Stopwatch"/> timestamp), for the log; 0 if unknown.</param>
+    public void Execute(ShortcutAction action, long pressed = 0)
     {
+        long started = Stopwatch.GetTimestamp();
         if (action.Command == ShortcutCommand.TogglePause)
         {
             if (IsPaused)
@@ -180,6 +183,7 @@ internal sealed partial class DeskswapController : IDisposable
 
             var target = monitor.Id;
             var before = CommandSlides(action.Command) ? _pool.GetDesktops() : null;
+            _switchTiming = before is null ? null : new SwitchTiming { Pressed = pressed, Started = started };
             var changes = action.Command switch
             {
                 ShortcutCommand.PreviousDesktop => _pool.GoToPrevious(target),
@@ -193,7 +197,14 @@ internal sealed partial class DeskswapController : IDisposable
                 ShortcutCommand.TogglePinWindow => TogglePinFocusedWindow(),
                 _ => PoolChanges.None,
             };
-            Apply(changes, slideFrom: before);
+            try
+            {
+                Apply(changes, slideFrom: before);
+            }
+            finally
+            {
+                _switchTiming = null;
+            }
         });
     }
 
@@ -470,6 +481,7 @@ internal sealed partial class DeskswapController : IDisposable
             TurnOffTransitionsForSlide(changes);
             var indicators = _applier.Apply(changes, _layout);
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
+            NoteSwitchApplied();
             RememberShownDesktops();
 
             // In the overview the result is visible already; only say why something didn't happen.

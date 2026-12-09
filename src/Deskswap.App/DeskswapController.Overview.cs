@@ -531,7 +531,11 @@ internal sealed partial class DeskswapController : IOverviewActions
         }
 
         var covers = new List<SlideCover>(); // Slides still on screen carry on or are gone (Apply); either way, out of captures.
-        long capturedFrom = Stopwatch.GetTimestamp();
+        var timing = slides.Count > 0 ? _switchTiming : null;
+        if (timing is not null)
+        {
+            timing.Planned = Stopwatch.GetTimestamp();
+        }
 
         // Only for this snapshot: screenshots and recordings still see the indicators.
         bool hidIndicators = _indicators.SetHiddenFromCapture(true);
@@ -539,7 +543,9 @@ internal sealed partial class DeskswapController : IOverviewActions
         {
             if (hidIndicators || CoverMayBeOnScreen)
             {
+                long waiting = Stopwatch.GetTimestamp();
                 ScreenCapture.WaitForCompositor();
+                timing?.CompositorWaitMs = Stopwatch.GetElapsedTime(waiting).TotalMilliseconds;
             }
 
             var hiding = changes.Hide.ToHashSet();
@@ -551,7 +557,8 @@ internal sealed partial class DeskswapController : IOverviewActions
 
                 // The work area, so the taskbar stays where it is while the desktop slides (unless a game covers it).
                 var slide = slides.Find(s => s.Monitor == monitor.Id);
-                if (slide is not null && SlideArea(monitor.Id, wholeScreen) is { } area && ScreenImage.Capture(area) is { } picture)
+                CaptureCost cost = default;
+                if (slide is not null && SlideArea(monitor.Id, wholeScreen) is { } area && ScreenImage.Capture(area, out cost) is { } picture)
                 {
                     // In a swap the desktop travels to the other monitor, if that one is covered too.
                     var travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other)
@@ -563,10 +570,18 @@ internal sealed partial class DeskswapController : IOverviewActions
                         pending.Add(new PendingPictures(picture.Retain(), windows));
                     }
                 }
-                else if (windows.Count > 0 && ScreenCapture.Capture(monitor.Bounds, SnapshotWidth) is { } snapshot)
+                else if (windows.Count > 0)
                 {
-                    CutWindowImages(snapshot, monitor.Bounds, windows);
+                    long cards = Stopwatch.GetTimestamp();
+                    if (ScreenCapture.Capture(monitor.Bounds, SnapshotWidth) is { } snapshot)
+                    {
+                        CutWindowImages(snapshot, monitor.Bounds, windows);
+                    }
+
+                    timing?.CardPicturesMs += Stopwatch.GetElapsedTime(cards).TotalMilliseconds;
                 }
+
+                timing?.Capture += cost;
             }
 
             if (hidIndicators)
@@ -577,7 +592,7 @@ internal sealed partial class DeskswapController : IOverviewActions
 
             // The desktop arriving under the mouse (where the shortcut acted) crosses in front.
             var acting = _layout.MonitorUnderCursor()?.WorkArea;
-            CoverForSlides([.. covers.OrderBy(c => c.TravelTo is { } to && to == acting)], capturedFrom);
+            CoverForSlides([.. covers.OrderBy(c => c.TravelTo is { } to && to == acting)]);
         }
         catch
         {

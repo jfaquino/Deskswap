@@ -1,9 +1,34 @@
+using System.Diagnostics;
 using Deskswap.Core;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Deskswap.Platform;
+
+/// <summary>What taking full-size pictures of the screen cost, for the log (design §12).</summary>
+/// <param name="AllocateMs">Time spent getting memory for them, in ms (new pages cost more than reused ones).</param>
+/// <param name="CopyMs">Time spent copying from the screen, in ms.</param>
+/// <param name="Captures">How many times the screen was read.</param>
+/// <param name="BuffersReused">How many pictures went into memory kept from an earlier one.</param>
+public readonly record struct CaptureCost(double AllocateMs, double CopyMs, int Captures, int BuffersReused)
+{
+    /// <summary>Adds up two costs.</summary>
+    /// <param name="left">One cost.</param>
+    /// <param name="right">The other.</param>
+    /// <returns>The sum.</returns>
+    public static CaptureCost operator +(CaptureCost left, CaptureCost right) => new(
+        left.AllocateMs + right.AllocateMs,
+        left.CopyMs + right.CopyMs,
+        left.Captures + right.Captures,
+        left.BuffersReused + right.BuffersReused);
+
+    /// <summary>Adds up two costs.</summary>
+    /// <param name="left">One cost.</param>
+    /// <param name="right">The other.</param>
+    /// <returns>The sum.</returns>
+    public static CaptureCost Add(CaptureCost left, CaptureCost right) => left + right;
+}
 
 /// <summary>
 /// A full-resolution picture of part of the screen, in native memory (a GDI DIB section), for the slide animation
@@ -33,8 +58,15 @@ public sealed unsafe class ScreenImage : IDisposable
     /// <summary>Captures part of the screen at full resolution.</summary>
     /// <param name="source">The screen rectangle, in physical pixels.</param>
     /// <returns>The picture, or <see langword="null"/> if the screen couldn't be read (e.g. the session is locked).</returns>
-    public static ScreenImage? Capture(ScreenRect source)
+    public static ScreenImage? Capture(ScreenRect source) => Capture(source, out _);
+
+    /// <summary>Captures part of the screen at full resolution, and says what that cost.</summary>
+    /// <param name="source">The screen rectangle, in physical pixels.</param>
+    /// <param name="cost">What it cost, for the log.</param>
+    /// <returns>The picture, or <see langword="null"/> if the screen couldn't be read (e.g. the session is locked).</returns>
+    public static ScreenImage? Capture(ScreenRect source, out CaptureCost cost)
     {
+        cost = default;
         if (source.Width <= 0 || source.Height <= 0)
         {
             return null;
@@ -49,6 +81,7 @@ public sealed unsafe class ScreenImage : IDisposable
         var memory = PInvoke.CreateCompatibleDC(screen);
         try
         {
+            long start = Stopwatch.GetTimestamp();
             var info = Header(source.Width, source.Height);
             void* bits;
             var bitmap = PInvoke.CreateDIBSection(memory, &info, DIB_USAGE.DIB_RGB_COLORS, &bits, HANDLE.Null, 0);
@@ -57,12 +90,18 @@ public sealed unsafe class ScreenImage : IDisposable
                 return null;
             }
 
+            long allocated = Stopwatch.GetTimestamp();
             var previous = PInvoke.SelectObject(memory, bitmap);
             bool copied = PInvoke.BitBlt(
                 memory, 0, 0, source.Width, source.Height,
                 screen, source.Left, source.Top,
                 ROP_CODE.SRCCOPY | ROP_CODE.CAPTUREBLT);
             PInvoke.SelectObject(memory, previous);
+            cost = new CaptureCost(
+                Stopwatch.GetElapsedTime(start, allocated).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(allocated).TotalMilliseconds,
+                Captures: 1,
+                BuffersReused: 0);
             if (!copied)
             {
                 PInvoke.DeleteObject(bitmap);

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using Deskswap.Core;
 using Deskswap.Core.Input;
 using Deskswap.Platform;
@@ -25,6 +24,12 @@ internal sealed partial class DeskswapController
 
     /// <summary>What the last slide cost before its switch, for the log line written when it ends.</summary>
     private string? _slideCost;
+
+    /// <summary>Where the time goes in the sliding switch under way, for <see cref="_slideCost"/>; null otherwise.</summary>
+    private SwitchTiming? _switchTiming;
+
+    /// <summary>How many monitors the switch under way covered, for <see cref="_slideCost"/>.</summary>
+    private int _coveredMonitors;
 
     /// <summary>The windows whose show/hide fade is off for a slide, until it has captured the new desktop.</summary>
     private List<WindowId> _transitionsOff = [];
@@ -259,8 +264,9 @@ internal sealed partial class DeskswapController
     /// Covers each sliding monitor's work area with its full-size picture, right before the switch, so the switch
     /// happens underneath. The covers take their own references to the pictures.
     /// </summary>
-    private void CoverForSlides(List<SlideCover> covers, long capturedFrom)
+    private void CoverForSlides(List<SlideCover> covers)
     {
+        _coveredMonitors = 0;
         if (covers.Count == 0)
         {
             return;
@@ -268,20 +274,46 @@ internal sealed partial class DeskswapController
 
         try
         {
-            long covering = Stopwatch.GetTimestamp();
-            int shown = Slides.Cover(covers);
+            if (_switchTiming is { } timing)
+            {
+                timing.Captured = Stopwatch.GetTimestamp();
+            }
+
+            _coveredMonitors = Slides.Cover(covers);
             _indicators.BringToTop(); // A pill already on screen stays above the slide.
-            _slideCost = shown == 0 ? null : string.Create(
-                CultureInfo.InvariantCulture,
-                $"Before the switch: pictures {Stopwatch.GetElapsedTime(capturedFrom, covering).TotalMilliseconds:0.0} ms, covers {Stopwatch.GetElapsedTime(covering).TotalMilliseconds:0.0} ms ({shown} monitors).");
+            if (_switchTiming is { } covered)
+            {
+                covered.Covered = Stopwatch.GetTimestamp();
+                covered.Covers = Slides.LastCoverCost;
+            }
         }
 #pragma warning disable CA1031 // The slide is cosmetic: whatever went wrong, the switch goes on without it.
         catch (Exception ex)
 #pragma warning restore CA1031
         {
             Log.Error("Could not start the slide animation; switching without it.", ex);
+            _coveredMonitors = 0;
             FinishSlides();
         }
+    }
+
+    /// <summary>Notes that the switch was applied, and keeps what the slide cost before it for its log line.</summary>
+    private void NoteSwitchApplied()
+    {
+        if (_coveredMonitors > 0)
+        {
+            if (_switchTiming is { } timing)
+            {
+                timing.Applied = Stopwatch.GetTimestamp();
+                _slideCost = timing.Format(_coveredMonitors);
+            }
+            else
+            {
+                _slideCost = null;
+            }
+        }
+
+        _coveredMonitors = 0;
     }
 
     /// <summary>Starts the slides, right after the switch.</summary>

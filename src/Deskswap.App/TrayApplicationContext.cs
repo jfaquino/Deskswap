@@ -76,7 +76,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // The overview's windows are created after startup settles, so the first Win+Tab is quick.
         _dispatcher.BeginInvoke(_controller.PrewarmOverview);
 
-        _keyboardHook = new KeyboardHook(ShortcutMap.Defaults, action => _dispatcher.BeginInvoke(() => _controller.Execute(action)));
+        _keyboardHook = new KeyboardHook(ShortcutMap.Defaults, action =>
+        {
+            long pressed = Stopwatch.GetTimestamp(); // For the log: how long a switch takes from the key (design §12).
+            _dispatcher.BeginInvoke(() => _controller.Execute(action, pressed));
+        });
         try
         {
             _keyboardHook.Start();
