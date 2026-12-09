@@ -201,29 +201,32 @@ low-level keyboard hook.
   slides out while the new one slides in beside it, gathering speed briefly and gliding into place, then dissolves
   into the real desktop (100 ms). Only the monitors that switch slide. A swap (§3.2) looks different, so it is clear
   the two desktops changed places: both monitors go black and each desktop travels across to the other monitor
-  (350 ms, same curve), the two crossing on the way, the one arriving under the mouse in front, then dissolves into
-  the real desktop there. It applies to go to N, next/previous, add, and
-  moving a window with the monitor following it. It doesn't apply in the overview (that has its own, overview-ux.md
-  §7), to removing a desktop (its windows stay on screen, merged into the desktop that takes its place), to switches an
-  app's window asks for (§5.4: that window is already on screen), or while displays are settling or Deskswap is
-  paused. Desktops with a full-screen window (a game or video) slide like any other, by choice; skipping or fading
-  them instead was tried and read as broken next to the other switches. Some games may stutter for a moment as the
-  slide passes over them, or show a stale or black picture in it (§13).
-  - **The whole monitor slides, taskbar included.** Its buttons differ from desktop to desktop anyway. Keeping it in
-    place meant working out its place and size, auto-hide, which side it is on, and whether a full-screen window in
-    front hid it (then that monitor slid whole, and leaving one the taskbar came back with an animation of its own
-    that had to be left out of the picture); each was a case to get wrong, and a missed one (a browser's F11 full
-    screen) left a band standing still where the taskbar would be. The taskbar is topmost like the covers and Windows
-    brings it to the front when the window in use changes, as it does at a switch, so while a slide is on screen
-    Deskswap puts it back under the covers each frame (and right as they go up); nothing else about it changes.
-  - **How:** right before the switch, each switching monitor is covered with a picture of itself. The switch then
-    happens underneath at full speed, with Windows' own show/hide fade turned off for the windows it hides and shows
-    (turned back on right after), or the next step would catch them half faded. Once it has landed (every hidden
-    window gone, every shown one visible: apps do this asynchronously) and the new desktop's windows have had a couple
-    of frames to paint, it is captured from under the cover and both pictures slide; at the end the new desktop's
-    picture dissolves into the real desktop, so an app that repainted meanwhile never pops. If the new desktop can't
-    be captured, the old picture slides off on its own, uncovering it. A swap needs no capture after the switch: its
-    two pictures are the desktops that move. The indicator pill appears with the switch, above the slide.
+  (350 ms, same curve), the two crossing on the way, the one arriving under the mouse in front, then dissolves into the
+  real desktop there. It applies to go to N, next/previous, add, and moving a window with the monitor following it. It
+  doesn't apply in the overview (that has its own, overview-ux.md §7), to removing a desktop (its windows stay on
+  screen, merged into the desktop that takes its place), to switches an app's window asks for (§5.4: that window is
+  already on screen), or while displays are settling or Deskswap is paused. Desktops with a full-screen window (a game
+  or video) slide like any other, by choice; skipping or fading them instead was tried and read as broken next to the
+  other switches. Wherever the taskbar is (any edge, any size, hiding itself) the slide covers only the work area, so
+  the taskbar stays put and its buttons change in place. When a full-screen window (a game, a video, a browser in F11)
+  is in front it hides the taskbar, so on that monitor the whole screen slides rather than just the work area; one
+  behind other windows leaves the taskbar showing and gets the normal slide. Whether it is in front is read from the
+  screen (a window above that monitor's taskbar covering the whole monitor, maximized or not), not from which window
+  is in use. Leaving it, the taskbar comes back with its own animation, so the new desktop's picture leaves it out and
+  it shows up in place. Windows brings the taskbar to the front when the window in use changes, so while such a slide
+  is on screen it is put back under the covers over it each frame. Sliding the taskbar with every desktop was tried:
+  Windows animates its buttons for about a quarter of a second after a switch, so the new desktop's picture caught
+  them half drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment
+  as the slide passes over them, or show a stale or black picture in it (§13).
+  - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
+    taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
+    off for the windows it hides and shows (turned back on right after), or the next step would catch them half
+    faded. Once it has landed (every hidden window gone, every shown one visible: apps do this asynchronously) and
+    the new desktop's windows have had a couple of frames to paint, it is captured from under the cover and both
+    pictures slide; at the end the new desktop's picture dissolves into the real desktop, so an app that repainted
+    meanwhile never pops. If the new desktop can't be captured, the old picture slides off on its own, uncovering
+    it. A swap needs no capture after the switch: its two pictures are the desktops that move. The indicator pill
+    appears with the switch, above the slide.
   - It never delays input, and the switch only by taking that picture (the same capture the overview's desktop cards
     use, §12). Slides never queue. A shortcut that switches the same monitor the same way again while it slides
     (pressed repeatedly or held) carries it on: the next desktop joins the end of the moving row and the slide

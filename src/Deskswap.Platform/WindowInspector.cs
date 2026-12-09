@@ -74,6 +74,68 @@ public sealed class WindowInspector
     /// <returns><see langword="true"/> if the window is minimized.</returns>
     public static bool IsMinimized(nint window) => PInvoke.IsIconic(new HWND(window));
 
+    /// <summary>
+    /// Gets a value indicating whether a window fills a whole monitor, taskbar included: a full-screen app, game, video
+    /// or browser (F11). Whether Windows still calls it maximized doesn't matter; a maximized window fills only the work
+    /// area, unless the taskbar hides itself, and then the whole monitor is the right area anyway.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="monitor">The monitor's bounds.</param>
+    /// <returns><see langword="true"/> if it covers all of <paramref name="monitor"/>.</returns>
+    public static bool IsFullScreen(nint window, ScreenRect monitor) =>
+        !PInvoke.IsIconic(new HWND(window)) && Covers(new HWND(window), monitor);
+
+    /// <summary>
+    /// Gets a value indicating whether the taskbar on a monitor is hidden behind a window in front of it that fills the
+    /// whole monitor (a full-screen app, game, video or browser): what is on screen, whatever window is in use.
+    /// </summary>
+    /// <param name="monitor">The monitor's bounds.</param>
+    /// <returns><see langword="true"/> if a visible window above that monitor's taskbar covers all of the monitor.</returns>
+    public static bool IsTaskbarCovered(ScreenRect monitor)
+    {
+        foreach (var className in (string[])["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
+        {
+            var taskbar = HWND.Null;
+            while ((taskbar = PInvoke.FindWindowEx(HWND.Null, taskbar, className, null)) != HWND.Null)
+            {
+                if (!PInvoke.GetWindowRect(taskbar, out var bar) || bar.left >= monitor.Right || bar.right <= monitor.Left
+                    || bar.top >= monitor.Bottom || bar.bottom <= monitor.Top)
+                {
+                    continue; // Another monitor's.
+                }
+
+                var above = taskbar;
+                for (int i = 0; i < 1024; i++)
+                {
+                    above = PInvoke.GetWindow(above, GET_WINDOW_CMD.GW_HWNDPREV);
+                    if (above == HWND.Null)
+                    {
+                        break;
+                    }
+
+                    if (PInvoke.IsWindowVisible(above) && !PInvoke.IsIconic(above) && !IsCloaked(above) && !IsOwn(above) && Covers(above, monitor))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Deskswap's own windows (a slide's covers, the overview) aren't what hides the taskbar.
+    private static unsafe bool IsOwn(HWND hwnd)
+    {
+        uint process = 0;
+        _ = PInvoke.GetWindowThreadProcessId(hwnd, &process);
+        return process == (uint)Environment.ProcessId;
+    }
+
+    private static bool Covers(HWND hwnd, ScreenRect monitor) =>
+        PInvoke.GetWindowRect(hwnd, out var rect)
+            && rect.left <= monitor.Left && rect.top <= monitor.Top && rect.right >= monitor.Right && rect.bottom >= monitor.Bottom;
+
     /// <summary>Gets a window's title.</summary>
     /// <param name="window">The window handle.</param>
     /// <returns>The title, or an empty string.</returns>

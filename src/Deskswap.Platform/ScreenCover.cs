@@ -240,10 +240,10 @@ public sealed class ScreenCover : IDisposable
     }
 
     /// <summary>
-    /// Puts each taskbar back under the covers on screen, if it went above them. The taskbar is topmost too, and
-    /// Windows brings it to the front when the window in use changes, as it does at a switch; a slide covers the whole
-    /// monitor, taskbar included (design §6.2), so it would stand still over the moving picture. Call on the covers'
-    /// thread, every frame while they are on screen: it costs a few microseconds when there is nothing to do.
+    /// Puts each taskbar back under the covers over it, if it went above them. A slide covers the taskbar only when a
+    /// full-screen window leaves or arrives (design §6.2); the taskbar is topmost too, and Windows brings it to the
+    /// front when the window in use changes, as it does at a switch, so it would stand still over the moving picture.
+    /// Call on the covers' thread, every frame while they are on screen: it costs a few microseconds.
     /// </summary>
     public static void KeepTaskbarsBelow()
     {
@@ -257,9 +257,14 @@ public sealed class ScreenCover : IDisposable
         }
     }
 
-    /// <summary>Moves a topmost window just under the lowest cover on screen above it, if any is.</summary>
+    /// <summary>Moves a topmost window just under the lowest cover on screen above it and over it, if any is.</summary>
     private static void PutBelowCovers(HWND window)
     {
+        if (!PInvoke.GetWindowRect(window, out var rect))
+        {
+            return;
+        }
+
         var lowest = HWND.Null;
         var next = window;
         for (int i = 0; i < 64; i++) // Only the topmost windows above the cover are walked: a handful.
@@ -273,7 +278,9 @@ public sealed class ScreenCover : IDisposable
 
             lock (s_gate)
             {
-                if (s_covers.TryGetValue(next, out var cover) && cover._shown && !cover._disposed)
+                if (s_covers.TryGetValue(next, out var cover) && cover._shown && !cover._disposed
+                    && cover._area.Left < rect.right && cover._area.Right > rect.left
+                    && cover._area.Top < rect.bottom && cover._area.Bottom > rect.top)
                 {
                     lowest = next;
                 }

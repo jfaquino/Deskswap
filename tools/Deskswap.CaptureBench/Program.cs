@@ -9,7 +9,7 @@ using Windows.Win32;
 namespace Deskswap.CaptureBench;
 
 /// <summary>
-/// Measures what the slide animation costs before a switch (design §6.2, §12): capturing each monitor whole
+/// Measures what the slide animation costs before a switch (design §6.2, §12): capturing each monitor's work area
 /// full size, and covering it with that picture. Run it with Deskswap closed or running; it never hides, moves or
 /// focuses anyone's windows. The covers it puts up show exactly what is under them and go within milliseconds.
 /// </summary>
@@ -34,7 +34,7 @@ internal static class Program
         Console.WriteLine();
         if (mode is "check" or "all")
         {
-            Check(monitors[0].Bounds);
+            Check(monitors[0].WorkArea);
         }
 
         if (mode is "capture" or "all")
@@ -44,7 +44,7 @@ internal static class Program
 
         if (mode is "immediate")
         {
-            Immediate(monitors[0].Bounds, n);
+            Immediate(monitors[0].WorkArea, n);
         }
 
         if (mode is "fresh" && OperatingSystem.IsWindowsVersionAtLeast(8))
@@ -61,7 +61,7 @@ internal static class Program
         {
             Console.WriteLine("Putting up one cover (ms):");
             Header();
-            var area = monitors[0].Bounds;
+            var area = monitors[0].WorkArea;
             CoverProbe.Run(area, n, (path, times) => Row($"{area.Width}x{area.Height}", path, times));
         }
 
@@ -80,11 +80,11 @@ internal static class Program
 
     private static void Captures(IReadOnlyList<DisplayMonitor> monitors, int n)
     {
-        Console.WriteLine("Capturing one whole monitor, full size (ms):");
+        Console.WriteLine("Capturing one monitor's work area, full size (ms):");
         Header();
         foreach (var monitor in monitors)
         {
-            var area = monitor.Bounds;
+            var area = monitor.WorkArea;
             string size = $"{area.Width}x{area.Height}";
             Row(size, "product: ScreenImage.Capture + Dispose", Measure(n, () =>
             {
@@ -109,7 +109,7 @@ internal static class Program
         Header();
         foreach (var monitor in monitors)
         {
-            var area = monitor.Bounds;
+            var area = monitor.WorkArea;
             string size = $"{area.Width}x{area.Height}";
             uint* pixels = (uint*)NativeMemory.Alloc((nuint)(area.Width * area.Height * 4));
             try
@@ -218,7 +218,7 @@ internal static class Program
     {
         Console.WriteLine("Where GDI's time goes (ms):");
         Header();
-        var area = monitors[0].Bounds;
+        var area = monitors[0].WorkArea;
         var tiny = ScreenRect.FromSize(area.Left, area.Top, 16, 16);
         using (var small = new Gdi.Buffer(16, 16))
         {
@@ -257,7 +257,7 @@ internal static class Program
         Row($"{area.Width}x{area.Height}", "4 strips on 4 threads", Measure(n, () => Parallel.ForEach(strips, s => s.Buffer.Capture(s.Area, captureBlt: false))));
         if (monitors.Count >= 2)
         {
-            var other = monitors[1].Bounds;
+            var other = monitors[1].WorkArea;
             using var second = new Gdi.Buffer(other.Width, other.Height);
             Row("both monitors", "one after the other", Measure(n, () =>
             {
@@ -290,7 +290,7 @@ internal static class Program
     [System.Runtime.Versioning.SupportedOSPlatform("windows8.0")]
     private static unsafe void Freshness(DisplayMonitor monitor, int n)
     {
-        var area = monitor.Bounds;
+        var area = monitor.WorkArea;
         var bounds = ScreenRect.FromSize(area.Left + 40, area.Top + 40, 60, 60);
         var hiddenBounds = ScreenRect.FromSize(area.Left + 120, area.Top + 40, 60, 60);
         using var duplication = Duplication.Create(monitor.Bounds)!;
@@ -410,8 +410,8 @@ internal static class Program
             string when = keep ? "in a burst" : "first after idle";
             foreach (var monitor in monitors)
             {
-                var (pictures, covers, total) = MeasureSlide(slides, n, [monitor.Bounds], swap: false, keep);
-                string size = $"{monitor.Bounds.Width}x{monitor.Bounds.Height}";
+                var (pictures, covers, total) = MeasureSlide(slides, n, [monitor.WorkArea], swap: false, keep);
+                string size = $"{monitor.WorkArea.Width}x{monitor.WorkArea.Height}";
                 Row(size, $"one monitor, {when}: pictures", pictures);
                 Row(size, $"one monitor, {when}: covers", covers);
                 Row(size, $"one monitor, {when}: total", total);
@@ -419,7 +419,7 @@ internal static class Program
 
             if (monitors.Count >= 2)
             {
-                var areas = monitors.Take(2).Select(m => m.Bounds).ToList();
+                var areas = monitors.Take(2).Select(m => m.WorkArea).ToList();
                 var (pictures, covers, total) = MeasureSlide(slides, n, areas, swap: true, keep);
                 string size = string.Join('+', areas.Select(a => $"{a.Width}x{a.Height}"));
                 Row(size, $"swap, {when}: pictures", pictures);

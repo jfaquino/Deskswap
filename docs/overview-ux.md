@@ -388,14 +388,15 @@ All durations halve to fades if Windows "Animation effects" is off.
   without it), or, for an indicator still on screen, hide it from capture only for that snapshot. While the
   overview is open, hiding a desktop keeps the pictures taken as it opened (nothing else was on screen since).
 - **Slide animation (design §6.2):** right before a shortcut switches a monitor, Deskswap takes one full-size picture
-  of the whole monitor, taskbar included (design §6.2; indicators left out of it, as for any snapshot) and covers the
-  monitor with it: a plain Win32
+  of its work area (the whole monitor when a full-screen window, a browser in F11 included, leaves or arrives there: it covers the taskbar's
+  place too, so a work-area slide left its bottom edge standing still; indicators left out of it, as for any
+  snapshot) and covers that area with it: a plain Win32
   window, topmost, click-through, never activated, painted once before it becomes visible, so there is no frame
   without it. To keep that short, the cover's window is made on the slide thread while the picture is taken and waits
   at alpha 0 (invisible, to the screen and to captures), so only painting it and making it opaque are left once the
   picture is there; all switching monitors are read at once (a swap's two in one read of the screen); and no frame is
   awaited before the read, because a GDI read of the screen already reflects a window just hidden, destroyed or left
-  out of captures (`tools/Deskswap.CaptureBench`, design §12). The switch happens underneath; the cover then moves aside each frame and is cut off at the monitor's
+  out of captures (`tools/Deskswap.CaptureBench`, design §12). The switch happens underneath; the cover then moves aside each frame and is cut off at the work area's
   edge (a window region), so nothing spills onto a neighbouring monitor, and the compositor just moves it (no
   redrawing). Covers live on a thread of their own paced by `DwmFlush`, like the previews above, so the switch's own
   work on the UI thread can't make them stutter. After the switch, that thread waits for it to land (hiding and

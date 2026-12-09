@@ -473,10 +473,12 @@ internal sealed partial class DeskswapController : IDisposable
         }
 
         var slides = PlanSlides(slideFrom);
-        var carriedOn = CarryOnSlides(slides);
+        var wholeScreen = slides.Count == 0 ? FullScreenSwitch.None : FullScreenMonitors(changes);
+        var carriedOn = CarryOnSlides(slides, wholeScreen);
         var pending = CaptureOutgoingDesktops(
             changes,
-            [.. slides.Where(s => !(SlideArea(s.Monitor) is { } area && carriedOn.Contains(area)))]);
+            [.. slides.Where(s => !(SlideArea(s.Monitor, wholeScreen) is { } area && carriedOn.Contains(area)))],
+            wholeScreen);
         try
         {
             _slideAnimator?.FinishReplaced(); // A slide replaced by one the other way stayed until it was covered.
