@@ -184,12 +184,34 @@ internal sealed class MonitorOverview : Window
         Content = _root;
 
         PreviewKeyDown += (_, e) => _host.OnKey(this, e);
-        DpiChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        _hwnd = new WindowInteropHelper(this).EnsureHandle();
+        HwndSource.FromHwnd(_hwnd)?.AddHook(OnMessage);
+        System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
+        Place();
+    }
+
+    /// <summary>
+    /// Re-places the window and lays it out again when its own scale changes: moved to a monitor with another scale,
+    /// or the scale changed in Settings.
+    /// </summary>
+    /// <remarks>
+    /// An override rather than the <see cref="Window.DpiChanged"/> event: every <see cref="Image"/> raises that same
+    /// routed event the first time it is measured, and it bubbles up to the window. Handling the event re-placed the
+    /// window for each new card picture and icon (about 25 times in the warm-up, about 6 per opening) though nothing
+    /// had changed. This runs only when the window's own scale changes.
+    /// </remarks>
+    /// <param name="oldDpi">The previous scale.</param>
+    /// <param name="newDpi">The new scale.</param>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
+            // WPF has resized the window by the ratio of the two scales; put it back on its monitor's exact bounds.
             Place();
 
-            // Windows also reports this when the window is shown; only a real change of scale needs a new layout
-            // (re-laying out without animation would stop the opening where it is).
+            // Opening may already have read the new scale and laid out for it; only a scale not laid out for yet needs
+            // a new layout (re-laying out without animation would stop the opening where it is).
             double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
             if (Math.Abs(scale - _scale) > 0.001)
             {
@@ -202,11 +224,6 @@ internal sealed class MonitorOverview : Window
                 Relayout(animate: false);
             }
         });
-
-        _hwnd = new WindowInteropHelper(this).EnsureHandle();
-        HwndSource.FromHwnd(_hwnd)?.AddHook(OnMessage);
-        System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
-        Place();
     }
 
     private enum Phase
