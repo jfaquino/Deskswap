@@ -123,6 +123,7 @@ public sealed class SlideAnimator : IDisposable
     private FrameTiming _timing = new(); // Slide thread only.
     private string? _captureNote; // Slide thread only.
     private int _carriedOn; // Slide thread only: switches that carried a slide on, for the log.
+    private string? _busyCursor; // Slide thread only: the first busy cursor seen during the slide, for the log.
     private Thread? _thread;
     private volatile int _onScreen;
     private volatile int _preparedCount;
@@ -662,6 +663,9 @@ public sealed class SlideAnimator : IDisposable
                 _onScreen = _active.Count;
                 if (step == StepResult.Moved)
                 {
+                    _busyCursor ??= WindowInspector.BusyCursor() is { } busy
+                        ? string.Create(CultureInfo.InvariantCulture, $"{busy}, {_timing.Frames} frames in")
+                        : null;
                     _timing.Frame(now);
                     _timing.Work(Stopwatch.GetTimestamp() - now);
                     if (_active.Count == 0)
@@ -1025,6 +1029,8 @@ public sealed class SlideAnimator : IDisposable
     {
         string? note = _captureNote;
         int carriedOn = _carriedOn;
+        string? busyCursor = _busyCursor;
+        _busyCursor = null;
         _captureNote = null;
         _carriedOn = 0;
         if (_timing.Frames == 0)
@@ -1041,6 +1047,11 @@ public sealed class SlideAnimator : IDisposable
         if (note is not null)
         {
             report = $"{report} Last {char.ToLowerInvariant(note[0])}{note[1..]}";
+        }
+
+        if (busyCursor is not null)
+        {
+            report = $"{report} Cursor showed {busyCursor}.";
         }
 
         _timing = new FrameTiming();

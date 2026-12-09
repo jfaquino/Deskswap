@@ -9,6 +9,13 @@ IsIconic
 IsZoomed
 GetWindow
 FindWindowEx
+GetCursorInfo
+CURSORINFO
+LoadCursor
+IDC_WAIT
+IDC_APPSTARTING
+WindowFromPoint
+GetAncestor
 GetWindowLong
 WINDOW_EX_STYLE
 GetWindowTextLength
