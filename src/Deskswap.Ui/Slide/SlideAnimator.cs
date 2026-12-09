@@ -8,16 +8,12 @@ using Deskswap.Ui.Overview;
 namespace Deskswap.Ui.Slide;
 
 /// <summary>A monitor's picture to slide away: what it showed right before it switched desktops.</summary>
-/// <param name="Image">The picture, of the monitor's work area (the taskbar stays put).</param>
+/// <param name="Image">The picture, of the whole monitor (taskbar included).</param>
 /// <param name="Direction">Which way it moves.</param>
 /// <param name="TravelTo">
-/// In a swap, the work area of the monitor this desktop goes to: the picture travels there instead of sliding.
+/// In a swap, the area of the monitor this desktop goes to: the picture travels there instead of sliding.
 /// </param>
-/// <param name="IncomingArea">
-/// The area to capture the new desktop from, when it isn't the picture's: leaving a full-screen game the old picture
-/// is the whole monitor, but the new desktop's is the work area, so the taskbar comes back in place on its own.
-/// </param>
-public sealed record SlideCover(ScreenImage Image, SlideDirection Direction, ScreenRect? TravelTo = null, ScreenRect? IncomingArea = null);
+public sealed record SlideCover(ScreenImage Image, SlideDirection Direction, ScreenRect? TravelTo = null);
 
 /// <summary>What putting up the covers before a switch cost, for the log (design §12).</summary>
 /// <param name="QueuedMs">How long the slide thread took to start on it, in ms.</param>
@@ -32,7 +28,7 @@ public readonly record struct CoverCost(double QueuedMs, double WorkMs, int Prep
 public readonly record struct CoverPlan(ScreenRect Area, bool Travels);
 
 /// <summary>A monitor about to switch again while it slides: its slide may carry on instead of starting over.</summary>
-/// <param name="Area">The monitor's work area.</param>
+/// <param name="Area">The monitor's area.</param>
 /// <param name="Direction">Which way the new switch slides.</param>
 public readonly record struct SlideContinuation(ScreenRect Area, SlideDirection Direction);
 
@@ -221,7 +217,6 @@ public sealed class SlideAnimator : IDisposable
                     var active = new Active(cover, request.Direction, fade, now)
                     {
                         TravelTo = travelTo,
-                        IncomingArea = request.IncomingArea,
                         AwaitingCapture = hidden,
                         AwaitingSince = now,
                     };
@@ -398,7 +393,7 @@ public sealed class SlideAnimator : IDisposable
     /// </summary>
     /// <param name="next">The monitors about to switch, and which way each slides.</param>
     /// <returns>
-    /// The work areas whose slide carries on: they need no new cover. <see cref="Start"/> is still to be called after
+    /// The monitor areas whose slide carries on: they need no new cover. <see cref="Start"/> is still to be called after
     /// the switch.
     /// </returns>
     public (IReadOnlySet<ScreenRect> CarriedOn, bool Removed) ContinueOrFinish(IReadOnlyList<SlideContinuation> next)
@@ -417,8 +412,7 @@ public sealed class SlideAnimator : IDisposable
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 var active = _active[i];
-                bool same = next.Contains(new SlideContinuation(active.Area, active.Direction))
-                    || (active.IncomingArea is { } incomingArea && next.Contains(new SlideContinuation(incomingArea, active.Direction)));
+                bool same = next.Contains(new SlideContinuation(active.Area, active.Direction));
                 if (same)
                 {
                     CaptureOverdue(active, now);
@@ -531,7 +525,7 @@ public sealed class SlideAnimator : IDisposable
                 // while the row stands still: making a window can take longer than a frame.
                 if (active.AwaitingCapture && active.MotionStart == 0 && active.To == active.Position)
                 {
-                    active.Incoming ??= ScreenCover.Prepare(active.IncomingArea ?? active.Area, below: active.Pictures[0], hiddenFromCapture: true);
+                    active.Incoming ??= ScreenCover.Prepare(active.Area, below: active.Pictures[0], hiddenFromCapture: true);
                 }
             }
 
@@ -940,7 +934,7 @@ public sealed class SlideAnimator : IDisposable
             ScreenCover? incoming = null;
             var prepared = active.Incoming;
             active.Incoming = null;
-            if (ScreenImage.Capture(active.IncomingArea ?? active.Area) is { } image)
+            if (ScreenImage.Capture(active.Area) is { } image)
             {
                 using (image)
                 {
@@ -1068,11 +1062,8 @@ public sealed class SlideAnimator : IDisposable
 
         public bool Fade { get; } = fade;
 
-        /// <summary>Gets the work area a swap's picture travels to; <see langword="null"/> when it slides.</summary>
+        /// <summary>Gets the monitor area a swap's picture travels to; <see langword="null"/> when it slides.</summary>
         public ScreenRect? TravelTo { get; init; }
-
-        /// <summary>Gets the area new desktops are captured from, when it isn't <see cref="Area"/> (same left and width).</summary>
-        public ScreenRect? IncomingArea { get; init; }
 
         /// <summary>Gets or sets the cover made ready for the new desktop's picture (transparent until shown).</summary>
         public ScreenCover? Incoming { get; set; }

@@ -207,20 +207,21 @@ low-level keyboard hook.
   §7), to removing a desktop (its windows stay on screen, merged into the desktop that takes its place), to switches an
   app's window asks for (§5.4: that window is already on screen), or while displays are settling or Deskswap is
   paused. Desktops with a full-screen window (a game or video) slide like any other, by choice; skipping or fading
-  them instead was tried and read as broken next to the other switches. When such a window is in front it hides the
-  taskbar, so on that monitor the whole screen slides rather than just the work area; one behind other windows leaves
-  the taskbar showing and gets the normal slide. Leaving it, the taskbar comes back with its own animation, so the new
-  desktop's picture leaves it out and it shows up in place. Some games may stutter for a moment as the slide passes
-  over them, or show a stale or black picture in it (§13).
-  - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
-    taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
-    off for the windows it hides and shows (turned back on right after), or the next step would catch them half
-    faded. Once it has landed (every hidden window gone, every shown one visible: apps do this asynchronously) and
-    the new desktop's windows have had a couple of frames to paint, it is captured from under the cover and both
-    pictures slide; at the end the new desktop's picture dissolves into the real desktop, so an app that repainted
-    meanwhile never pops. If the new desktop can't be captured, the old picture slides off on its own, uncovering
-    it. A swap needs no capture after the switch: its two pictures are the desktops that move. The indicator pill
-    appears with the switch, above the slide.
+  them instead was tried and read as broken next to the other switches. Some games may stutter for a moment as the
+  slide passes over them, or show a stale or black picture in it (§13).
+  - **The whole monitor slides, taskbar included.** Its buttons differ from desktop to desktop anyway. Keeping it in
+    place meant working out its place and size, auto-hide, which side it is on, and whether a full-screen window in
+    front hid it (then that monitor slid whole, and leaving one the taskbar came back with an animation of its own
+    that had to be left out of the picture); each was a case to get wrong, and a missed one (a browser's F11 full
+    screen) left a band standing still where the taskbar would be.
+  - **How:** right before the switch, each switching monitor is covered with a picture of itself. The switch then
+    happens underneath at full speed, with Windows' own show/hide fade turned off for the windows it hides and shows
+    (turned back on right after), or the next step would catch them half faded. Once it has landed (every hidden
+    window gone, every shown one visible: apps do this asynchronously) and the new desktop's windows have had a couple
+    of frames to paint, it is captured from under the cover and both pictures slide; at the end the new desktop's
+    picture dissolves into the real desktop, so an app that repainted meanwhile never pops. If the new desktop can't
+    be captured, the old picture slides off on its own, uncovering it. A swap needs no capture after the switch: its
+    two pictures are the desktops that move. The indicator pill appears with the switch, above the slide.
   - It never delays input, and the switch only by taking that picture (the same capture the overview's desktop cards
     use, §12). Slides never queue. A shortcut that switches the same monitor the same way again while it slides
     (pressed repeatedly or held) carries it on: the next desktop joins the end of the moving row and the slide

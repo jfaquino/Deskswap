@@ -516,10 +516,10 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// slide, the capture is card-sized as before and costs nothing more.
     /// </remarks>
     /// <returns>Card pictures still to cut out of slide pictures after the switch; the caller disposes them.</returns>
-    private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
+    private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides)
     {
         // The covers' windows are made on the slide thread while the pictures are taken.
-        var planned = PlanCovers(slides, wholeScreen);
+        var planned = PlanCovers(slides);
         if (planned.Count > 0)
         {
             Slides.Prepare([.. planned.Select(p => new CoverPlan(p.Area, p.TravelTo is not null))]);
@@ -587,7 +587,7 @@ internal sealed partial class DeskswapController : IOverviewActions
             {
                 if (pictures[i] is { } picture)
                 {
-                    covers.Add(new SlideCover(picture, planned[i].Direction, planned[i].TravelTo, planned[i].IncomingArea));
+                    covers.Add(new SlideCover(picture, planned[i].Direction, planned[i].TravelTo));
                 }
             }
 
