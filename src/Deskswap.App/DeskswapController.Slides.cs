@@ -261,14 +261,43 @@ internal sealed partial class DeskswapController
     }
 
     /// <summary>
+    /// The covers a switch's slides need, in the order they stack (later ones on top): a swap's desktop arriving under
+    /// the mouse, where the shortcut acted, crosses in front.
+    /// </summary>
+    private List<PlannedCover> PlanCovers(List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
+    {
+        var planned = new List<PlannedCover>();
+        foreach (var slide in slides)
+        {
+            // The work area, so the taskbar stays where it is while the desktop slides (unless a game covers it).
+            if (SlideArea(slide.Monitor, wholeScreen) is { } area)
+            {
+                // In a swap the desktop travels to the other monitor, if that one is covered too.
+                var travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other) ? SlideArea(other, wholeScreen) : null;
+                planned.Add(new PlannedCover(slide.Monitor, area, slide.Direction, travelTo, IncomingSlideArea(slide.Monitor, wholeScreen)));
+            }
+        }
+
+        var acting = _layout.MonitorUnderCursor()?.WorkArea;
+        return [.. planned.OrderBy(p => p.TravelTo is { } to && to == acting)];
+    }
+
+    /// <summary>
     /// Covers each sliding monitor's work area with its full-size picture, right before the switch, so the switch
     /// happens underneath. The covers take their own references to the pictures.
     /// </summary>
-    private void CoverForSlides(List<SlideCover> covers)
+    /// <param name="covers">The pictures, in the order they stack.</param>
+    /// <param name="prepared">Whether covers were prepared for this switch (they are removed if none is used).</param>
+    private void CoverForSlides(List<SlideCover> covers, bool prepared)
     {
         _coveredMonitors = 0;
         if (covers.Count == 0)
         {
+            if (prepared)
+            {
+                _slideAnimator?.Cover(covers); // Takes away the covers prepared for pictures that couldn't be taken.
+            }
+
             return;
         }
 
@@ -324,6 +353,14 @@ internal sealed partial class DeskswapController
             _slideAnimator.Start(changes.Hide, changes.Show);
         }
     }
+
+    /// <summary>A cover a switch's slide needs, planned before its picture is taken.</summary>
+    /// <param name="Monitor">The monitor.</param>
+    /// <param name="Area">The area it covers, and its picture's.</param>
+    /// <param name="Direction">Which way it slides.</param>
+    /// <param name="TravelTo">In a swap, the area of the monitor it travels to.</param>
+    /// <param name="IncomingArea">The area to capture the new desktop from, when it isn't <paramref name="Area"/>.</param>
+    private sealed record PlannedCover(MonitorId Monitor, ScreenRect Area, SlideDirection Direction, ScreenRect? TravelTo, ScreenRect? IncomingArea);
 
     /// <summary>The monitors a full-screen window in front is leaving, and those one is arriving on.</summary>
     /// <param name="Leaving">Monitors whose full-screen window in use the switch hides.</param>

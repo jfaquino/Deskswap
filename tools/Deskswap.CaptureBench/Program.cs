@@ -402,44 +402,58 @@ internal static class Program
 
     private static void Slides(IReadOnlyList<DisplayMonitor> monitors, int n)
     {
-        Console.WriteLine("Before the switch, as Deskswap does it: pictures, then covers on the slide thread (ms):");
+        Console.WriteLine("Before the switch, as Deskswap does it: covers prepared on the slide thread while the pictures are taken, then covered (ms):");
         Header();
         using var slides = new SlideAnimator(ui: null);
-        foreach (var monitor in monitors)
+        foreach (bool keep in new[] { true, false })
         {
-            var (pictures, covers, total) = MeasureSlide(slides, n, [monitor.WorkArea], swap: false);
-            string size = $"{monitor.WorkArea.Width}x{monitor.WorkArea.Height}";
-            Row(size, "one monitor: pictures", pictures);
-            Row(size, "one monitor: covers", covers);
-            Row(size, "one monitor: total", total);
+            string when = keep ? "in a burst" : "first after idle";
+            foreach (var monitor in monitors)
+            {
+                var (pictures, covers, total) = MeasureSlide(slides, n, [monitor.WorkArea], swap: false, keep);
+                string size = $"{monitor.WorkArea.Width}x{monitor.WorkArea.Height}";
+                Row(size, $"one monitor, {when}: pictures", pictures);
+                Row(size, $"one monitor, {when}: covers", covers);
+                Row(size, $"one monitor, {when}: total", total);
+            }
+
+            if (monitors.Count >= 2)
+            {
+                var areas = monitors.Take(2).Select(m => m.WorkArea).ToList();
+                var (pictures, covers, total) = MeasureSlide(slides, n, areas, swap: true, keep);
+                string size = string.Join('+', areas.Select(a => $"{a.Width}x{a.Height}"));
+                Row(size, $"swap, {when}: pictures", pictures);
+                Row(size, $"swap, {when}: covers", covers);
+                Row(size, $"swap, {when}: total", total);
+            }
         }
 
-        if (monitors.Count >= 2)
-        {
-            var areas = monitors.Take(2).Select(m => m.WorkArea).ToList();
-            var (pictures, covers, total) = MeasureSlide(slides, n, areas, swap: true);
-            string size = string.Join('+', areas.Select(a => $"{a.Width}x{a.Height}"));
-            Row(size, "swap: pictures", pictures);
-            Row(size, "swap: covers", covers);
-            Row(size, "swap: total", total);
-        }
-
+        ScreenImage.ReleaseKeptMemory();
         Console.WriteLine();
     }
 
+    /// <summary>
+    /// Deskswap's path before a switch, n times: prepare the covers, take the pictures, cover. With
+    /// <paramref name="keep"/> false, the memory kept from the last slide is freed first, as after 10 s idle.
+    /// </summary>
     private static (List<double> Pictures, List<double> Covers, List<double> Total) MeasureSlide(
-        SlideAnimator slides, int n, List<ScreenRect> areas, bool swap)
+        SlideAnimator slides, int n, List<ScreenRect> areas, bool swap, bool keep)
     {
         var pictures = new List<double>();
         var covers = new List<double>();
         var total = new List<double>();
         for (int i = -3; i < n; i++) // A few runs to warm up first.
         {
-            // Like Deskswap: nothing of its own on screen when it captures.
+            if (!keep)
+            {
+                ScreenImage.ReleaseKeptMemory();
+            }
+
             _ = PInvoke.DwmFlush();
             _ = PInvoke.DwmFlush();
             long start = Stopwatch.GetTimestamp();
-            var images = areas.Select(ScreenImage.Capture).ToList();
+            slides.Prepare([.. areas.Select(a => new CoverPlan(a, swap))]);
+            var images = ScreenImage.CaptureAll(areas, out _);
             long captured = Stopwatch.GetTimestamp();
             var requests = images.Select((image, index) => new SlideCover(
                 image!,
@@ -453,9 +467,9 @@ internal static class Program
             }
 
             slides.FinishAll();
-            if (shown != areas.Count)
+            if (shown != areas.Count || slides.LastCoverCost.Prepared != areas.Count)
             {
-                Console.WriteLine($"  (run {i}: {shown} of {areas.Count} covers shown)");
+                Console.WriteLine($"  (run {i}: {shown} of {areas.Count} covers shown, {slides.LastCoverCost.Prepared} prepared)");
             }
 
             if (i >= 0)
@@ -469,7 +483,7 @@ internal static class Program
         return (pictures, covers, total);
     }
 
-    /// <summary>Puts four small windows on screen for a moment and reads them back with each capture path.</summary>
+    /// <summary>Puts a few small windows on screen for a moment and reads them back with each capture path.</summary>
     private static void Check(ScreenRect area)
     {
         Console.WriteLine("What a capture sees (a few small colored squares appear at the top left for a moment):");
@@ -481,6 +495,7 @@ internal static class Program
             ("per-pixel layered window (like WPF with transparency)", 0x20C040, TestWindowKind.LayeredPerPixel, false),
             ("per-pixel layered window hidden from capture (like an indicator)", 0xE0A020, TestWindowKind.LayeredPerPixel, true),
             ("layered window hidden from capture (like a slide cover)", 0x20E0E0, TestWindowKind.LayeredAlpha, true),
+            ("layered window at alpha 0, not hidden (like a cover prepared ahead)", 0xF0F0F0, TestWindowKind.LayeredInvisible, false),
         };
         var windows = new List<TestWindow>();
         try
@@ -504,7 +519,7 @@ internal static class Program
                 int y = area.Top + 40 + (Size / 2);
                 uint with = Gdi.PixelAt(captureArea, x, y, captureBlt: true);
                 uint without = Gdi.PixelAt(captureArea, x, y, captureBlt: false);
-                string expected = cases[i].Hidden ? "left out" : "seen";
+                string expected = cases[i].Hidden || cases[i].Kind == TestWindowKind.LayeredInvisible ? "left out" : "seen";
                 Console.WriteLine(
                     $"  {cases[i].Name}: expected {expected}; CAPTUREBLT {Seen(with, cases[i].Rgb)}, plain SRCCOPY {Seen(without, cases[i].Rgb)}");
             }

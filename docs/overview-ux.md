@@ -392,7 +392,11 @@ All durations halve to fades if Windows "Animation effects" is off.
   place too, so a work-area slide left its bottom edge standing still; indicators left out of it, as for any
   snapshot) and covers that area with it: a plain Win32
   window, topmost, click-through, never activated, painted once before it becomes visible, so there is no frame
-  without it. The switch happens underneath; the cover then moves aside each frame and is cut off at the work area's
+  without it. To keep that short, the cover's window is made on the slide thread while the picture is taken and waits
+  at alpha 0 (invisible, to the screen and to captures), so only painting it and making it opaque are left once the
+  picture is there; all switching monitors are read at once (a swap's two in one read of the screen); and no frame is
+  awaited before the read, because a GDI read of the screen already reflects a window just hidden, destroyed or left
+  out of captures (`tools/Deskswap.CaptureBench`, design §12). The switch happens underneath; the cover then moves aside each frame and is cut off at the work area's
   edge (a window region), so nothing spills onto a neighbouring monitor, and the compositor just moves it (no
   redrawing). Covers live on a thread of their own paced by `DwmFlush`, like the previews above, so the switch's own
   work on the UI thread can't make them stutter. After the switch, that thread waits for it to land (hiding and
@@ -405,7 +409,7 @@ All durations halve to fades if Windows "Animation effects" is off.
   (`DWMWA_TRANSITIONS_FORCEDISABLED`) is turned off for the windows the switch hides and shows, and on the covers
   themselves; without that the capture caught old windows fading out over the new ones. It is turned back on once the
   new desktop is captured (assuming the app hadn't turned it off itself, which apps rarely do). A swap's pictures
-  instead travel, uncut, from one monitor to the other over a black backdrop on each (removed the moment they land, or
+  instead travel, uncut, from one monitor to the other over a black backdrop on each (made just after the switch, while the pictures still hide it, and removed the moment they land, or
   the dissolve would dim through black); nothing is captured after a swap, because relocated windows are still
   rescaling and repainting for a moment. Each monitor's pictures form a row with a scroll position: a shortcut
   pressed the same way again keeps the row (no new cover before the switch; the outgoing capture is card-sized, only
@@ -413,12 +417,18 @@ All durations halve to fades if Windows "Animation effects" is off.
   new desktop and adds it to the end, and the row heads there from where it is, starting at speed; pictures scrolled
   past are released. Before this, every press took the slide off the screen at once: tapping or holding an arrow
   showed a string of half-started slides. A first version only slid the old picture off, uncovering the real desktop:
-  it was quicker to start, but read as a flash rather than a slide. The pictures are native memory (a 4K monitor is about 33 MB each), freed the moment the
-  slide ends or is cut short, never kept between switches; the desktop cards' window pictures are cut from a
+  it was quicker to start, but read as a flash rather than a slide. The pictures are native memory (a 4K monitor is about 33 MB each), released the moment the
+  slide ends or is cut short into a small pool of buffers (at most 3, two per size) that the next switch reuses
+  instead of allocating again; the pool is freed 10 s after its last use, on a display change, on pause and on exit,
+  so an idle Deskswap holds none of them. The new desktop's picture after the switch is taken into a cover made ahead
+  too, while the switch lands. The desktop cards' window pictures are cut from a
   card-sized copy of the old one after the switch, so no extra capture before the switch. Each slide logs its frame
   times like the other animations ("Desktop slide: …"), how long after the switch the new desktop was captured and
-  how long that took, and what the slide cost before the switch (pictures and covers, in ms). Deskswap's own
-  snapshots never include a cover: they take it off the screen first and wait for the next frame. Screenshots and
+  how long that took, and what the slide cost before the switch, from the key press to the switch landing: queue,
+  preparation, pictures (screen read, buffers, card pictures), covers (slide thread, painting, how many were made
+  ahead), then the switch itself ("Before the switch: covered … ms after the key (…); switch applied … ms later"). Deskswap's own
+  snapshots never include a cover: they take it off the screen first (or, for a slide carrying on, it is left out of
+  captures). Screenshots and
   recordings don't see a slide's covers (they see the real desktop under it); they do see a swap's.
 - Overview windows belong to Deskswap's process, so they are never managed as desktop windows.
 

@@ -20,9 +20,6 @@ internal sealed class SwitchTiming
     /// <summary>Gets or sets when the slides were planned and the pictures were about to be taken.</summary>
     public long Planned { get; set; }
 
-    /// <summary>Gets or sets how long Deskswap waited for the compositor before capturing, in ms.</summary>
-    public double CompositorWaitMs { get; set; }
-
     /// <summary>Gets or sets what the full-size pictures cost.</summary>
     public CaptureCost Capture { get; set; }
 
@@ -51,8 +48,8 @@ internal sealed class SwitchTiming
         long from = Pressed != 0 ? Pressed : Started;
         text.Append(culture, $"Before the switch: covered {Ms(from, Covered):0.0} ms after the {(Pressed != 0 ? "key" : "command")}");
         text.Append(culture, $" (queue {Ms(Pressed, Started):0.0}, prepare {Ms(Started, Planned):0.0}");
-        text.Append(culture, $", pictures {Ms(Planned, Captured):0.0} [wait {CompositorWaitMs:0.0}, capture {Capture.CopyMs:0.0} in {Capture.Captures}, buffers {Capture.AllocateMs:0.0} ({Capture.BuffersReused} reused), cards {CardPicturesMs:0.0}]");
-        text.Append(culture, $", covers {Ms(Captured, Covered):0.0} [slide thread {Covers.QueuedMs:0.0} to start, {Covers.WorkMs:0.0} to cover; windows {Covers.Created} new, {Covers.Reused} reused]");
+        text.Append(culture, $", pictures {Ms(Planned, Captured):0.0} [screen {Capture.CopyMs:0.0} in {Capture.Captures} reads, buffers {Capture.AllocateMs:0.0} ({Capture.BuffersReused} reused), cards {CardPicturesMs:0.0}]");
+        text.Append(culture, $", covers {Ms(Captured, Covered):0.0} [slide thread {Covers.QueuedMs:0.0} to start, {Covers.WorkMs:0.0} to cover; {Covers.Prepared} prepared ahead, {Covers.Created} made then]");
         text.Append(culture, $"; {monitors} monitors); switch applied {Ms(Covered, Applied):0.0} ms later, {Ms(from, Applied):0.0} ms after the {(Pressed != 0 ? "key" : "command")}.");
         return text.ToString();
 

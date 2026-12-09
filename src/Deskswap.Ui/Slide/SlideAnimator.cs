@@ -22,9 +22,14 @@ public sealed record SlideCover(ScreenImage Image, SlideDirection Direction, Scr
 /// <summary>What putting up the covers before a switch cost, for the log (design §12).</summary>
 /// <param name="QueuedMs">How long the slide thread took to start on it, in ms.</param>
 /// <param name="WorkMs">How long it took there to put the covers on screen, in ms.</param>
-/// <param name="Created">How many windows it had to create.</param>
-/// <param name="Reused">How many windows it reused.</param>
-public readonly record struct CoverCost(double QueuedMs, double WorkMs, int Created, int Reused);
+/// <param name="Prepared">How many covers were made ahead, while the pictures were taken (<see cref="SlideAnimator.Prepare"/>).</param>
+/// <param name="Created">How many covers had to be made then.</param>
+public readonly record struct CoverCost(double QueuedMs, double WorkMs, int Prepared, int Created);
+
+/// <summary>A cover about to be needed, to get ready while its picture is taken.</summary>
+/// <param name="Area">The area it will cover: the picture's.</param>
+/// <param name="Travels">Whether its picture travels to another monitor (a swap) rather than sliding.</param>
+public readonly record struct CoverPlan(ScreenRect Area, bool Travels);
 
 /// <summary>A monitor about to switch again while it slides: its slide may carry on instead of starting over.</summary>
 /// <param name="Area">The monitor's work area.</param>
@@ -38,7 +43,8 @@ public readonly record struct SlideContinuation(ScreenRect Area, SlideDirection 
 /// <remarks>
 /// <para>
 /// Before the switch, each switching monitor is covered with its own picture (<see cref="Cover"/>), so the switch
-/// happens underneath at full speed. After it (<see cref="Start"/>), the new desktop is given a couple of frames to
+/// happens underneath at full speed. The covers' windows are made while the pictures are taken (<see cref="Prepare"/>),
+/// so covering only paints them. After it (<see cref="Start"/>), the new desktop is given a couple of frames to
 /// paint, then captured from under the covers (they are left out of captures) and shown beside the old picture; both
 /// then slide together. The caller turns off Windows' own fade of the windows it hides and shows for the switch, or the
 /// capture would catch them half faded. Once in place, the new desktop's picture dissolves into the real desktop
@@ -100,11 +106,14 @@ public sealed class SlideAnimator : IDisposable
     private readonly AutoResetEvent _wake = new(initialState: false);
     private readonly SynchronizationContext? _ui;
     private readonly List<Active> _active = []; // Slide thread only.
+    private readonly List<(CoverPlan Plan, ScreenCover Cover, long PreparedAt)> _prepared = []; // Slide thread only.
     private FrameTiming _timing = new(); // Slide thread only.
     private string? _captureNote; // Slide thread only.
     private int _carriedOn; // Slide thread only: switches that carried a slide on, for the log.
     private Thread? _thread;
     private volatile int _onScreen;
+    private volatile int _preparedCount;
+    private int _preparing;
     private volatile bool _awaitingCapture;
     private volatile bool _stopping;
     private bool _disposed;
@@ -152,11 +161,13 @@ public sealed class SlideAnimator : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (covers.Count == 0)
         {
+            FinishPrepared();
             return 0;
         }
 
         bool fade = !CapturesNewDesktop; // Reduced motion (overview-ux.md §7, §8).
         int shown = 0;
+        int prepared = 0;
         int created = 0;
         long asked = Stopwatch.GetTimestamp();
         long started = 0;
@@ -165,42 +176,44 @@ public sealed class SlideAnimator : IDisposable
         {
             long now = Stopwatch.GetTimestamp();
             started = now;
-            ScreenCover? lowestTraveller = null;
-            var travellers = new List<Active>();
             foreach (var request in covers)
             {
                 var travelTo = fade ? null : request.TravelTo;
 
                 // Left out of captures, so the new desktop can be captured from under it. Not changed later in the
                 // slide: changing it can make the window blink. A swap's pictures capture nothing.
-                if (ScreenCover.Show(request.Image, hiddenFromCapture: !fade && travelTo is null) is { } cover)
+                bool hidden = !fade && travelTo is null;
+                ScreenCover? cover = TakePrepared(new CoverPlan(request.Image.Source, travelTo is not null));
+                if (cover is not null && cover.Show(request.Image))
                 {
-                    var active = new Active(cover, request.Direction, fade, now)
+                    prepared++;
+                }
+                else
+                {
+                    // Made now, on top. So that the covers still stack in the order asked (a swap's stage goes under
+                    // the first), the prepared ones that would have gone above it are dropped too.
+                    cover?.Dispose();
+                    DisposePrepared();
+                    cover = ScreenCover.Show(request.Image, hiddenFromCapture: hidden);
+                    created += cover is null ? 0 : 1;
+                }
+
+                if (cover is not null)
+                {
+                    _active.Add(new Active(cover, request.Direction, fade, now)
                     {
                         TravelTo = travelTo,
                         IncomingArea = request.IncomingArea,
-                        AwaitingCapture = !fade && travelTo is null,
+                        AwaitingCapture = hidden,
                         AwaitingSince = now,
-                    };
-                    _active.Add(active);
+                    });
                     shown++;
-                    created++;
-                    if (travelTo is not null)
-                    {
-                        lowestTraveller ??= cover;
-                        travellers.Add(active);
-                    }
                 }
             }
 
-            // The stage under the travelling pictures, below all of them (later covers go on top), so it never shows
-            // before they do.
-            foreach (var active in travellers)
-            {
-                active.Backdrop = ScreenCover.ShowBackdrop(active.Area, below: lowestTraveller);
-                created += active.Backdrop is null ? 0 : 1;
-            }
-
+            // A swap's black stage goes up once the switch has started (Start): until the pictures move it is hidden
+            // under them, so it needn't delay the switch.
+            DisposePrepared();
             _onScreen = _active.Count;
             UpdateAwaitingCapture();
             finished = Stopwatch.GetTimestamp();
@@ -210,9 +223,86 @@ public sealed class SlideAnimator : IDisposable
             : new CoverCost(
                 Stopwatch.GetElapsedTime(asked, started).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds,
-                created,
-                Reused: 0);
+                prepared,
+                created);
         return done ? shown : 0;
+    }
+
+    /// <summary>
+    /// Gets covers ready for the pictures about to be taken, on the slide thread while the UI thread captures the
+    /// screen (design §12): each window is made and put in place, transparent, so <see cref="Cover"/> only has to paint
+    /// it. Returns at once. Covers not used by the next <see cref="Cover"/> are removed then, or by
+    /// <see cref="FinishAll"/>, or within a second.
+    /// </summary>
+    /// <param name="plans">The covers to come, in the order <see cref="Cover"/> will get them (later ones on top).</param>
+    public void Prepare(IReadOnlyList<CoverPlan> plans)
+    {
+        ArgumentNullException.ThrowIfNull(plans);
+        if (_disposed || plans.Count == 0)
+        {
+            return;
+        }
+
+        bool fade = !CapturesNewDesktop;
+        Interlocked.Increment(ref _preparing);
+        Post(() =>
+        {
+            try
+            {
+                DisposePrepared(); // Any left from a switch that never covered.
+                long now = Stopwatch.GetTimestamp();
+                foreach (var plan in plans)
+                {
+                    var travels = plan.Travels && !fade;
+                    if (ScreenCover.Prepare(plan.Area, hiddenFromCapture: !fade && !travels) is { } cover)
+                    {
+                        _prepared.Add((plan with { Travels = travels }, cover, now));
+                    }
+                }
+
+                _preparedCount = _prepared.Count;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _preparing);
+            }
+        });
+    }
+
+    /// <summary>Removes covers prepared for a switch that won't cover after all (none of its monitors slide).</summary>
+    private void FinishPrepared()
+    {
+        if (Volatile.Read(ref _preparing) > 0 || _preparedCount > 0)
+        {
+            Run(DisposePrepared);
+        }
+    }
+
+    /// <summary>Takes the first prepared cover for a plan, if there is one. Slide thread only.</summary>
+    private ScreenCover? TakePrepared(CoverPlan plan)
+    {
+        int index = _prepared.FindIndex(p => p.Plan == plan);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var cover = _prepared[index].Cover;
+        _prepared.RemoveAt(index);
+        _preparedCount = _prepared.Count;
+        return cover;
+    }
+
+    /// <summary>Removes the covers prepared and not used. Slide thread only.</summary>
+    private void DisposePrepared()
+    {
+        foreach (var (_, cover, _) in _prepared)
+        {
+            cover.Dispose();
+        }
+
+        _prepared.Clear();
+        _preparedCount = 0;
     }
 
     /// <summary>
@@ -285,10 +375,26 @@ public sealed class SlideAnimator : IDisposable
         Post(() =>
         {
             long now = Stopwatch.GetTimestamp();
-            foreach (var active in _active.Where(a => a.StartedAt == 0))
+            var starting = _active.Where(a => a.StartedAt == 0).ToList();
+            foreach (var active in starting)
             {
                 active.StartedAt = now;
                 active.Landing = landing;
+
+                // The new desktop's cover, ready (transparent, under the old picture) while the switch lands. Only
+                // while the row stands still: making a window can take longer than a frame.
+                if (active.AwaitingCapture && active.MotionStart == 0 && active.To == active.Position)
+                {
+                    active.Incoming ??= ScreenCover.Prepare(active.IncomingArea ?? active.Area, below: active.Pictures[0], hiddenFromCapture: true);
+                }
+            }
+
+            // A swap's black stage, below all its travelling pictures (the first one is the lowest): hidden under them
+            // until they move, so it goes up now rather than before the switch.
+            var travellers = starting.Where(a => a.TravelTo is not null && a.Backdrop is null).ToList();
+            foreach (var active in travellers)
+            {
+                active.Backdrop = ScreenCover.ShowBackdrop(active.Area, below: travellers[0].Pictures[0]);
             }
         });
     }
@@ -306,7 +412,7 @@ public sealed class SlideAnimator : IDisposable
             pending = _commands.Count > 0;
         }
 
-        if (_disposed || (!IsActive && !pending))
+        if (_disposed || (!IsActive && !pending && _preparedCount == 0 && Volatile.Read(ref _preparing) == 0))
         {
             return false;
         }
@@ -316,6 +422,7 @@ public sealed class SlideAnimator : IDisposable
         {
             any = _active.Count > 0;
             RemoveAll();
+            DisposePrepared();
         });
         return any;
     }
@@ -379,9 +486,10 @@ public sealed class SlideAnimator : IDisposable
             try
             {
                 RunCommands();
+                ExpirePrepared();
                 if (_active.Count == 0)
                 {
-                    _wake.WaitOne();
+                    _wake.WaitOne(_prepared.Count > 0 ? TimeSpan.FromMilliseconds(MaxCoveredMs) : Timeout.InfiniteTimeSpan);
                     continue;
                 }
 
@@ -413,11 +521,22 @@ public sealed class SlideAnimator : IDisposable
 #pragma warning restore CA1031
             {
                 RemoveAll();
+                DisposePrepared();
                 _ui?.Post(_ => Failed?.Invoke(this, ex), null);
             }
         }
 
         RemoveAll();
+        DisposePrepared();
+    }
+
+    /// <summary>Removes prepared covers whose switch never came (it failed, or covered nothing).</summary>
+    private void ExpirePrepared()
+    {
+        if (_prepared.Count > 0 && Stopwatch.GetElapsedTime(_prepared[0].PreparedAt).TotalMilliseconds >= MaxCoveredMs)
+        {
+            DisposePrepared();
+        }
     }
 
     private void RunCommands()
@@ -638,18 +757,27 @@ public sealed class SlideAnimator : IDisposable
         {
             active.AwaitingCapture = false;
             ScreenCover? incoming = null;
+            var prepared = active.Incoming;
+            active.Incoming = null;
             if (ScreenImage.Capture(active.IncomingArea ?? active.Area) is { } image)
             {
                 using (image)
                 {
                     active.DropPassedPictures();
-                    incoming = ScreenCover.Show(
-                        image,
-                        active.OffsetOf(active.Pictures.Count),
-                        below: active.Pictures[0],
-                        hiddenFromCapture: true);
+                    int offset = active.OffsetOf(active.Pictures.Count);
+                    if (prepared is not null && prepared.Area == image.Source && prepared.Show(image, offset))
+                    {
+                        incoming = prepared;
+                        prepared = null;
+                    }
+                    else
+                    {
+                        incoming = ScreenCover.Show(image, offset, below: active.Pictures[0], hiddenFromCapture: true);
+                    }
                 }
             }
+
+            prepared?.Dispose();
 
             if (incoming is not null)
             {
@@ -761,6 +889,9 @@ public sealed class SlideAnimator : IDisposable
 
         /// <summary>Gets the area new desktops are captured from, when it isn't <see cref="Area"/> (same left and width).</summary>
         public ScreenRect? IncomingArea { get; init; }
+
+        /// <summary>Gets or sets the cover made ready for the new desktop's picture (transparent until shown).</summary>
+        public ScreenCover? Incoming { get; set; }
 
         /// <summary>Gets or sets the black stage under a swap's picture, over the monitor it leaves.</summary>
         public ScreenCover? Backdrop { get; set; }
@@ -880,6 +1011,8 @@ public sealed class SlideAnimator : IDisposable
 
         public void Dispose()
         {
+            Incoming?.Dispose();
+            Incoming = null;
             Backdrop?.Dispose();
             foreach (var picture in Pictures)
             {

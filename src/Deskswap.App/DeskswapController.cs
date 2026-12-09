@@ -249,6 +249,7 @@ internal sealed partial class DeskswapController : IDisposable
         }
 
         FinishSlides();
+        ScreenImage.ReleaseKeptMemory(); // No slide while paused: the memory kept for the next one goes now.
         CloseOverviewNow();
         SaveLayout();
         int shown = _applier.ShowAll();
@@ -277,6 +278,7 @@ internal sealed partial class DeskswapController : IDisposable
     public void Shutdown()
     {
         FinishSlides();
+        ScreenImage.ReleaseKeptMemory();
         _overview?.Dispose();
         _overview = null;
         _windowEvents.Dispose();
@@ -335,6 +337,7 @@ internal sealed partial class DeskswapController : IDisposable
     {
         _lastDisplaySignature = MonitorLayout.ReadDisplaySignature();
         FinishSlides(); // Covers and overview windows belong to the old layout.
+        ScreenImage.ReleaseKeptMemory(); // Kept for the old sizes.
         CloseOverviewNow();
         if (!_displaysSettling)
         {

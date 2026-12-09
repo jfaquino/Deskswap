@@ -343,10 +343,26 @@ a `schemaVersion`.
 - No disk writes while idle. Live thumbnails only while the overview is open; the one exception is a small
   in-memory snapshot of a monitor taken right before its desktop is hidden (overview-ux.md §9). With the slide
   animation (§6.2) that snapshot is full size, held in memory only for the slide (about 400 ms), and the desktop
-  cards' pictures are cut from it after the switch, so it is still one capture before the switch. The new desktop's
+  cards' pictures are cut from it after the switch, so it is still one capture before the switch. Its buffer goes
+  back to a small pool (at most 3, two per size), freed 10 s after its last use, on a display change, on pause and
+  on exit, so a run of switches doesn't allocate a full-size picture each time. The new desktop's
   picture is captured once after the switch, on the slide's own thread, so it never delays it. (Capturing it again
   and again while it slid in was tried: each screen capture stalls the compositor, and the slide dropped from about
   44 frames to 14.)
+- **The slide's cost before the switch** (key pressed to cover up), measured with `tools/Deskswap.CaptureBench` on
+  two 1080p monitors: about 28–30 ms for one monitor (was 35–36) and 48–50 ms for a swap (was 85). Nearly all of it
+  is the screen read: a GDI read waits about 8 ms for the compositor and copies about 16 ms per 1080p monitor, so a
+  4K monitor costs about 70 ms. To get there:
+  - all sliding monitors are read at once (one wait; side-by-side monitors in one read when that reads at most 10%
+    more pixels);
+  - no wait for a frame first, since a read already reflects a window just hidden, destroyed or left out of captures;
+  - the covers' windows are made on the slide thread while the pictures are taken, at alpha 0 (invisible to
+    captures), so only painting them is left (about 3 ms per 1080p monitor);
+  - a swap's black backdrops are made after the switch, while the pictures still hide them.
+  Desktop Duplication (DXGI) reads a frame in 3–9 ms, but its frame lags the screen by about 30 ms even after waiting
+  for one. It would put a just-hidden indicator or a slide's own cover in the picture. It also costs a 250–300 ms
+  device and about 40 MB, so it isn't used. The log line ("Before the switch: covered X ms after the key (…); switch
+  applied X ms later, Y ms after the key") breaks this down on every switch.
 - Hook callbacks only enqueue work. All processing happens on the UI thread.
 
 ## 13. Edge-case checklist

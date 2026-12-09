@@ -94,6 +94,60 @@ internal static unsafe class CoverProbe
         PInvoke.DestroyWindow(reused);
         row("reused window: total", again);
 
+        // Reused, but parked at 1x1 while hidden so it holds no full-size surface.
+        var parked = Create(ScreenRect.FromSize(area.Left, area.Top, 1, 1));
+        _ = PInvoke.SetWindowDisplayAffinity(parked, WINDOW_DISPLAY_AFFINITY.WDA_EXCLUDEFROMCAPTURE);
+        var fromParked = new List<double>();
+        for (int i = -3; i < n; i++)
+        {
+            _ = PInvoke.DwmFlush();
+            long start = Stopwatch.GetTimestamp();
+            _ = PInvoke.SetLayeredWindowAttributes(parked, default, 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+            Show(parked, area);
+            _ = PInvoke.RedrawWindow(parked, null, HRGN.Null, REDRAW_WINDOW_FLAGS.RDW_INVALIDATE | REDRAW_WINDOW_FLAGS.RDW_UPDATENOW);
+            _ = PInvoke.GdiFlush();
+            Clip(parked, area);
+            _ = PInvoke.SetLayeredWindowAttributes(parked, default, 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+            if (i >= 0)
+            {
+                fromParked.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+
+            Pump();
+            _ = PInvoke.SetWindowPos(parked, HWND.Null, area.Left, area.Top, 1, 1, SET_WINDOW_POS_FLAGS.SWP_HIDEWINDOW | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+            _ = PInvoke.SetWindowRgn(parked, HRGN.Null, false);
+        }
+
+        PInvoke.DestroyWindow(parked);
+        row("reused window parked at 1x1: total", fromParked);
+
+        // Prepared ahead (shown at alpha 0 while the picture is taken): what is left once the picture is there.
+        var prepared = Create(area);
+        _ = PInvoke.SetWindowDisplayAffinity(prepared, WINDOW_DISPLAY_AFFINITY.WDA_EXCLUDEFROMCAPTURE);
+        var afterPrepare = new List<double>();
+        for (int i = -3; i < n; i++)
+        {
+            _ = PInvoke.SetLayeredWindowAttributes(prepared, default, 0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+            _ = PInvoke.SetWindowRgn(prepared, HRGN.Null, false);
+            Show(prepared, area);
+            _ = PInvoke.DwmFlush();
+            long start = Stopwatch.GetTimestamp();
+            _ = PInvoke.RedrawWindow(prepared, null, HRGN.Null, REDRAW_WINDOW_FLAGS.RDW_INVALIDATE | REDRAW_WINDOW_FLAGS.RDW_UPDATENOW);
+            _ = PInvoke.GdiFlush();
+            Clip(prepared, area);
+            _ = PInvoke.SetLayeredWindowAttributes(prepared, default, 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+            if (i >= 0)
+            {
+                afterPrepare.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+
+            Pump();
+            _ = PInvoke.SetWindowPos(prepared, HWND.Null, 0, 0, 0, 0, SET_WINDOW_POS_FLAGS.SWP_HIDEWINDOW | SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        }
+
+        PInvoke.DestroyWindow(prepared);
+        row("prepared at alpha 0: paint + clip + alpha", afterPrepare);
+
         // UpdateLayeredWindow: the picture handed over in one call, no WM_PAINT.
         var ulw = new List<double>();
         for (int i = -3; i < n; i++)

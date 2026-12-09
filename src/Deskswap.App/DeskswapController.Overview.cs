@@ -507,7 +507,8 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// Takes a picture of each monitor whose desktop is about to be hidden and keeps each of its windows' part, for
     /// that desktop's card in the overview (overview-ux.md §9); and covers each monitor that slides with its picture
     /// (design §6.2). Call before applying changes. Monitors under the overview keep the pictures taken as it opened;
-    /// indicators on screen are left out of the capture, and a slide still on screen is taken away first.
+    /// indicators on screen are left out of the capture, and a slide still on screen is taken away first (or carries on,
+    /// left out of captures).
     /// </summary>
     /// <remarks>
     /// One capture serves both: a sliding monitor's picture is full size, and the card pictures are cut from a smaller
@@ -517,6 +518,13 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <returns>Card pictures still to cut out of slide pictures after the switch; the caller disposes them.</returns>
     private List<PendingPictures> CaptureOutgoingDesktops(PoolChanges changes, List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
     {
+        // The covers' windows are made on the slide thread while the pictures are taken.
+        var planned = PlanCovers(slides, wholeScreen);
+        if (planned.Count > 0)
+        {
+            Slides.Prepare([.. planned.Select(p => new CoverPlan(p.Area, p.TravelTo is not null))]);
+        }
+
         var pending = new List<PendingPictures>();
         PictureWindowsMovedAlone(changes);
         var forCards = changes.Hide.Count == 0 ? [] : _layout.Monitors
@@ -524,64 +532,48 @@ internal sealed partial class DeskswapController : IOverviewActions
                 && _lastShown.TryGetValue(m.Id, out var before) && before != _pool.GetShownDesktop(m.Id))
             .Select(m => m.Id)
             .ToHashSet();
-        var monitors = _layout.Monitors.Where(m => forCards.Contains(m.Id) || slides.Exists(s => s.Monitor == m.Id)).ToList();
-        if (monitors.Count == 0)
+        if (forCards.Count == 0 && planned.Count == 0)
         {
             return pending;
         }
 
-        var covers = new List<SlideCover>(); // Slides still on screen carry on or are gone (Apply); either way, out of captures.
-        var timing = slides.Count > 0 ? _switchTiming : null;
-        if (timing is not null)
-        {
-            timing.Planned = Stopwatch.GetTimestamp();
-        }
+        var timing = planned.Count > 0 ? _switchTiming : null;
+        timing?.Planned = Stopwatch.GetTimestamp();
+        IReadOnlyList<ScreenImage?> pictures = [];
 
-        // Only for this snapshot: screenshots and recordings still see the indicators.
+        // Only for this snapshot: screenshots and recordings still see the indicators. No need to wait for a frame
+        // after this, or after a slide was taken off the screen: a read of the screen already reflects both (§9).
         bool hidIndicators = _indicators.SetHiddenFromCapture(true);
         try
         {
-            if (hidIndicators || CoverMayBeOnScreen)
-            {
-                long waiting = Stopwatch.GetTimestamp();
-                ScreenCapture.WaitForCompositor();
-                timing?.CompositorWaitMs = Stopwatch.GetElapsedTime(waiting).TotalMilliseconds;
-            }
+            // All sliding monitors at once, so they show the same moment (a swap's two in one read of the screen).
+            pictures = ScreenImage.CaptureAll([.. planned.Select(p => p.Area)], out var cost);
+            timing?.Capture = cost;
 
             var hiding = changes.Hide.ToHashSet();
-            foreach (var monitor in monitors)
+            foreach (var monitor in _layout.Monitors.Where(m => forCards.Contains(m.Id)))
             {
-                var windows = forCards.Contains(monitor.Id)
-                    ? WindowFrames(hiding.Where(w => _layout.MonitorOf((nint)w.Handle)?.Id == monitor.Id))
-                    : [];
-
-                // The work area, so the taskbar stays where it is while the desktop slides (unless a game covers it).
-                var slide = slides.Find(s => s.Monitor == monitor.Id);
-                CaptureCost cost = default;
-                if (slide is not null && SlideArea(monitor.Id, wholeScreen) is { } area && ScreenImage.Capture(area, out cost) is { } picture)
+                var windows = WindowFrames(hiding.Where(w => _layout.MonitorOf((nint)w.Handle)?.Id == monitor.Id));
+                if (windows.Count == 0)
                 {
-                    // In a swap the desktop travels to the other monitor, if that one is covered too.
-                    var travelTo = slide.SwapsWith is { } other && slides.Exists(s => s.Monitor == other)
-                        ? SlideArea(other, wholeScreen)
-                        : null;
-                    covers.Add(new SlideCover(picture, slide.Direction, travelTo, IncomingSlideArea(monitor.Id, wholeScreen)));
-                    if (windows.Count > 0)
-                    {
-                        pending.Add(new PendingPictures(picture.Retain(), windows));
-                    }
-                }
-                else if (windows.Count > 0)
-                {
-                    long cards = Stopwatch.GetTimestamp();
-                    if (ScreenCapture.Capture(monitor.Bounds, SnapshotWidth) is { } snapshot)
-                    {
-                        CutWindowImages(snapshot, monitor.Bounds, windows);
-                    }
-
-                    timing?.CardPicturesMs += Stopwatch.GetElapsedTime(cards).TotalMilliseconds;
+                    continue;
                 }
 
-                timing?.Capture += cost;
+                // A sliding monitor's cards are cut from its slide picture after the switch.
+                int slide = planned.FindIndex(p => p.Monitor == monitor.Id);
+                if (slide >= 0 && pictures[slide] is { } picture)
+                {
+                    pending.Add(new PendingPictures(picture.Retain(), windows));
+                    continue;
+                }
+
+                long cards = Stopwatch.GetTimestamp();
+                if (ScreenCapture.Capture(monitor.Bounds, SnapshotWidth) is { } snapshot)
+                {
+                    CutWindowImages(snapshot, monitor.Bounds, windows);
+                }
+
+                timing?.CardPicturesMs += Stopwatch.GetElapsedTime(cards).TotalMilliseconds;
             }
 
             if (hidIndicators)
@@ -590,9 +582,16 @@ internal sealed partial class DeskswapController : IOverviewActions
                 hidIndicators = false;
             }
 
-            // The desktop arriving under the mouse (where the shortcut acted) crosses in front.
-            var acting = _layout.MonitorUnderCursor()?.WorkArea;
-            CoverForSlides([.. covers.OrderBy(c => c.TravelTo is { } to && to == acting)]);
+            var covers = new List<SlideCover>();
+            for (int i = 0; i < planned.Count; i++)
+            {
+                if (pictures[i] is { } picture)
+                {
+                    covers.Add(new SlideCover(picture, planned[i].Direction, planned[i].TravelTo, planned[i].IncomingArea));
+                }
+            }
+
+            CoverForSlides(covers, prepared: planned.Count > 0);
         }
         catch
         {
@@ -610,9 +609,9 @@ internal sealed partial class DeskswapController : IOverviewActions
                 _indicators.SetHiddenFromCapture(false);
             }
 
-            foreach (var cover in covers)
+            foreach (var picture in pictures)
             {
-                cover.Image.Dispose(); // The covers hold their own references.
+                picture?.Dispose(); // The covers and the pending card pictures hold their own references.
             }
         }
 

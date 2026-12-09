@@ -16,6 +16,9 @@ internal enum TestWindowKind
     /// <summary>A layered window with one alpha for the whole window (like Deskswap's slide covers).</summary>
     LayeredAlpha,
 
+    /// <summary>A layered window with one alpha of zero: on screen, but invisible.</summary>
+    LayeredInvisible,
+
     /// <summary>A per-pixel layered window (<c>UpdateLayeredWindow</c>, like WPF windows with transparency).</summary>
     LayeredPerPixel,
 }
@@ -68,9 +71,9 @@ internal sealed unsafe class TestWindow : IDisposable
             _ = PInvoke.SetWindowDisplayAffinity(_hwnd, WINDOW_DISPLAY_AFFINITY.WDA_EXCLUDEFROMCAPTURE);
         }
 
-        if (kind == TestWindowKind.LayeredAlpha)
+        if (kind is TestWindowKind.LayeredAlpha or TestWindowKind.LayeredInvisible)
         {
-            _ = PInvoke.SetLayeredWindowAttributes(_hwnd, default, 255, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
+            _ = PInvoke.SetLayeredWindowAttributes(_hwnd, default, kind == TestWindowKind.LayeredAlpha ? (byte)255 : (byte)0, LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA);
         }
 
         if (kind == TestWindowKind.LayeredPerPixel)
