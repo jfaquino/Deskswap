@@ -402,11 +402,17 @@ All durations halve to fades if Windows "Animation effects" is off.
   - The old desktop's tiles are taken off their live previews (their windows are being hidden) and sink and fade as
     their windows' last pictures: right before a switch hides windows while the overview is on screen, each one's
     picture is put under its live preview (no capture: the pictures taken as the overview opened), so a tile never
-    shows a blank frame between its window being hidden and the tile going.
+    shows a blank frame between its window being hidden and the tile going. A picture shows only from the next frame
+    WPF draws, while a hidden window's preview goes blank at once, so when a desktop is chosen the pictures go under
+    every live preview (minimized windows' excepted: theirs are translucent) and the switch waits until the frame
+    that draws them is on screen (the next frame after it, a frame or two: about 8–17 ms at 120 Hz, part of the
+    click-to-switch time). Without that wait the backdrop flashed where the windows had been.
 
   When the zoom ends, the overview window goes away (at once, without Windows' fade: its live previews vanish the
   moment it starts hiding while the rest fades, so windows blinked; the same for Close) and the real desktop is
-  exactly where the previews were;
+  exactly where the previews were. It hides before releasing its live previews: they go the moment they are
+  released, so releasing them first showed the backdrop for a frame where the windows are (a flicker on every
+  monitor wherever windows cover the wallpaper, on Close too);
   its top window gets focus, as after any switch (the switch focuses it under the overview, which no longer takes
   the keyboard back). A new shortcut, click, key or `Esc` during the zoom finishes it at once (as during Close).
   The zoom logs its frame times like the other animations ("Overview zoom on …, UI thread (…)" with how many

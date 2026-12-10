@@ -26,6 +26,7 @@ public sealed class OverviewHost : IDisposable
     private OverviewState? _state;
     private ThumbnailAnimator? _animator;
     private bool _heldForZoom;
+    private (MonitorId Monitor, DesktopId Desktop, TimeSpan? Drawn)? _choosing;
 
     /// <summary>Initializes a new instance of the <see cref="OverviewHost"/> class.</summary>
     /// <param name="actions">Where user actions go.</param>
@@ -281,6 +282,78 @@ public sealed class OverviewHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Switches to a desktop chosen in the overview (a card clicked, <c>Enter</c> on a card, <c>1</c>…<c>9</c>), which
+    /// then zooms into it. The switch hides windows whose live previews go blank at once, while pictures drawn under them
+    /// show only from the next frame WPF draws: so the pictures go under every live preview first, and the switch waits
+    /// until they have been drawn (the next frame after the one that draws them, a frame or two).
+    /// </summary>
+    /// <param name="monitor">The monitor it was chosen on.</param>
+    /// <param name="desktop">The desktop.</param>
+    internal void ChooseDesktop(MonitorId monitor, DesktopId desktop)
+    {
+        if (_choosing is not null)
+        {
+            return; // Already on its way.
+        }
+
+        bool shownHere = _state?.Monitors.FirstOrDefault(m => m.Id == monitor)?.Shown == desktop;
+        bool added = false;
+        if (!shownHere && IsOpen)
+        {
+            foreach (var window in _windows.Values)
+            {
+                added |= window.ShowPicturesUnder(hiding: null);
+            }
+        }
+
+        if (!added)
+        {
+            Actions.ShowDesktop(monitor, desktop, close: true);
+            return;
+        }
+
+        _choosing = (monitor, desktop, null);
+        System.Windows.Media.CompositionTarget.Rendering += OnChoosingFrame;
+    }
+
+    private void OnChoosingFrame(object? sender, EventArgs e)
+    {
+        if (_choosing is not { } choosing)
+        {
+            StopChoosing();
+            return;
+        }
+
+        // Rendering is raised more than once for some frames; a new frame has a new rendering time.
+        var time = (e as System.Windows.Media.RenderingEventArgs)?.RenderingTime ?? TimeSpan.Zero;
+        if (choosing.Drawn is null)
+        {
+            _choosing = choosing with { Drawn = time }; // This frame draws the pictures.
+            return;
+        }
+
+        if (time == choosing.Drawn)
+        {
+            return;
+        }
+
+        StopChoosing(); // The frame that drew them is on screen.
+        if (IsOpen)
+        {
+            Actions.ShowDesktop(choosing.Monitor, choosing.Desktop, close: true);
+        }
+    }
+
+    private void StopChoosing()
+    {
+        if (_choosing is not null)
+        {
+            _choosing = null;
+            System.Windows.Media.CompositionTarget.Rendering -= OnChoosingFrame;
+        }
+    }
+
     /// <summary>Ends a zoom or a closing animation at once (a click, key or shortcut while it runs).</summary>
     internal void FinishClosing()
     {
@@ -301,6 +374,7 @@ public sealed class OverviewHost : IDisposable
 
         CancelDrag();
         _heldForZoom = false;
+        StopChoosing();
         IsOpen = false;
         IsAppView = false;
         foreach (var window in _windows.Values)
@@ -312,6 +386,7 @@ public sealed class OverviewHost : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        StopChoosing();
         foreach (var window in _windows.Values)
         {
             window.Destroy();
@@ -575,7 +650,7 @@ public sealed class OverviewHost : IDisposable
                 int number = key >= Key.NumPad1 ? key - Key.NumPad1 + 1 : key - Key.D1 + 1;
                 if (_state is not null && number <= _state.Desktops.Count)
                 {
-                    Actions.ShowDesktop(window.Monitor.Id, _state.Desktops[number - 1].Id, close: true);
+                    ChooseDesktop(window.Monitor.Id, _state.Desktops[number - 1].Id);
                 }
 
                 break;

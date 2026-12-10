@@ -139,7 +139,7 @@ internal sealed partial class MonitorOverview : Window
         };
 
         _strip = new DesktopStrip(theme, text);
-        _strip.DesktopClicked += (_, desktop) => _host.Actions.ShowDesktop(Monitor.Id, desktop, close: true);
+        _strip.DesktopClicked += (_, desktop) => _host.ChooseDesktop(Monitor.Id, desktop);
         _strip.AddClicked += (_, _) => _host.Actions.AddDesktop(Monitor.Id);
         _strip.RemoveClicked += (_, desktop) => _host.Actions.RemoveDesktop(desktop, Monitor.Id);
         _strip.Renamed += (_, e) => _host.Actions.RenameDesktop(e.Desktop, e.Name);
@@ -715,7 +715,7 @@ internal sealed partial class MonitorOverview : Window
                     _host.Actions.AddDesktop(Monitor.Id);
                     break;
                 case { } target:
-                    _host.Actions.ShowDesktop(Monitor.Id, target.Desktop, close: true);
+                    _host.ChooseDesktop(Monitor.Id, target.Desktop);
                     break;
             }
 
@@ -1480,6 +1480,12 @@ internal sealed partial class MonitorOverview : Window
 
         _phase = Phase.Hidden;
         _motionsAtFirstFrame.Clear();
+
+        // Gone first, at once and without Windows' fade, live previews and all: the live previews go the moment they
+        // are released, so releasing them first showed the backdrop for a frame where the windows are (a flicker
+        // wherever windows cover the wallpaper); and with the fade they vanished while the rest faded.
+        _ = WindowStyling.SetTransitionsDisabled(_hwnd, disabled: true);
+        Hide();
         EndZoom();
         EndCrossSlide();
         foreach (var id in _tiles.Keys.ToList())
@@ -1498,11 +1504,6 @@ internal sealed partial class MonitorOverview : Window
         _blurred.Source = null;
         _blurred.Opacity = 0;
         _tint.Opacity = 0;
-
-        // Gone at once, without Windows' fade: the overview ends showing the real screen, but its live previews vanish
-        // the moment it starts hiding while the rest fades, so windows blinked as it went.
-        _ = WindowStyling.SetTransitionsDisabled(_hwnd, disabled: true);
-        Hide();
         _host.OnWindowHidden();
     }
 

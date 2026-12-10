@@ -35,21 +35,32 @@ internal sealed partial class MonitorOverview
     /// Puts each of these windows' last picture under its live preview, right before a switch hides them: once a window
     /// is hidden its preview is empty, and its tile then shows the picture rather than a blank frame while it leaves.
     /// </summary>
-    /// <param name="hiding">The windows about to be hidden.</param>
-    public void ShowPicturesUnder(IReadOnlySet<WindowId> hiding)
+    /// <param name="hiding">
+    /// The windows about to be hidden, or <see langword="null"/> for every window not minimized (a minimized window's
+    /// preview is translucent, so a picture under it would show).
+    /// </param>
+    /// <returns>Whether a picture was added (it is on screen from the next frame drawn).</returns>
+    public bool ShowPicturesUnder(IReadOnlySet<WindowId>? hiding)
     {
         if (_phase == Phase.Hidden)
         {
-            return;
+            return false;
         }
 
+        bool added = false;
         foreach (var tile in _tiles.Values)
         {
-            if (tile.Thumbnail is not null && hiding.Contains(tile.Model.Id) && tile.Model.Image is { } picture)
+            // A live tile's frame is empty under its preview: a child there is a picture already.
+            if (tile.Thumbnail is not null && tile.Frame.Child is null
+                && (hiding?.Contains(tile.Model.Id) ?? !tile.Model.IsMinimized)
+                && tile.Model.Image is { } picture)
             {
                 tile.Frame.Child = PictureView(picture);
+                added = true;
             }
         }
+
+        return added;
     }
 
     // ------------------------------------------------------------------ zoom into a chosen desktop
