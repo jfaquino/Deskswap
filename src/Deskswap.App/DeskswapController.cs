@@ -453,7 +453,7 @@ internal sealed partial class DeskswapController : IDisposable
             mode = ReconcileMode.Hold;
         }
 
-        _applier.ObserveTaskbar(observed);
+        LogTaskbarMoves(_applier.ObserveTaskbar(observed));
         WindowId? foreground = WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var id) ? id : null;
         var changes = _pool.Reconcile(observed, mode, foreground, BlockedActivations());
         if (changes.ActivatedBy is { } activated)
@@ -541,9 +541,28 @@ internal sealed partial class DeskswapController : IDisposable
         {
             Log.Info(string.Create(
                 CultureInfo.InvariantCulture,
-                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch (each seen shown at {string.Join(", ", result.EachLandedMs.Select(ms => ms.ToString("0", CultureInfo.InvariantCulture)))} ms; the next asked for on a window shown {result.AskedOnEvent} times, on the timer {result.AskedOnTimer}){(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}."));
+                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch (each seen shown at {string.Join(", ", result.EachLandedMs.Select(ms => ms.ToString("0", CultureInfo.InvariantCulture)))} ms; the next asked for on a window shown {result.AskedOnEvent} times, on the timer {result.AskedOnTimer}){(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}: {Titles(result.InTaskbarOrder)}."));
         }
     }
+
+    /// <summary>Logs the windows that went to the end of the taskbar's order, and why (design §9).</summary>
+    private static void LogTaskbarMoves(IReadOnlyList<TaskbarMove> moves)
+    {
+        foreach (var group in moves.GroupBy(m => m.Reason))
+        {
+            string why = group.Key switch
+            {
+                TaskbarMoveReason.New => "new",
+                TaskbarMoveReason.ShownByItsApp => "shown by its app",
+                _ => "moved to another monitor",
+            };
+            Log.Info($"Taskbar order: to the end ({why}): {Titles(group.Select(m => m.Window))}.");
+        }
+    }
+
+    /// <summary>The windows' titles, for the log: "a | b | c".</summary>
+    private static string Titles(IEnumerable<WindowId> windows) =>
+        string.Join(" | ", windows.Select(w => WindowInspector.GetTitle((nint)w.Handle) is { Length: > 0 } title ? title : $"#{w.Handle:X}"));
 
     private List<ObservedWindow> ObserveWindows() =>
         [

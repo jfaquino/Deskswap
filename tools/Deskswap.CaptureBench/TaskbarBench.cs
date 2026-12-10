@@ -62,9 +62,9 @@ internal static unsafe class TaskbarBench
             var windows = new List<HWND>();
             for (int i = 0; i < Windows; i++)
             {
-                var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!)
+                var child = Process.Start(new ProcessStartInfo(ChildPath(i))
                 {
-                    ArgumentList = { ChildMode, i.ToString(CultureInfo.InvariantCulture), (2 + (i * 3 % 9)).ToString(CultureInfo.InvariantCulture) },
+                    ArgumentList = { ChildMode, i.ToString(CultureInfo.InvariantCulture), (Environment.GetEnvironmentVariable("DESKSWAP_BENCH_DELAY") is { } delay ? int.Parse(delay, CultureInfo.InvariantCulture) : 2 + (i * 3 % 9)).ToString(CultureInfo.InvariantCulture) },
                     RedirectStandardOutput = true,
                     UseShellExecute = false,
                 })!;
@@ -506,11 +506,10 @@ internal static unsafe class TaskbarBench
                 foreach (AutomationElement button in found)
                 {
                     string id = button.Current.AutomationId;
-                    const string Prefix = "Appid: " + AppIdPrefix;
-                    if (id.StartsWith(Prefix, StringComparison.Ordinal))
+                    if (ButtonIndex(id) is { } index)
                     {
                         var bounds = button.Current.BoundingRectangle;
-                        buttons.Add((bounds.X, bounds.Y, int.Parse(id[Prefix.Length..], CultureInfo.InvariantCulture)));
+                        buttons.Add((bounds.X, bounds.Y, index));
                     }
                 }
             }
@@ -528,6 +527,50 @@ internal static unsafe class TaskbarBench
         return (area.Left, area.Top);
     }
 
+    /// <summary>
+    /// Whether the children leave their AppUserModelID to Windows, like most apps (<c>DESKSWAP_BENCH_IMPLICIT=1</c>):
+    /// each then runs from its own copy of the bench's executable, so Explorer gives each its own button, worked out
+    /// from the executable's path.
+    /// </summary>
+    private static bool Implicit => Environment.GetEnvironmentVariable("DESKSWAP_BENCH_IMPLICIT") == "1";
+
+    private const string ImplicitName = "DeskswapTaskbarTest";
+
+    private static string ChildPath(int index)
+    {
+        if (!Implicit)
+        {
+            return Environment.ProcessPath!;
+        }
+
+        // The app host runs the bench's own assembly whatever its file is called.
+        string copy = System.IO.Path.Combine(AppContext.BaseDirectory, $"{ImplicitName}{index}.exe");
+        System.IO.File.Copy(Environment.ProcessPath!, copy, overwrite: true);
+        return copy;
+    }
+
+    /// <summary>Which test window a taskbar button belongs to, from its UI Automation id; <see langword="null"/> if none.</summary>
+    private static int? ButtonIndex(string automationId)
+    {
+        if (Verbose && automationId.Contains(ImplicitName, StringComparison.OrdinalIgnoreCase) && s_seenIds.Add(automationId))
+        {
+            Console.WriteLine($"    button id: {automationId}");
+        }
+
+        const string Prefix = "Appid: " + AppIdPrefix;
+        if (automationId.StartsWith(Prefix, StringComparison.Ordinal))
+        {
+            return int.Parse(automationId[Prefix.Length..], CultureInfo.InvariantCulture);
+        }
+
+        int at = automationId.IndexOf(ImplicitName, StringComparison.OrdinalIgnoreCase);
+        return at >= 0 && at + ImplicitName.Length < automationId.Length && char.IsAsciiDigit(automationId[at + ImplicitName.Length])
+            ? automationId[at + ImplicitName.Length] - '0'
+            : null;
+    }
+
+    private static readonly HashSet<string> s_seenIds = [];
+
     private static string Format(List<int> buttons) => buttons.Count == 0 ? "(none)" : string.Join(' ', buttons);
 
     /// <summary>The child process: one window with a button of its own, slow to agree to being moved.</summary>
@@ -536,7 +579,10 @@ internal static unsafe class TaskbarBench
     public static void Child(int index, int delayMs)
     {
         s_childDelayMs = delayMs;
-        PInvoke.SetCurrentProcessExplicitAppUserModelID(AppIdPrefix + index.ToString(CultureInfo.InvariantCulture)).ThrowOnFailure();
+        if (!Implicit)
+        {
+            PInvoke.SetCurrentProcessExplicitAppUserModelID(AppIdPrefix + index.ToString(CultureInfo.InvariantCulture)).ThrowOnFailure();
+        }
         string className = "Deskswap.CaptureBench.Taskbar";
         string title = $"Deskswap taskbar test {index}";
         fixed (char* name = className)

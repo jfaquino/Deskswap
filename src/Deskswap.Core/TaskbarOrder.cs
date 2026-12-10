@@ -26,12 +26,13 @@ public sealed class TaskbarOrder
     /// </summary>
     /// <param name="windows">The windows.</param>
     /// <param name="isShowPending">Whether Deskswap asked to show a window and it may not have landed yet.</param>
-    public void Observe(IReadOnlyList<ObservedWindow> windows, Func<WindowId, bool> isShowPending)
+    /// <returns>The windows that went to the end, in their new order, and why (for the log).</returns>
+    public IReadOnlyList<TaskbarMove> Observe(IReadOnlyList<ObservedWindow> windows, Func<WindowId, bool> isShowPending)
     {
         ArgumentNullException.ThrowIfNull(windows);
         ArgumentNullException.ThrowIfNull(isShowPending);
 
-        var appeared = new List<(ObservedWindow Window, int Index)>();
+        var appeared = new List<(ObservedWindow Window, int Index, TaskbarMoveReason Reason)>();
         var seen = new HashSet<WindowId>();
         for (int i = 0; i < windows.Count; i++)
         {
@@ -43,11 +44,15 @@ public sealed class TaskbarOrder
 
             if (!_entries.TryGetValue(window.Id, out var entry))
             {
-                appeared.Add((window, i));
+                appeared.Add((window, i, TaskbarMoveReason.New));
             }
-            else if (window.IsVisible && ((!entry.IsVisible && !isShowPending(window.Id)) || (entry.IsVisible && entry.Monitor != window.Monitor)))
+            else if (window.IsVisible && !entry.IsVisible && !isShowPending(window.Id))
             {
-                appeared.Add((window, i));
+                appeared.Add((window, i, TaskbarMoveReason.ShownByItsApp));
+            }
+            else if (window.IsVisible && entry.IsVisible && entry.Monitor != window.Monitor)
+            {
+                appeared.Add((window, i, TaskbarMoveReason.OtherMonitor));
             }
             else
             {
@@ -60,10 +65,14 @@ public sealed class TaskbarOrder
             _entries.Remove(gone);
         }
 
-        foreach (var (window, _) in appeared.OrderBy(a => a.Window.Id.ProcessStartTicks).ThenBy(a => a.Index))
+        var moves = new List<TaskbarMove>();
+        foreach (var (window, _, reason) in appeared.OrderBy(a => a.Window.Id.ProcessStartTicks).ThenBy(a => a.Index))
         {
             _entries[window.Id] = new Entry(++_nextRank, window.Monitor, window.IsVisible);
+            moves.Add(new TaskbarMove(window.Id, reason));
         }
+
+        return moves;
     }
 
     /// <summary>
@@ -135,4 +144,22 @@ public sealed class TaskbarOrder
     /// <param name="Monitor">The monitor whose taskbar shows the button (where the window was last seen visible).</param>
     /// <param name="IsVisible">Whether the window was visible when last seen, or is being shown by Deskswap.</param>
     private readonly record struct Entry(long Rank, MonitorId Monitor, bool IsVisible);
+}
+
+/// <summary>A window <see cref="TaskbarOrder"/> put at the end of the taskbar's order.</summary>
+/// <param name="Window">The window.</param>
+/// <param name="Reason">Why.</param>
+public readonly record struct TaskbarMove(WindowId Window, TaskbarMoveReason Reason);
+
+/// <summary>Why a window went to the end of the taskbar's order.</summary>
+public enum TaskbarMoveReason
+{
+    /// <summary>Seen for the first time.</summary>
+    New,
+
+    /// <summary>Visible again without Deskswap showing it.</summary>
+    ShownByItsApp,
+
+    /// <summary>Visible on another monitor than before, without Deskswap moving it.</summary>
+    OtherMonitor,
 }

@@ -99,7 +99,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// Follows the windows' taskbar buttons (design §9): call with every observation of the windows Deskswap follows.
     /// </summary>
     /// <param name="windows">The windows, as the pool sees them (Deskswap's own pending hides and shows applied).</param>
-    public void ObserveTaskbar(IReadOnlyList<ObservedWindow> windows) => _taskbar.Observe(windows, IsShowPending);
+    /// <returns>The windows that went to the end of the taskbar's order, and why (for the log).</returns>
+    public IReadOnlyList<TaskbarMove> ObserveTaskbar(IReadOnlyList<ObservedWindow> windows) => _taskbar.Observe(windows, IsShowPending);
 
     /// <summary>
     /// Takes the windows whose shows were asked for off the journal and writes it. Once asked for, a show lands even if

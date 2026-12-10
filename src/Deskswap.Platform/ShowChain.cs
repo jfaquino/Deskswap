@@ -45,6 +45,7 @@ public sealed class ShowChain : IDisposable
     private int _windows;
     private int _askedOnEvent;
     private int _askedOnTimer;
+    private IReadOnlyList<WindowId> _order = [];
 
     /// <summary>Initializes a new instance of the <see cref="ShowChain"/> class and starts its thread.</summary>
     public ShowChain()
@@ -88,6 +89,7 @@ public sealed class ShowChain : IDisposable
             FinishLocked([]);
             _sequence = new ShowSequence(inTaskbarOrder.Select(x => x.Window), limit);
             _anchors = inTaskbarOrder.ToDictionary(x => x.Window, x => x.InsertAfter);
+            _order = [.. inTaskbarOrder.Select(x => x.Window)];
             _focusAfter = focusAfter;
             _focus = null;
             _startedAt = Stopwatch.GetTimestamp();
@@ -235,7 +237,7 @@ public sealed class ShowChain : IDisposable
                 && (_lastPosted is not { } last || HasLanded(last) || Stopwatch.GetElapsedTime(_lastPostedAt) >= ChangeApplier.ShowStepLimit))
             {
                 done = new ShowSequenceResult(
-                    _windows, _sequence.WaitedOut, Stopwatch.GetElapsedTime(_startedAt).TotalMilliseconds, _focus, [.. _landedMs], _askedOnEvent, _askedOnTimer);
+                    _windows, _sequence.WaitedOut, Stopwatch.GetElapsedTime(_startedAt).TotalMilliseconds, _focus, [.. _landedMs], _askedOnEvent, _askedOnTimer, _order);
                 _sequence = null;
             }
         }
@@ -328,5 +330,13 @@ public sealed class ShowChain : IDisposable
 /// <param name="EachLandedMs">When each window was seen shown, in ms after the switch, in the order they were asked for.</param>
 /// <param name="AskedOnEvent">How many times the next show was asked for on a window-shown event.</param>
 /// <param name="AskedOnTimer">How many times it was asked for on the timer.</param>
+/// <param name="InTaskbarOrder">The windows, in the order they were asked for.</param>
 public sealed record ShowSequenceResult(
-    int Windows, int WaitedOut, double LandedMs, FocusResult? Focus, IReadOnlyList<double> EachLandedMs, int AskedOnEvent, int AskedOnTimer);
+    int Windows,
+    int WaitedOut,
+    double LandedMs,
+    FocusResult? Focus,
+    IReadOnlyList<double> EachLandedMs,
+    int AskedOnEvent,
+    int AskedOnTimer,
+    IReadOnlyList<WindowId> InTaskbarOrder);

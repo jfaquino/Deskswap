@@ -122,6 +122,19 @@ public class TaskbarOrderTests
     }
 
     [Fact]
+    public void Each_move_to_the_end_is_reported_with_its_reason()
+    {
+        var order = Observed(W(1), W(2));
+        order.Observe([Seen(W(1), visible: false), Seen(W(2))], NoShowPending);
+
+        var moves = order.Observe([Seen(W(1)), Seen(W(2), monitor: Right), Seen(W(3))], NoShowPending);
+
+        Assert.Equal(
+            [new(W(1), TaskbarMoveReason.ShownByItsApp), new(W(2), TaskbarMoveReason.OtherMonitor), new TaskbarMove(W(3), TaskbarMoveReason.New)],
+            moves);
+    }
+
+    [Fact]
     public void Closed_windows_are_forgotten()
     {
         var order = Observed(W(1), W(2), W(3));
