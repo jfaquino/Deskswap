@@ -347,6 +347,7 @@ internal sealed partial class DeskswapController : IDisposable
         if (e.Kind == WindowEventKind.Foreground)
         {
             ShowElevatedForegroundTipOnce(e.Window);
+            FollowIfBroughtForwardWhileHidden(e.Window);
         }
 
         // The overview shows each window's state and shape; its tiles follow these.
@@ -358,6 +359,21 @@ internal sealed partial class DeskswapController : IDisposable
         if (!_eventTimer.Enabled)
         {
             _eventTimer.Start();
+        }
+    }
+
+    /// <summary>
+    /// A window Deskswap hid became the foreground window while still hidden: a Store app's taskbar button stays while
+    /// its window is hidden, and clicking it does that. It asks for attention like a window that shows itself, so the
+    /// next reconcile switches its monitor to its desktop and shows it in front (design §5.4). Without this the click
+    /// would do nothing at all.
+    /// </summary>
+    /// <param name="window">The new foreground window.</param>
+    private void FollowIfBroughtForwardWhileHidden(nint window)
+    {
+        if (!WindowInspector.IsVisible(window) && WindowInspector.TryGetId(window, out var id) && _applier.Summon(id))
+        {
+            Log.Info($"Brought to the front while hidden (its taskbar button?): {WindowInspector.GetTitle(window)}. Following it to its desktop.");
         }
     }
 
@@ -470,13 +486,25 @@ internal sealed partial class DeskswapController : IDisposable
 
         LogTaskbarMoves(_applier.ObserveTaskbar(observed));
         WindowId? foreground = WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var id) ? id : null;
-        var changes = _pool.Reconcile(observed, mode, foreground, BlockedActivations());
-        if (changes.ActivatedBy is { } activated)
+        // A window brought to the front through its taskbar button is the user's choice, not an app ping-ponging.
+        var blocked = BlockedActivations();
+        blocked.RemoveWhere(_applier.IsSummoned);
+
+        // Its switch slides like a shortcut's: unlike a window that shows itself, it isn't on screen yet (design §6.2).
+        var before = observed.Any(w => _applier.IsSummoned(w.Id)) ? _pool.GetDesktops() : null;
+        var changes = _pool.Reconcile(observed, mode, foreground, blocked);
+        var slideFrom = changes.ActivatedBy is { } summoned && _applier.IsSummoned(summoned) ? before : null;
+        if (changes.ActivatedBy is { } activated && !_applier.IsSummoned(activated))
         {
             TrackActivation(activated);
         }
 
-        Apply(changes);
+        foreach (var notFollowed in changes.Hide.Where(_applier.IsSummoned))
+        {
+            Log.Info($"Not following {WindowInspector.GetTitle((nint)notFollowed.Handle)} to its desktop ({mode}); hidden again.");
+        }
+
+        Apply(changes, slideFrom);
         var handles = observed.Select(w => w.Id.Handle).ToHashSet();
         if (IsOverviewOpen && changes == PoolChanges.None && (_overviewStale || !handles.SetEquals(_knownHandles)))
         {

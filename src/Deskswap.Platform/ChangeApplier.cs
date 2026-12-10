@@ -39,6 +39,9 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <summary>When each window was last asked to show, while its app may not have got to it yet.</summary>
     private readonly Dictionary<WindowId, long> _shownAt = [];
 
+    /// <summary>Windows brought to the front while hidden (<see cref="Summon"/>) that haven't been shown yet.</summary>
+    private readonly HashSet<WindowId> _summoned = [];
+
     /// <summary>How long a hide or show may take to land (both are asynchronous).</summary>
     private static readonly TimeSpan HideGracePeriod = TimeSpan.FromSeconds(1.5);
 
@@ -67,6 +70,43 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     public bool IsShowPending(WindowId window) =>
         _shownAt.TryGetValue(window, out long at)
         && (Stopwatch.GetElapsedTime(at) < HideGracePeriod || WindowInspector.IsHung((nint)window.Handle));
+
+    /// <summary>
+    /// Takes a window Deskswap hid that was brought to the front while still hidden, as asking for attention (design
+    /// §5.4). A Store app's window keeps its taskbar button while hidden (design §7), and clicking that button does
+    /// this. The window then counts as shown for a moment, so the pool follows it to its desktop like a window that
+    /// shows itself, and the switch shows it in front of the rest of that desktop.
+    /// </summary>
+    /// <remarks>
+    /// Deskswap's own hide may still be in its grace period: the window is hidden already, so it is no longer what made
+    /// it look visible, and only a click or its app makes a hidden window the foreground window.
+    /// </remarks>
+    /// <param name="window">The window that became the foreground window.</param>
+    /// <returns>
+    /// <see langword="true"/> if Deskswap hid it, it is hidden, and no show of Deskswap's own is in flight for it.
+    /// </returns>
+    public bool Summon(WindowId window)
+    {
+        if (IsShowPending(window) || !_journal.Windows.Contains(window) || WindowInspector.IsVisible((nint)window.Handle))
+        {
+            return false;
+        }
+
+        _stackRank[window] = ++_nextRank; // In front of the rest of its desktop when it comes back.
+        _hiddenAt.Remove(window);
+        _shownAt[window] = Stopwatch.GetTimestamp();
+        _summoned.Add(window);
+        return true;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a window was brought to the front while hidden moments ago and is waiting for
+    /// the switch that shows it (<see cref="Summon"/>). The user clicked its taskbar button: that is not an app showing
+    /// itself again and again, so it doesn't count toward the "no ping-pong" rule (design §5.4).
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <returns><see langword="true"/> while the summons is pending.</returns>
+    public bool IsSummoned(WindowId window) => _summoned.Contains(window) && IsShowPending(window);
 
     /// <summary>
     /// Gets the windows to observe besides the eligible ones: those Deskswap hid, and those it asked to show whose app
@@ -200,6 +240,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
                 _stackRank[window] = ++_nextRank;
                 _hiddenAt[window] = now;
                 _shownAt.Remove(window);
+                _summoned.Remove(window);
                 WindowOperations.Hide(window);
             }
 
@@ -252,7 +293,15 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             _taskbar.SetVisible(shown, visible: true);
 
             // The window in front is focused right after its show is asked for, as it would be with all at once.
-            var focusAfter = changes.Focus is not null ? TopMostNotMinimized(shown) : null;
+            // A window brought to the front through its taskbar button comes back as a click on a button does: restored
+            // if it was minimized, and focused.
+            var summoned = LastSummoned(shown);
+            if (summoned is { } restore && WindowInspector.IsMinimized((nint)restore.Handle))
+            {
+                WindowOperations.Restore((nint)restore.Handle);
+            }
+
+            var focusAfter = changes.Focus is null ? null : summoned ?? TopMostNotMinimized(shown);
             var chained = _taskbar.Order(shown.Except(shownFirst));
             if (focusAfter is { } front && shownFirst.Contains(front))
             {
@@ -308,6 +357,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         _stackRank.Clear();
         _hiddenAt.Clear();
         _shownAt.Clear();
+        _summoned.Clear();
         return shown;
     }
 
@@ -381,7 +431,22 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         {
             _stackRank.Remove(window);
             _hiddenAt.Remove(window);
+            _summoned.Remove(window);
         }
+    }
+
+    /// <summary>Gets the top-most of the windows to show that was brought to the front while hidden, if any.</summary>
+    private WindowId? LastSummoned(List<WindowId> bottomMostFirst)
+    {
+        for (int i = bottomMostFirst.Count - 1; i >= 0; i--)
+        {
+            if (_summoned.Contains(bottomMostFirst[i]))
+            {
+                return bottomMostFirst[i];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
