@@ -251,12 +251,6 @@ desktop**, on the monitor of the focused window.
 | Mouse wheel (or tilt) over the strip, or click an edge arrow | Scrolls the strip when it has more desktops than fit (§3.1). |
 | Drag a window or card near either end of the strip | Scrolls the strip that way (§3.1). |
 
-**Outside the overview — edge drag** (deferred, not in M3; design §15) (macOS "drag a window to the screen edge"): while you drag a window by
-its title bar against an **outer** screen edge (one with no monitor beyond it) and hold it there ~0.7 s, the
-window moves to the previous/next free desktop and the monitor follows, like `Win+Ctrl+Shift+←/→`. Inner
-edges keep moving windows between monitors as Windows normally does. A subtle edge glow shows the drop
-will switch desktops. (Design §3.4.)
-
 **Keyboard** (on the monitor that has focus; `Tab` moves focus between the strip and the window area):
 
 | Key | Action |
@@ -468,7 +462,7 @@ How Deskswap compares with macOS Mission Control and Spaces (Apple Support, curr
 | Add / remove / reorder desktops | `+` at the far right of the bar; `×` on hover; drag to reorder (numbers update) | Same (`+` pinned at the right end, faint at the limit), plus keyboard |
 | Desktop names | Fixed "Desktop N"; renaming needs third-party apps | **Editable** |
 | Switch desktops | Swipe, `Control+←/→`; `Control+1…9` exist but are **off by default** | `Win+Ctrl+←/→`, `Win+Ctrl+1…9` **on by default**, swipe via custom gesture |
-| Move a window to another desktop | Drag in Mission Control, or to the screen edge; **no keyboard shortcut** | Drag in the overview, **and** `Win+Ctrl+Shift+←/→/1…9` (edge drag later, design §15) |
+| Move a window to another desktop | Drag in Mission Control, or to the screen edge; **no keyboard shortcut** | Drag in the overview, **and** `Win+Ctrl+Shift+←/→/1…9`. No edge drag (design §15) |
 | Move a window to another display | Drag onto the other display's Spaces bar | Drag into the other monitor's overview, or `Win+Ctrl+Shift+N` |
 | App windows | App Exposé (`Control+↓`): current app's windows | `Win+Ctrl+↓`, across **all** desktops (§4) |
 | Group windows by app | Setting | Setting, off by default |
