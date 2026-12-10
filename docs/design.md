@@ -172,8 +172,12 @@ stays, and each click activates the hidden window without showing it, so on its 
 
 - **The foreground event is the trigger**, never the foreground window a later check finds: the window Deskswap
   just hid may still be the foreground one, for instance when the desktop switched to has no window to focus.
-  It counts even within the 1.5 s after Deskswap hid it: the window is hidden already, and only a click or its
-  app makes a hidden window the foreground window.
+  It counts even within the 1.5 s after Deskswap hid it, **once its hide has landed** (Deskswap has seen the
+  window's hide event): only a click or its app makes a hidden window the foreground window. Before that it
+  doesn't count. When the window in front is hidden, or the overview closes, Windows hands the focus to the next
+  window, which may be one whose hide is still on its way; Deskswap handles events after the fact and would find
+  it hidden and take it for a click, undoing the switch the user just asked for. A hide that never lands (the app
+  is hung) stops holding it back after 1.5 s.
 - **It comes back as a taskbar click brings a window back:** in front of the rest of its desktop, focused, and
   restored if it was minimized (it may have been minimized when its desktop was left). The switch slides like a
   shortcut's, with its indicator (§6.2): the window wasn't on screen.

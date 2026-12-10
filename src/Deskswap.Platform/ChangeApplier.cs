@@ -36,6 +36,12 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <summary>When each window was last hidden, to tell Deskswap's own hide apart from an app showing itself.</summary>
     private readonly Dictionary<WindowId, long> _hiddenAt = [];
 
+    /// <summary>
+    /// The windows Deskswap asked to hide whose app hasn't hidden them yet (no hide event seen), by handle, with when
+    /// the hide was asked for. Windows may still hand the focus to such a window (design §5.4).
+    /// </summary>
+    private readonly Dictionary<long, long> _hideInFlight = [];
+
     /// <summary>When each window was last asked to show, while its app may not have got to it yet.</summary>
     private readonly Dictionary<WindowId, long> _shownAt = [];
 
@@ -81,15 +87,22 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// shows itself, and the switch shows it in front of the rest of that desktop.
     /// </summary>
     /// <remarks>
-    /// Deskswap's own hide may still be in its grace period: the window is hidden already, so it is no longer what made
-    /// it look visible, and only a click or its app makes a hidden window the foreground window.
+    /// Deskswap's own hide may still be in its grace period: once it has landed (<see cref="NoteHidden"/>), only a click
+    /// or its app makes a hidden window the foreground window. Before that, Windows may hand the focus to it while it is
+    /// still on screen (<see cref="IsHideInFlight"/>): that isn't a summons, and the user's switch isn't undone.
     /// </remarks>
     /// <param name="window">The window that became the foreground window.</param>
     /// <returns>
-    /// <see langword="true"/> if Deskswap hid it, it is hidden, and no show of Deskswap's own is in flight for it.
+    /// <see langword="true"/> if Deskswap hid it, its hide had landed, it is hidden, and no show of Deskswap's own is in
+    /// flight for it.
     /// </returns>
     public bool Summon(WindowId window)
     {
+        if (IsHideInFlight(window))
+        {
+            return false;
+        }
+
         // An owned window hidden with its owner has no taskbar button: it comes back with its owner, not on its own.
         if (IsShowPending(window) || !_journal.Windows.Contains(window) || WindowInspector.IsVisible((nint)window.Handle)
             || _owned.Contains(window) || WindowInspector.IsOwned((nint)window.Handle))
@@ -103,6 +116,37 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         _summoned.Add(window);
         return true;
     }
+
+    /// <summary>Notes a hide asked for: on screen now, the window's hide event will say when it landed.</summary>
+    private void NoteHiding(WindowId window, long now)
+    {
+        if (WindowInspector.IsVisible((nint)window.Handle))
+        {
+            _hideInFlight[window.Handle] = now;
+        }
+    }
+
+    /// <summary>
+    /// Notes that a window was hidden (its hide event): call with every hide event, in the order the events come, and
+    /// before handling a foreground event that comes after it. A hide Deskswap asked for has landed then.
+    /// </summary>
+    /// <param name="handle">The window's handle.</param>
+    public void NoteHidden(nint handle) => _hideInFlight.Remove(handle);
+
+    /// <summary>
+    /// Gets a value indicating whether Deskswap asked to hide a window and its app hasn't hidden it yet (no hide event
+    /// seen since). Windows hands the focus on to the next window in line when the window in front is hidden or
+    /// Deskswap's overview closes, and that may be such a window: it became the foreground window while it was still
+    /// on screen, so it isn't asking for attention (design §5.4), even if it is hidden by the time Deskswap looks.
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <returns>
+    /// <see langword="true"/> while no hide event has been seen for it, for at most the hide's grace period (in case the
+    /// event is missed), or for as long as its app isn't responding.
+    /// </returns>
+    public bool IsHideInFlight(WindowId window) =>
+        _hideInFlight.TryGetValue(window.Handle, out long at)
+        && (Stopwatch.GetElapsedTime(at) < HideGracePeriod || WindowInspector.IsHung((nint)window.Handle));
 
     /// <summary>
     /// Gets a value indicating whether a window was brought to the front while hidden moments ago and is waiting for
@@ -261,6 +305,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             {
                 _stackRank[window] = ++_nextRank;
                 _hiddenAt[window] = now;
+                NoteHiding(window, now);
                 _shownAt.Remove(window);
                 _summoned.Remove(window);
                 WindowOperations.Hide(window);
@@ -397,6 +442,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         _journal.Clear();
         _stackRank.Clear();
         _hiddenAt.Clear();
+        _hideInFlight.Clear();
         _shownAt.Clear();
         _summoned.Clear();
         _owned.Clear();
@@ -514,6 +560,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             {
                 _stackRank[window] = ++_nextRank;
                 _hiddenAt[window] = now;
+                NoteHiding(window, now);
                 _shownAt.Remove(window);
                 WindowOperations.Hide(window);
             }
@@ -641,6 +688,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         {
             _stackRank.Remove(window);
             _hiddenAt.Remove(window);
+            _hideInFlight.Remove(window.Handle);
             _summoned.Remove(window);
         }
     }

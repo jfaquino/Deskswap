@@ -58,6 +58,23 @@ public sealed unsafe class ChangeApplierSummonTests : IDisposable
     }
 
     [Fact]
+    public void A_window_in_front_before_its_hide_landed_is_not_summoned()
+    {
+        // Issue #33: the window in front was hidden (or the overview closed) and Windows handed the focus to this one
+        // while its hide was still on its way. By the time Deskswap looks it is hidden, but nobody asked for it.
+        var window = Create(visible: true);
+        _applier.Apply(new PoolChanges([window], [], [], null, []), MonitorLayout.Capture());
+        Assert.True(_applier.IsHideInFlight(window));
+
+        Assert.True(PumpUntil(() => !WindowInspector.IsVisible((nint)window.Handle)));
+        Assert.False(_applier.Summon(window)); // Its hide event hasn't been seen yet: it was in front before.
+
+        _applier.NoteHidden((nint)window.Handle); // The hide event, before a later foreground event.
+        Assert.False(_applier.IsHideInFlight(window));
+        Assert.True(_applier.Summon(window)); // Now only a click or its app can bring it forward.
+    }
+
+    [Fact]
     public void A_summoned_minimized_window_comes_back_restored()
     {
         var window = Create(visible: true);
@@ -67,6 +84,7 @@ public sealed unsafe class ChangeApplierSummonTests : IDisposable
         _applier.Apply(new PoolChanges([window], [], [], null, []), layout);
         PumpUntil(() => !WindowInspector.IsVisible((nint)window.Handle));
         Assert.True(WindowInspector.IsMinimized((nint)window.Handle));
+        _applier.NoteHidden((nint)window.Handle);
 
         Assert.True(_applier.Summon(window));
         _applier.Apply(new PoolChanges([], [], [window], null, []), layout);
