@@ -524,7 +524,10 @@ internal sealed partial class DeskswapController : IDisposable
             var indicators = _applier.Apply(changes, _layout);
             _switchTiming?.Applied = Stopwatch.GetTimestamp();
             _switchTiming?.Apply = _applier.LastCost;
-            AdvanceShows(onTimer: false); // Follows the shows still to ask for, in taskbar order.
+            if (_applier.IsShowing)
+            {
+                _showTimer.Start(); // Follows the shows still to ask for, in taskbar order; window-shown events too.
+            }
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
             NoteSwitchApplied(changes);
             RememberShownDesktops();
@@ -570,7 +573,7 @@ internal sealed partial class DeskswapController : IDisposable
         {
             Log.Info(string.Create(
                 CultureInfo.InvariantCulture,
-                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch (each seen shown at {string.Join(", ", result.EachLandedMs.Select(ms => ms.ToString("0", CultureInfo.InvariantCulture)))} ms; the next asked for on a window shown {_showsAskedOnEvent} times, on the timer {_showsAskedOnTimer}){(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}."));
+                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch (each seen shown at {string.Join(", ", result.EachLandedMs.Select(ms => ms.ToString("0", CultureInfo.InvariantCulture)))} ms; first checked at {result.FirstCheckMs:0} ms, {(result.FirstShownAtFirstCheck ? "the first window already shown" : "the first window not shown yet")}; the next asked for on a window shown {_showsAskedOnEvent} times, on the timer {_showsAskedOnTimer}){(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}."));
         }
 
         if (result is not null || !_applier.IsShowing)

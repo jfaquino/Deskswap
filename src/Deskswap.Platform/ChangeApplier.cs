@@ -25,6 +25,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     private long _lastPostedAt;
     private WindowId? _landingNoted;
     private readonly List<double> _landedMs = [];
+    private double? _firstCheckMs;
+    private bool _firstShownAtFirstCheck;
 
     /// <summary>The window to focus once its show has been asked for; <see langword="null"/> when none is waiting.</summary>
     private WindowId? _focusAfter;
@@ -112,6 +114,18 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <returns>When the last show has landed (or was given up on): how it went, for the log; otherwise <see langword="null"/>.</returns>
     public ShowSequenceResult? AdvanceShows()
     {
+        if (_sequence is not null && _firstCheckMs is null)
+        {
+            // The first chance the caller had to follow up on the switch (for the log, design §12).
+            _firstCheckMs = Stopwatch.GetElapsedTime(_sequenceStartedAt).TotalMilliseconds;
+            _firstShownAtFirstCheck = _landedMs.Count > 0 || (_lastPosted is { } first && WindowInspector.IsVisible((nint)first.Handle));
+        }
+
+        return Advance();
+    }
+
+    private ShowSequenceResult? Advance()
+    {
         if (_sequence is not { } sequence)
         {
             return null;
@@ -143,7 +157,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 
         _sequence = null;
         _journal.Save(); // The windows shown since the switch come off the file.
-        return new ShowSequenceResult(_sequenceCount, sequence.WaitedOut, Stopwatch.GetElapsedTime(_sequenceStartedAt).TotalMilliseconds, _sequenceFocus, [.. _landedMs]);
+        return new ShowSequenceResult(_sequenceCount, sequence.WaitedOut, Stopwatch.GetElapsedTime(_sequenceStartedAt).TotalMilliseconds, _sequenceFocus, [.. _landedMs], _firstCheckMs ?? 0, _firstShownAtFirstCheck);
     }
 
     /// <summary>
@@ -239,6 +253,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             _lastPosted = null;
             _landingNoted = null;
             _landedMs.Clear();
+            _firstCheckMs = null;
 
             // The window in front is focused right after its show is asked for, as it would be with all at once.
             _focusAfter = changes.Focus is not null ? TopMostNotMinimized(shown) : null;
@@ -247,7 +262,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
                 cost.FocusDeferred = true;
             }
 
-            AdvanceShows();
+            Advance();
             cost.ShowsMs = Lap(ref mark);
             if (_focusAfter is null && _sequenceFocus is { } focused && cost.FocusDeferred)
             {
@@ -479,4 +494,7 @@ public sealed class ApplyCost
 /// <param name="LandedMs">When the last one had shown (or was given up on), in ms after the switch.</param>
 /// <param name="Focus">How focusing went, when the window to focus waited for others; otherwise <see langword="null"/>.</param>
 /// <param name="EachLandedMs">When each window was seen shown, in ms after the switch, in the order they were asked for.</param>
-public sealed record ShowSequenceResult(int Windows, int WaitedOut, double LandedMs, FocusResult? Focus, IReadOnlyList<double> EachLandedMs);
+/// <param name="FirstCheckMs">When <see cref="ChangeApplier.AdvanceShows"/> was first called after the switch, in ms after it.</param>
+/// <param name="FirstShownAtFirstCheck">Whether the first window had already shown by then.</param>
+public sealed record ShowSequenceResult(
+    int Windows, int WaitedOut, double LandedMs, FocusResult? Focus, IReadOnlyList<double> EachLandedMs, double FirstCheckMs, bool FirstShownAtFirstCheck);
