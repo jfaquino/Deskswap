@@ -122,6 +122,40 @@ public class TaskbarOrderTests
     }
 
     [Fact]
+    public void A_learned_order_reorders_those_windows_among_their_own_places()
+    {
+        var order = Observed(W(1), W(2), W(3), W(4), W(5));
+
+        bool changed = order.Learn([W(4), W(2)]); // The user dragged W(4) before W(2) on one taskbar.
+
+        Assert.True(changed);
+        Assert.Equal([W(1), W(4), W(3), W(2), W(5)], order.Order([W(1), W(2), W(3), W(4), W(5)]));
+    }
+
+    [Fact]
+    public void Learning_the_order_already_known_changes_nothing_and_skips_unknown_windows()
+    {
+        var order = Observed(W(1), W(2));
+
+        Assert.False(order.Learn([W(1), W(9), W(2)]));
+        Assert.Equal([W(1), W(2), W(9)], order.Order([W(9), W(2), W(1)]));
+    }
+
+    [Fact]
+    public void A_learned_order_survives_a_hide_and_show_by_Deskswap()
+    {
+        var order = Observed(W(1), W(2), W(3));
+        order.Learn([W(3), W(1), W(2)]);
+
+        order.SetVisible([W(1), W(2), W(3)], visible: false);
+        order.Observe([Seen(W(1), visible: false), Seen(W(2), visible: false), Seen(W(3), visible: false)], NoShowPending);
+        order.SetVisible([W(1), W(2), W(3)], visible: true);
+        order.Observe([Seen(W(1)), Seen(W(2)), Seen(W(3))], NoShowPending);
+
+        Assert.Equal([W(3), W(1), W(2)], order.Order([W(1), W(2), W(3)]));
+    }
+
+    [Fact]
     public void Each_move_to_the_end_is_reported_with_its_reason()
     {
         var order = Observed(W(1), W(2));

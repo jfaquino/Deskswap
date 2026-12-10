@@ -102,6 +102,16 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <returns>The windows that went to the end of the taskbar's order, and why (for the log).</returns>
     public IReadOnlyList<TaskbarMove> ObserveTaskbar(IReadOnlyList<ObservedWindow> windows) => _taskbar.Observe(windows, IsShowPending);
 
+    /// <summary>Learns the order the user sees on a taskbar, drags included (design §9).</summary>
+    /// <param name="leftToRight">The windows of one taskbar, in its buttons' order.</param>
+    /// <returns><see langword="true"/> if the order changed.</returns>
+    public bool LearnTaskbar(IReadOnlyList<WindowId> leftToRight) => _taskbar.Learn(leftToRight);
+
+    /// <summary>Sorts windows into the order their buttons should have, left to right (design §9).</summary>
+    /// <param name="windows">The windows.</param>
+    /// <returns>The windows, first button first.</returns>
+    public IReadOnlyList<WindowId> TaskbarOrderOf(IEnumerable<WindowId> windows) => _taskbar.Order(windows);
+
     /// <summary>
     /// Takes the windows whose shows were asked for off the journal and writes it. Once asked for, a show lands even if
     /// Deskswap dies, since it waits in the app's own queue; until then a window stays in the journal.
