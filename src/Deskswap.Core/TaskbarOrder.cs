@@ -3,8 +3,9 @@ namespace Deskswap.Core;
 /// <summary>
 /// Remembers the order of the windows' taskbar buttons, so that a desktop shown again gets its buttons back in the
 /// same order (design §9). Windows adds a window's button at the end of its monitor's taskbar whenever the window is
-/// shown, and takes it off when it is hidden; Deskswap can't read the buttons' order, but it can follow those rules:
-/// a window goes to the end when it appears, when its app shows it again, or when it moves to another monitor.
+/// shown, and takes it off when it is hidden. Deskswap follows those rules: a window goes to the end when it appears,
+/// when its app shows it again, or when it moves to another monitor. It also learns the order the taskbar shows after
+/// the user presses it (<see cref="Learn"/>), so buttons the user dragged keep their new places.
 /// Showing a desktop's windows again in this order (<see cref="Order"/>), one after the other, puts their buttons back
 /// as they were. Not thread-safe.
 /// </summary>
@@ -122,6 +123,31 @@ public sealed class TaskbarOrder
         {
             _entries[window] = entry with { Monitor = monitor };
         }
+    }
+
+    /// <summary>
+    /// Learns the order the user sees on a taskbar, drags included (design §9): the windows take, among themselves, the
+    /// places they already hold, in the order given. Other windows keep theirs. Windows not remembered yet are left out.
+    /// </summary>
+    /// <param name="leftToRight">The windows of one taskbar, in its buttons' order.</param>
+    /// <returns><see langword="true"/> if the order changed.</returns>
+    public bool Learn(IReadOnlyList<WindowId> leftToRight)
+    {
+        ArgumentNullException.ThrowIfNull(leftToRight);
+        var known = leftToRight.Distinct().Where(_entries.ContainsKey).ToList();
+        var ranks = known.Select(w => _entries[w].Rank).Order().ToList();
+        bool changed = false;
+        for (int i = 0; i < known.Count; i++)
+        {
+            var entry = _entries[known[i]];
+            if (entry.Rank != ranks[i])
+            {
+                _entries[known[i]] = entry with { Rank = ranks[i] };
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>

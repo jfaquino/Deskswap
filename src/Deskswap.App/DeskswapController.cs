@@ -124,6 +124,8 @@ internal sealed partial class DeskswapController : IDisposable
         {
             Log.Info("Some window event hooks could not be installed; relying on the periodic sweep.");
         }
+
+        StartTaskbarLearning();
     }
 
     /// <summary>Runs a shortcut command on the monitor under the mouse cursor or on the focused window.</summary>
@@ -306,6 +308,7 @@ internal sealed partial class DeskswapController : IDisposable
     public void Dispose()
     {
         _windowEvents.Dispose();
+        _taskbarReader?.Dispose();
         _eventTimer.Dispose();
         _settleTimer.Dispose();
         _trimTimer.Dispose();
@@ -321,6 +324,15 @@ internal sealed partial class DeskswapController : IDisposable
         if (IsPaused)
         {
             return;
+        }
+
+        if (e.Kind is WindowEventKind.TaskbarPressed or WindowEventKind.Foreground)
+        {
+            OnTaskbarEvent(e);
+            if (e.Kind == WindowEventKind.TaskbarPressed)
+            {
+                return; // Not a window of an app: nothing to reconcile.
+            }
         }
 
         // Title changes are frequent (browser tabs, timers); they only matter for windows not managed yet.
@@ -535,6 +547,7 @@ internal sealed partial class DeskswapController : IDisposable
             TurnOffTransitionsForSlide(changes);
             _switchTiming?.Applying = Stopwatch.GetTimestamp();
             var indicators = _applier.Apply(changes, _layout);
+            NoteTaskbarMoving();
             _switchTiming?.Applied = Stopwatch.GetTimestamp();
             _switchTiming?.Apply = _applier.LastCost;
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
@@ -565,6 +578,7 @@ internal sealed partial class DeskswapController : IDisposable
     private void OnShowsCompleted(ShowSequenceResult result)
     {
         _applier.ForgetShown();
+        CheckTaskbarsLater(result.InTaskbarOrder);
         if (result.Windows > 1 || result.Focus is not null)
         {
             Log.Info(string.Create(

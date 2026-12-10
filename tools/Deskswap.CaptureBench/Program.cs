@@ -90,6 +90,13 @@ internal static class Program
             Console.WriteLine();
         }
 
+        if (mode is "taskbar-read")
+        {
+            Console.WriteLine("Reading the taskbars' buttons through Deskswap's TaskbarReader (read only; touches no window):");
+            TaskbarReadBench.Run(n);
+            Console.WriteLine();
+        }
+
         if (mode is "taskbar")
         {
             Console.WriteLine("Taskbar button order when windows of other (busy) processes are hidden and shown again (ms):");

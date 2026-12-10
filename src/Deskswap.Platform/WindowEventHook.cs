@@ -36,6 +36,12 @@ public enum WindowEventKind
 
     /// <summary>The window was uncloaked.</summary>
     Uncloaked,
+
+    /// <summary>
+    /// The user pressed and released on a taskbar (a click, a drag, a pin from its menu); the event's window is the
+    /// taskbar (design §9).
+    /// </summary>
+    TaskbarPressed,
 }
 
 /// <summary>A window event.</summary>
@@ -81,6 +87,7 @@ public sealed class WindowEventHook : IDisposable
             (PInvoke.EVENT_OBJECT_DESTROY, PInvoke.EVENT_OBJECT_HIDE),
             (PInvoke.EVENT_OBJECT_NAMECHANGE, PInvoke.EVENT_OBJECT_NAMECHANGE),
             (PInvoke.EVENT_OBJECT_CLOAKED, PInvoke.EVENT_OBJECT_UNCLOAKED),
+            (PInvoke.EVENT_SYSTEM_CAPTUREEND, PInvoke.EVENT_SYSTEM_CAPTUREEND),
         })
         {
             var hook = PInvoke.SetWinEventHook(min, max, HMODULE.Null, _callback, 0, 0, PInvoke.WINEVENT_OUTOFCONTEXT | PInvoke.WINEVENT_SKIPOWNPROCESS);
@@ -120,6 +127,7 @@ public sealed class WindowEventHook : IDisposable
         PInvoke.EVENT_OBJECT_NAMECHANGE => WindowEventKind.Renamed,
         PInvoke.EVENT_OBJECT_CLOAKED => WindowEventKind.Cloaked,
         PInvoke.EVENT_OBJECT_UNCLOAKED => WindowEventKind.Uncloaked,
+        PInvoke.EVENT_SYSTEM_CAPTUREEND => WindowEventKind.TaskbarPressed,
         _ => null,
     };
 
@@ -131,9 +139,15 @@ public sealed class WindowEventHook : IDisposable
             return;
         }
 
+        nint window = (nint)hwnd.Value;
+        if (kind == WindowEventKind.TaskbarPressed && (window = TaskbarReader.TaskbarOf(window)) == 0)
+        {
+            return; // Capture ended in some other window: a button released anywhere else.
+        }
+
         try
         {
-            WindowChanged?.Invoke(this, new WindowEvent(kind, (nint)hwnd.Value));
+            WindowChanged?.Invoke(this, new WindowEvent(kind, window));
         }
 #pragma warning disable CA1031 // An exception must never cross into the native callback; the periodic sweep catches up.
         catch (Exception)

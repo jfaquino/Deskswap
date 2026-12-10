@@ -376,11 +376,25 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
   desktops look. For the best taskbar experience, recommend the Windows setting
   *Show my taskbar apps on → taskbar where window is open*.
 - **A desktop shown again gets its taskbar buttons back in the order they had**, on each monitor, so an app's icon
-  is where the user left it.
+  is where the user left it, including after the user drags buttons into a new order.
   - **How:**
-    - Windows puts a window's button at the end of the taskbar whenever the window is shown, and Deskswap can't
-      read or set the buttons' order. So it remembers it: the order windows appeared in, a window going to the end
-      whenever it appears, its app shows it again, or it moves to another monitor (`TaskbarOrder`).
+    - Windows puts a window's button at the end of the taskbar whenever the window is shown, and has no documented
+      way to read, set or watch the buttons' order (`docs/research/taskbar-order.md`). So Deskswap remembers it
+      (`TaskbarOrder`): the order windows appeared in, a window going to the end whenever it appears, its app shows
+      it again, or it moves to another monitor.
+    - **Learning the user's order.** About 50 ms after the user presses and releases on a taskbar (a click, a drag,
+      a pin; `EVENT_SYSTEM_CAPTUREEND` on a window of `Shell_TrayWnd`/`Shell_SecondaryTrayWnd`, or the foreground
+      leaving a taskbar), and once at startup, Deskswap reads that taskbar's app buttons through UI Automation, on a
+      thread of its own (`TaskbarReader`, 15–25 ms a read, 500 ms timeout). Each button is matched to the windows of
+      its app (`TaskbarButtons`): the window's AppUserModelID, else its package's (a Store app's frame: the hosted
+      app's), else its executable's path, which is how the taskbar names apps without an ID (`AppIds`). One button
+      and one app left without a match are matched to each other (an app can set an ID for its whole process that
+      no API can read). A button of an app whose windows Deskswap hid doesn't count: Windows keeps a button for a
+      hidden Store app's frame. The matched windows then take, among themselves, the places they had, in the order read
+      (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
+      Deskswap hid or showed windows); it is tried again, 3 times at most.
+    - About 700 ms after a switch's last window has shown, its taskbar is read once more, only to log whether the
+      buttons came back as intended ("Taskbar order check").
     - A switch then shows its windows one after another in that order, each once the one before has shown.
     - The stacking order stays exact (§3.3).
     - A window slower than 50 ms to show (a busy or hung app) doesn't hold up the rest: the next goes ahead, and the
@@ -391,13 +405,25 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
     - `ITaskbarList::DeleteTab`/`AddTab` after the switch still left buttons out of order in 1–3 switches of 10,
       even 1.5 s later, and made them jump.
     - `AddTab` before the windows show does nothing: hidden windows get no button.
+    - Reading the taskbar is the only way to learn a drag: Explorer forgets a drag once a button leaves the
+      taskbar, a drag raises no UI Automation event, and everyone who keeps the order otherwise injects code into
+      `explorer.exe`. UI Automation is documented, but the taskbar's tree under it is not: if a taskbar with windows
+      on it shows no app buttons 3 times in a row, reading is off until Deskswap restarts, and the order buttons
+      appeared in is kept. `DESKSWAP_TASKBAR_READER=off` turns reading off, for diagnosis.
   - **Limits:**
     - *Show my taskbar apps on → all taskbars*: a desktop's buttons keep their order among themselves but come back
       after the other monitors' buttons.
     - Windows that are never hidden (pinned to all desktops, §3.6; administrator windows, §6.4) keep their place,
       so a desktop's buttons left of them come back right of them, once.
-    - Deskswap can't know the order the buttons had before it started. It assumes the order the apps' processes
-      started in, so the first time a desktop comes back its buttons may move once.
+    - At startup Deskswap learns only the desktops shown then. For a desktop hidden by a previous run, it assumes
+      the order the apps' processes started in, so the first time that desktop comes back its buttons may move once.
+    - An unpinned button dragged in among buttons that never leave the taskbar (pinned apps on the main taskbar,
+      windows never hidden) comes back after them: Explorer always appends. Pinning the app keeps it in its slot.
+    - An app with windows on both desktops of a monitor keeps its button through the switch (Windows never takes it
+      off), so the buttons coming back go after it unless it was already left of them. Showing the incoming window
+      before hiding the outgoing one would keep it in place (research §5.4; not built yet).
+    - Whatever order the taskbar shows when the user presses it is what Deskswap learns, including a button that
+      landed at the end because its app was slow to show.
     - "Show all windows", pause and exit show windows in stacking order, and their buttons follow that order.
     - Pinned apps keep their slot whatever Deskswap does. With buttons combined, the order of an app's windows
       inside its button follows the same rule; that order and *Combine taskbar buttons → never* are checked on

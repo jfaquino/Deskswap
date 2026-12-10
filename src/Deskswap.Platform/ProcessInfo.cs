@@ -56,6 +56,24 @@ internal static class ProcessInfo
             : null;
     }
 
+    /// <summary>Gets a packaged process's AppUserModelID (<c>GetApplicationUserModelId</c>).</summary>
+    /// <param name="processId">The process id.</param>
+    /// <returns>The ID, or <see langword="null"/> if the process isn't packaged or could not be queried.</returns>
+    public static string? TryGetPackagedAppId(uint processId)
+    {
+        using var process = Open(processId);
+        if (process.IsInvalid)
+        {
+            return null;
+        }
+
+        Span<char> buffer = stackalloc char[256]; // APPLICATION_USER_MODEL_ID_MAX_LENGTH is 130.
+        uint length = (uint)buffer.Length;
+        return PInvoke.GetApplicationUserModelId(process, ref length, buffer) == WIN32_ERROR.ERROR_SUCCESS && length > 1
+            ? buffer[..(int)(length - 1)].ToString()
+            : null;
+    }
+
     /// <summary>Gets the mandatory integrity level of the current process (e.g. 0x2000 medium, 0x3000 high).</summary>
     public static int CurrentIntegrityLevel { get; } = ReadIntegrityLevel(new SafeFileHandle(PInvoke.GetCurrentProcess(), ownsHandle: false)) ?? 0x2000;
 
