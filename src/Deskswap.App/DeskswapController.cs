@@ -474,7 +474,11 @@ internal sealed partial class DeskswapController : IDisposable
         // A window brought to the front through its taskbar button is the user's choice, not an app ping-ponging.
         var blocked = BlockedActivations();
         blocked.RemoveWhere(_applier.IsSummoned);
+
+        // Its switch slides like a shortcut's: unlike a window that shows itself, it isn't on screen yet (design §6.2).
+        var before = observed.Any(w => _applier.IsSummoned(w.Id)) ? _pool.GetDesktops() : null;
         var changes = _pool.Reconcile(observed, mode, foreground, blocked);
+        var slideFrom = changes.ActivatedBy is { } summoned && _applier.IsSummoned(summoned) ? before : null;
         if (changes.ActivatedBy is { } activated && !_applier.IsSummoned(activated))
         {
             TrackActivation(activated);
@@ -485,7 +489,7 @@ internal sealed partial class DeskswapController : IDisposable
             Log.Info($"Not following {WindowInspector.GetTitle((nint)notFollowed.Handle)} to its desktop ({mode}); hidden again.");
         }
 
-        Apply(changes);
+        Apply(changes, slideFrom);
         var handles = observed.Select(w => w.Id.Handle).ToHashSet();
         if (IsOverviewOpen && changes == PoolChanges.None && (_overviewStale || !handles.SetEquals(_knownHandles)))
         {

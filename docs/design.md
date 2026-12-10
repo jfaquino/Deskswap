@@ -175,7 +175,8 @@ stays, and each click activates the hidden window without showing it, so on its 
   It counts even within the 1.5 s after Deskswap hid it: the window is hidden already, and only a click or its
   app makes a hidden window the foreground window.
 - **It comes back as a taskbar click brings a window back:** in front of the rest of its desktop, focused, and
-  restored if it was minimized (it may have been minimized when its desktop was left).
+  restored if it was minimized (it may have been minimized when its desktop was left). The switch slides like a
+  shortcut's, with its indicator (§6.2): the window wasn't on screen.
 - **It doesn't count toward the "no ping-pong" rule below** and isn't held back by it: the user chose it.
 - Once it is shown, a click on its button minimizes it, as for any window in front.
 
@@ -229,7 +230,8 @@ low-level keyboard hook.
   the real desktop there. It applies to go to N, next/previous, add, and moving a window with the monitor following
   it. It doesn't apply in the overview (that has its own, overview-ux.md §7), to removing a desktop (its windows stay
   on screen, merged into the desktop that takes its place), to switches an app's window asks for (§5.4: that window is
-  already on screen), or while displays are settling or Deskswap is paused. Desktops with a full-screen window (a game
+  already on screen; but a window brought forward through its taskbar button while hidden isn't, so that switch
+  slides like a shortcut's), or while displays are settling or Deskswap is paused. Desktops with a full-screen window (a game
   or video) slide like any other, by choice; skipping or fading them instead was tried and read as broken next to the
   other switches. Wherever the taskbar is (any edge, any size, hiding itself) the slide covers only the work area, so
   the taskbar stays put and its buttons change in place. When a full-screen window (a game, a video, a browser in F11)
