@@ -1046,7 +1046,7 @@ internal sealed partial class MonitorOverview : Window
 
     private void UpdatePlaceholder(Tile tile)
     {
-        bool needsPlaceholder = tile.Thumbnail is null || !tile.Revealed;
+        bool needsPlaceholder = tile.Thumbnail is null || !tile.Revealed || tile.RevealFading;
         if (needsPlaceholder && tile.Model.Image is { } picture)
         {
             // No live preview (hidden desktop, or a minimized window the compositor kept nothing of): show the last
@@ -1360,7 +1360,8 @@ internal sealed partial class MonitorOverview : Window
         tile.Layer.Opacity = 1;
     }
 
-    private static byte PreviewOpacity(Tile tile) => tile.Model.IsMinimized ? MinimizedOpacity : (byte)255;
+    private static byte PreviewOpacity(Tile tile) =>
+        (byte)Math.Round((tile.Model.IsMinimized ? MinimizedOpacity : 255) * Math.Clamp(tile.RevealOpacity, 0, 1));
 
     private void EnsureRendering()
     {
@@ -1698,5 +1699,14 @@ internal sealed partial class MonitorOverview : Window
         /// it has had time to paint, with its picture standing in.
         /// </summary>
         public bool Revealed { get; set; } = true;
+
+        /// <summary>Gets or sets a value indicating whether its live preview is fading in over its picture.</summary>
+        public bool RevealFading { get; set; }
+
+        /// <summary>Gets or sets how far its live preview has faded in, from 0 to 1 (1 when not fading).</summary>
+        public double RevealOpacity { get; set; } = 1;
+
+        /// <summary>Gets or sets when its preview started fading in; 0 until the next frame drawn.</summary>
+        public long RevealStart { get; set; }
     }
 }

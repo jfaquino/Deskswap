@@ -473,6 +473,8 @@ internal sealed partial class MonitorOverview
         _tiles.Remove(id);
         _order.Remove(id);
         tile.Revealed = true;
+        tile.RevealFading = false;
+        tile.RevealOpacity = 1;
         UpdatePlaceholder(tile);
         ShowDecorations(tile, fade: false);
         ApplyDecorations(tile, tile.Current);
@@ -510,6 +512,30 @@ internal sealed partial class MonitorOverview
 
             _revealReady = _tiles.Values.Any(t => !t.Revealed);
             busy |= _revealReady;
+        }
+
+        foreach (var tile in _tiles.Values.Where(t => t.RevealFading).ToList())
+        {
+            if (tile.RevealStart == 0)
+            {
+                tile.RevealStart = now;
+            }
+
+            double f = OverviewMotion.Fraction(Stopwatch.GetElapsedTime(tile.RevealStart, now).TotalMilliseconds, OverviewMotion.PreviewFadeInMs);
+            tile.RevealOpacity = OverviewMotion.Decelerate(f);
+            if (f >= 1)
+            {
+                tile.RevealOpacity = 1;
+                tile.RevealFading = false;
+                UpdatePlaceholder(tile); // The picture goes a frame after the preview is opaque (WPF draws after the compositor).
+            }
+
+            if (!tile.Moving)
+            {
+                Apply(tile);
+            }
+
+            busy = true;
         }
 
         double s = _scale;
@@ -567,7 +593,17 @@ internal sealed partial class MonitorOverview
         }
 
         tile.Revealed = true;
-        UpdatePlaceholder(tile);
+        if (tile.Thumbnail is null || !SystemParameters.ClientAreaAnimation)
+        {
+            UpdatePlaceholder(tile);
+            Apply(tile);
+            return;
+        }
+
+        // Fades in over its picture, which goes once the preview is opaque (AnimateCrossSlide).
+        tile.RevealOpacity = 0;
+        tile.RevealStart = 0;
+        tile.RevealFading = true;
         Apply(tile);
     }
 

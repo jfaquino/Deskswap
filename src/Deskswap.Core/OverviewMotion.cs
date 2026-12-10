@@ -118,11 +118,21 @@ public static class OverviewMotion
     /// <summary>How long the crossfade that replaces the zoom takes when Windows "Animation effects" is off.</summary>
     public const double CrossfadeMs = 150;
 
-    /// <summary>How long the window area's cross-slide takes when the desktop changes while the overview stays open.</summary>
-    public const double CrossSlideMs = 200;
+    /// <summary>
+    /// How long the window area's cross-slide takes when the desktop changes while the overview stays open. On the
+    /// decelerate curve, most of the way is covered in the first 100 ms and the last 200 ms are a soft ease-out (the
+    /// owner found 200 ms in all stopped too abruptly).
+    /// </summary>
+    public const double CrossSlideMs = 300;
 
-    /// <summary>How long the outgoing tiles fade instead, when Windows "Animation effects" is off (half the slide).</summary>
-    public const double CrossFadeOutMs = CrossSlideMs / 2;
+    /// <summary>How long the outgoing tiles fade instead, when Windows "Animation effects" is off.</summary>
+    public const double CrossFadeOutMs = 100;
+
+    /// <summary>
+    /// How long an arrived tile's live preview takes to fade in over the picture it slid in as, so the change from
+    /// picture to live window never pops.
+    /// </summary>
+    public const double PreviewFadeInMs = 200;
 
     /// <summary>
     /// Gets the monitors that zoom when a desktop is chosen in the overview: each monitor that shows another desktop
