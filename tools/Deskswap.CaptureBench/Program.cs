@@ -126,6 +126,20 @@ internal static class Program
             Console.WriteLine();
         }
 
+        if (mode is "pace" && OperatingSystem.IsWindowsVersionAtLeast(8))
+        {
+            Console.WriteLine("An animation WPF draws from CompositionTarget.Rendering, as the overview's: how evenly each monitor shows it:");
+            PaceBench.Run(monitors, n);
+            Console.WriteLine();
+        }
+
+        if (mode is "overview")
+        {
+            Console.WriteLine("The overview's cross-slide, driven as a shortcut drives it, with test windows of its own (frame times from the overview's own log lines):");
+            OverviewBench.Run(MonitorLayout.Capture(), n);
+            Console.WriteLine();
+        }
+
         if (mode is "unhide")
         {
             Console.WriteLine("A Chromium window hidden for a while, shown again: what its first frames show (ms after the show):");

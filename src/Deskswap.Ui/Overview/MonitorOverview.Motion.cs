@@ -35,7 +35,11 @@ internal sealed partial class MonitorOverview
     /// <summary>Whether the windows a cross-slide brought have painted: each tile's live preview shows once it has arrived.</summary>
     private bool _revealReady;
 
+    /// <summary>The frame times of the cross-slide's motion, while it moves.</summary>
     private FrameTiming? _crossSlideTiming;
+
+    /// <summary>A cross-slide's frame times once it stopped moving, logged once the wait for its windows is over too.</summary>
+    private FrameTiming? _crossSlideTimed;
 
     /// <summary>
     /// Puts each of these windows' last picture under its live preview, right before a switch hides them: once a window
@@ -457,14 +461,14 @@ internal sealed partial class MonitorOverview
     /// <param name="drawnBefore">Where the arriving windows' pictures held detail: their previews wait until none looks undrawn.</param>
     private void BeginCrossSlide(CrossSlide slide, IReadOnlyList<(WindowId Window, WindowDetail Before)> drawnBefore)
     {
+        if ((_crossSlideTiming ?? _crossSlideTimed) is { } timing)
+        {
+            ReportCrossSlide(timing, cutShort: _crossSlideTiming is not null);
+        }
+
         _revealGate = new PaintGate(slide.Landing, Stopwatch.GetTimestamp(), drawnBefore);
         _crossSlideDrawNote = string.Empty;
         _revealReady = false;
-        if (_crossSlideTiming is { Frames: > 0 } timing)
-        {
-            _host.Report(timing.Report($"Overview cross-slide on {Monitor.Label}, UI thread (cut short)"));
-        }
-
         _crossSlideTiming = new FrameTiming();
         EnsureRendering();
     }
@@ -507,7 +511,10 @@ internal sealed partial class MonitorOverview
         if (_revealGate is { } gate)
         {
             busy = true;
-            if (gate.IsOpen(now))
+
+            // Its previews show only once their tiles are in place, so the watch for undrawn windows waits for the
+            // motion to end: each of its rounds costs the screen a frame (PaintGate.IsOpen).
+            if (gate.IsOpen(now, mayWatch: !IsCrossSliding()))
             {
                 _revealGate = null;
                 _revealReady = true;
@@ -530,7 +537,8 @@ internal sealed partial class MonitorOverview
             busy |= _revealReady;
         }
 
-        foreach (var tile in _tiles.Values.Where(t => t.RevealFading).ToList())
+        // Fades the motion thread doesn't run (see RevealTile): taken back from it mid-fade.
+        foreach (var tile in _tiles.Values.Where(t => t.RevealFading && !t.FadingOnMotionThread).ToList())
         {
             if (tile.RevealStart == 0)
             {
@@ -582,17 +590,36 @@ internal sealed partial class MonitorOverview
         }
 
         busy |= _leaving.Count > 0;
-        if (!busy && _crossSlideTiming is { } timing && !_tiles.Values.Any(t => t.Animating))
-        {
-            if (timing.Frames > 0)
-            {
-                _host.Report(timing.Report($"Overview cross-slide on {Monitor.Label}, UI thread ({_tiles.Count} windows)") + _crossSlideDrawNote);
-            }
 
+        // Its frame times are those of the motion WPF draws: once that ends, frames with nothing for WPF to draw come on
+        // a timer of about 60 Hz, not at the screen's rate, and the wait for the windows to draw is no motion.
+        if (_crossSlideTiming is { } timing && !IsCrossSliding())
+        {
             _crossSlideTiming = null;
+            _crossSlideTimed = timing;
+        }
+
+        if (_crossSlideTimed is { } timed && _revealGate is null)
+        {
+            ReportCrossSlide(timed, cutShort: false);
         }
 
         return busy;
+    }
+
+    /// <summary>Gets a value indicating whether anything of the cross-slide still moves: leaving or arriving tiles, gliding pinned ones.</summary>
+    private bool IsCrossSliding() =>
+        _leaving.Count > 0 || _tiles.Values.Any(t => t.Animating || (t.Moving && !t.FadingOnMotionThread));
+
+    /// <summary>Logs a cross-slide's frame times, with what the wait for its windows to draw came to.</summary>
+    private void ReportCrossSlide(FrameTiming timing, bool cutShort)
+    {
+        if (timing.Frames > 1)
+        {
+            _host.Report(timing.Report($"Overview cross-slide on {Monitor.Label}, UI thread ({(cutShort ? "cut short" : $"{_tiles.Count} windows")})") + _crossSlideDrawNote);
+        }
+
+        _crossSlideTimed = null;
     }
 
     /// <summary>Shows a tile's live preview now that its window has painted; one that still shows nothing keeps its picture.</summary>
@@ -616,10 +643,47 @@ internal sealed partial class MonitorOverview
             return;
         }
 
-        // Fades in over its picture, which goes once the preview is opaque (AnimateCrossSlide).
+        // Fades in over its picture, which goes once the preview is opaque. On the motion thread, one step per frame the
+        // compositor draws: only the preview changes, and a frame with nothing for WPF to draw raises Rendering on a
+        // timer of about 60 Hz, not at the screen's rate, so the fade stepped from Rendering ran at half the frame rate
+        // of a 120 Hz screen, unevenly. Taken back mid-fade (TakeOver), the UI thread finishes it (AnimateCrossSlide).
         tile.RevealOpacity = 0;
         tile.RevealStart = 0;
         tile.RevealFading = true;
+        Apply(tile);
+        if (tile.Thumbnail is not { } preview || tile.Moving || tile.Animating)
+        {
+            return;
+        }
+
+        tile.Moving = true;
+        tile.FadingOnMotionThread = true;
+        int motion = ++tile.Motion;
+        _host.Animator.Start(
+            preview,
+            tile.Current,
+            tile.Current,
+            OverviewMotion.PreviewFadeInMs,
+            easeIn: false,
+            FullOpacity(tile),
+            () => OnRevealed(tile, motion),
+            fadeIn: true,
+            fadeCurve: OverviewMotion.Decelerate);
+    }
+
+    /// <summary>Called on the UI thread when a tile's live preview has faded in on the motion thread: its picture goes.</summary>
+    private void OnRevealed(Tile tile, int motion)
+    {
+        if (!tile.Moving || tile.Motion != motion || !_tiles.TryGetValue(tile.Model.Id, out var current) || current != tile)
+        {
+            return; // Taken back (the UI thread finishes the fade), restarted or removed since.
+        }
+
+        tile.Moving = false;
+        tile.FadingOnMotionThread = false;
+        tile.RevealOpacity = 1;
+        tile.RevealFading = false;
+        UpdatePlaceholder(tile); // The preview is opaque on screen already: the compositor draws it before WPF's frame.
         Apply(tile);
     }
 
@@ -635,6 +699,7 @@ internal sealed partial class MonitorOverview
         _revealGate = null; // What still waits is a zoom's leaving tile or a closing overview's: nothing to reveal.
         _revealReady = false;
         _crossSlideTiming = null;
+        _crossSlideTimed = null;
     }
 
     /// <summary>The last picture of a window, filling its tile (cropped from the top left, where title bars are).</summary>

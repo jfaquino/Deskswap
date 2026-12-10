@@ -73,3 +73,6 @@ WINEVENT_SKIPOWNPROCESS
 SetTimer
 KillTimer
 WM_TIMER
+// The pace mode: each monitor's refresh rate.
+EnumDisplaySettings
+DEVMODEW

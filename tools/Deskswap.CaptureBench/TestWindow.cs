@@ -85,6 +85,9 @@ internal sealed unsafe class TestWindow : IDisposable
         _ = PInvoke.UpdateWindow(_hwnd);
     }
 
+    /// <summary>Gets the window's handle.</summary>
+    public nint Handle => _hwnd;
+
     public static void Pump()
     {
         while (PInvoke.PeekMessage(out var message, HWND.Null, 0, 0, PEEK_MESSAGE_REMOVE_TYPE.PM_REMOVE))

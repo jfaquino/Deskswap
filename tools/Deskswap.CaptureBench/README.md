@@ -28,6 +28,8 @@ Modes (the number is how many runs per measurement, default 60):
 | `seams [n]` | Whether the screen ever shows a slide's pictures half moved. Two solid pictures slide left over a blue window, moved as the slide moves its row (one window call per picture per frame); Desktop Duplication films every frame, and blue inside the area means the desktop showed through, at the seam between the pictures or at an edge. A magenta frame around stands for a neighbouring monitor (a picture spilling onto it). Compares the old order (first picture first) with the new (last first), each also with the thread held up 4 ms between the two moves. Also checks that a cover goes up whole. Briefly shows a colored strip across the last monitor. |
 | `coverup [n]` | Whether the screen shows the desktop between a slide's cover going up and the switch under it. A magenta window stands for the wallpaper, a blue one above it for the old desktop's window; a cover (red, left in captures here, unlike a real one) goes up and the blue window is hidden right after, as a switch does; Desktop Duplication films every frame, and magenta is the wallpaper showing. After the screen sat still `DESKSWAP_BENCH_IDLE=s,s,…` seconds (default 0.2,3,15), waiting `DESKSWAP_BENCH_FLUSHES=n,n,…` compositor frames (`DwmFlush`) between the two (default 0,1). Briefly shows a colored strip across the last monitor. |
 | `unhide [n]` | What a window hidden for a while shows in its first frames once shown again (the slide captures the new desktop a couple of frames after its switch lands). Starts an Edge app window of its own (own profile, a topmost tool window so Deskswap leaves it alone), hides it as Deskswap does, waits, shows it with Windows' fade off, and captures it every frame for a second, comparing each frame with a picture taken before it was hidden. `DESKSWAP_BENCH_AWAY=s,s,…` sets how long it stays hidden (default 1,10,60,180 seconds), `n` runs each. `DESKSWAP_BENCH_HOST=exe` uses another test window instead, an exe taking `x y width height profileFolder page.html` that opens a window titled "Deskswap unhide bench" (a WebView2 host, as WhatsApp is). `DESKSWAP_BENCH_DIR` is where its files and the first frame not drawn go. Shows a small window at the bottom right of the last monitor. |
+| `pace [n]` | How evenly WPF draws an animation moved from `CompositionTarget.Rendering`, as the overview's are. A window like the overview's on each monitor (a band at the bottom of its work area) moves a block across for 300 ms, n times: on each monitor alone, on all, with nothing moving (`Rendering` handled, nothing for WPF to draw), and moved only once per refresh of a slower monitor. Reports the UI thread's frame gaps (one per new `RenderingTime`) and, through Desktop Duplication, the gaps between updates of each animated monitor's picture (a rough check: on the owner's 59.94 Hz monitor updates came every 8.4 ms, so they aren't its refreshes). Briefly shows a band on every monitor. |
+| `overview [n]` | The overview's cross-slide (overview-ux.md §7) as a shortcut drives it, through Deskswap's own `OverviewHost`: opened on every monitor with test windows of its own (on a thread of their own, as other apps' are) standing in for each monitor's desktop, plus a spare desktop with the same number of windows for the monitor under test, then switched back and forth n times on each monitor (pictures under the previews, the hides and shows, the new state), and the overview's own frame-timing lines collected. `DESKSWAP_BENCH_WINDOWS=n` sets the windows a desktop (default 2), `DESKSWAP_BENCH_MONITOR=i` tests only monitor i, `DESKSWAP_BENCH_VERBOSE=1` prints every line, `DESKSWAP_BENCH_TRACE=n` prints every `Rendering` gap of the first n switches, `DESKSWAP_BENCH_NOPICTURES=1` gives the tiles no pictures (so nothing watches the windows draw). Covers both screens for about 20 s a monitor; never takes the keyboard. |
 | `all [n]` | `check`, `capture`, `dxgi` and `slide`. |
 
 To compare with an earlier version, check that version out and run the same command; `capture` and `slide` call the
@@ -138,3 +140,25 @@ runs would confuse it.
 | One frame (`DwmFlush`) | 4 of 18 | 4 of 18 | 1 of 8 | 9 of 44 |
 | Two frames | 0 of 30 | 1 of 30 | 1 of 20 | 2 of 80 |
 | Three frames (now) | 0 of 10 | 0 of 30 | 0 of 20 | 0 of 60 |
+
+## Overview cross-slide frames (December 2026)
+
+The owner's log showed every cross-slide (a switch by shortcut with the overview open) with 8–14 late frames out of
+40–55 (about 20 %), worst 25–55 ms, before and after the slide-glitches change. Monitors: `\\.\DISPLAY1` 120 Hz
+(primary), `\\.\DISPLAY2` 59.94 Hz, both 1080p.
+
+- `pace`: a block moved every frame runs at 8.3 ms on either monitor (5–6 % late, 3 % on the 120 Hz screen's
+  picture), so the mixed refresh rates aren't the cause. With nothing for WPF to draw, `Rendering` comes every
+  15.4 ms: a timer of about 60 Hz, not the screen's rate. Moving the slower monitor's block only once per its refresh
+  made it worse (45 % late): each frame without a change falls back to that timer.
+- `overview`, before: 27 % late on both monitors, as in the owner's log. Every `Rendering` gap of a cross-slide:
+  8.3 ms while the tiles slide (about 300 ms), then 15–16 ms with gaps up to 37 ms for the next 200 ms, the
+  live previews' fade-in, stepped from `Rendering` though only the previews change. One more missed frame about
+  50 ms in: the watch for undrawn windows taking its first pictures (`PrintWindow` with full content, drawn by the
+  compositor); with `DESKSWAP_BENCH_NOPICTURES=1` it was gone (0 late). Starting the watch right after a
+  composition (`DwmFlush`) didn't help.
+- After (fade on the preview thread; the watch starts once the slide stops moving): 0 late in 30 cross-slides with
+  2 windows a desktop (worst 11.3 ms), 2 late in 24 with 6; the fade logs 27 frames in 216 ms, 0 late.
+- The "key to switch" (the queue of the switch's log line) is 15–22 ms here, 11–30 ms in the owner's log: the
+  switch waits for the frame after the one that draws the pictures under the previews, which has nothing for WPF to
+  draw, so it comes on that 60 Hz timer.
