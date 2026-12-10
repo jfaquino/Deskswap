@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Automation;
+using Deskswap.Core;
 using Deskswap.Platform;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -198,6 +199,12 @@ internal static unsafe class TaskbarBench
                 Console.WriteLine($"  {string.Empty,-22} -> taskbar out of order {wrongTaskbar}/{n}, buttons in stacking order {inShowOrder}/{n}, stack wrong {wrongStack}/{n}");
             }
 
+            if ("Deskswap's ChangeApplier".Contains(only, StringComparison.Ordinal))
+            {
+                Product(windows, n, row, random, taskbar, remembered, onEachShow: true);
+                Product(windows, n, row, random, taskbar, remembered, onEachShow: false);
+            }
+
             Console.WriteLine();
             Hung(windows, anchors, taskbar, remembered);
         }
@@ -211,6 +218,85 @@ internal static unsafe class TaskbarBench
                 child.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// Deskswap's own path (<see cref="ChangeApplier"/>, design §9): the windows hidden and shown again by a switch, the
+    /// remaining shows asked for as soon as each window shows (as the app does on each window-shown event), or only
+    /// every 15 ms (the app's timer, which catches what the events miss).
+    /// </summary>
+    private static void Product(List<HWND> windows, int n, Action<string, string, List<double>> row, Random random, ITaskbarList taskbar, int[] remembered, bool onEachShow)
+    {
+        string journalPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"deskswap-bench-journal-{Environment.ProcessId}.json");
+        var layout = MonitorLayout.Capture();
+        var ids = windows.Select(w => WindowInspector.TryGetId((nint)w.Value, out var id) ? id : throw new InvalidOperationException("A test window is gone.")).ToList();
+        var monitor = layout.MonitorOf((nint)windows[0].Value)!.Id;
+        var calls = new List<double>();
+        var shownTimes = new List<double>();
+        int wrongTaskbar = 0, wrongStack = 0, waitedOut = 0;
+        try
+        {
+            using var applier = new ChangeApplier(new HiddenWindowJournal(journalPath));
+            applier.ObserveTaskbar([.. ids.Select(id => new ObservedWindow(id, monitor, IsVisible: true))]); // In the order they started.
+            for (int run = 0; run < n; run++)
+            {
+                var order = windows.OrderBy(_ => random.Next()).ToList(); // Bottom-most first.
+                ShowSynchronously(order); // Stacked so, then hidden by the switch.
+                applier.Apply(new PoolChanges(ids, [], [], null, []), layout);
+                HideAll(windows);
+                WaitForButtons(0);
+                applier.ObserveTaskbar([.. ids.Select(id => new ObservedWindow(id, monitor, IsVisible: false))]);
+
+                long start = Stopwatch.GetTimestamp();
+                applier.Apply(new PoolChanges([], [], ids, null, []), layout);
+                calls.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                ShowSequenceResult? result = null;
+                while (applier.IsShowing)
+                {
+                    if (onEachShow)
+                    {
+                        Thread.Yield();
+                    }
+                    else
+                    {
+                        Thread.Sleep(15);
+                    }
+
+                    result = applier.AdvanceShows() ?? result;
+                }
+
+                shownTimes.Add(result?.LandedMs ?? Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                waitedOut += result?.WaitedOut ?? 0;
+                Thread.Sleep(30);
+                applier.ObserveTaskbar([.. ids.Select(id => new ObservedWindow(id, monitor, IsVisible: true))]);
+                var buttons = WaitForButtons(Windows);
+                if (!buttons.SequenceEqual(remembered))
+                {
+                    wrongTaskbar++;
+                    Reorder(taskbar, windows, remembered);
+                    WaitForButtons(Windows);
+                }
+
+                if (!InStackingOrder(order))
+                {
+                    wrongStack++;
+                    if (Verbose)
+                    {
+                        var position = WindowInspector.EnumerateTopLevel().Select((h, i) => (h, i)).ToDictionary(x => x.h, x => x.i);
+                        Console.WriteLine($"    wanted bottom-most first {string.Join(' ', order.Select(w => windows.IndexOf(w)))}; z positions {string.Join(' ', order.Select(w => position[(nint)w.Value]))}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            System.IO.File.Delete(journalPath);
+        }
+
+        string name = onEachShow ? "Deskswap's ChangeApplier, on each show" : "Deskswap's ChangeApplier, 15 ms timer only";
+        row($"{Windows} windows", $"{name}: Apply", calls);
+        row($"{Windows} windows", $"{name}: all shown", shownTimes);
+        Console.WriteLine($"  {string.Empty,-22} -> taskbar out of order {wrongTaskbar}/{n}, stack wrong {wrongStack}/{n}, {waitedOut} windows waited out");
     }
 
     /// <summary>One app stops responding while its window is hidden; the others are shown.</summary>

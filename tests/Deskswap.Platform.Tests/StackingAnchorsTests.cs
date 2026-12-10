@@ -46,6 +46,22 @@ public sealed unsafe class StackingAnchorsTests : IDisposable
         Assert.Equal([(nint)ids[0].Handle, (nint)ids[1].Handle, (nint)ids[2].Handle], TopMostFirst(ids));
     }
 
+    [Fact]
+    public void Windows_asked_for_one_by_one_in_another_order_still_stack_as_placed()
+    {
+        var ids = Enumerable.Range(0, 4).Select(_ => CreateHidden()).ToList();
+        int[] bottomMostFirst = [2, 0, 3, 1];
+        using var anchors = new StackingAnchors();
+        anchors.Place([.. bottomMostFirst.Select(i => ids[i])]);
+
+        foreach (var id in ids) // Taskbar order, not stacking order (design §9).
+        {
+            Assert.True(anchors.Post(id));
+        }
+
+        Assert.Equal(bottomMostFirst.Reverse().Select(i => (nint)ids[i].Handle), TopMostFirst(ids));
+    }
+
     public void Dispose()
     {
         foreach (var window in _windows)

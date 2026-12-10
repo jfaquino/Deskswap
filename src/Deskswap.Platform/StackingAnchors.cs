@@ -14,7 +14,8 @@ namespace Deskswap.Platform;
 /// asynchronous requests land in whatever order the apps get to them, so the stacking order would come out wrong.
 /// Instead, Deskswap stacks hidden windows of its own at the top first (its own windows, so that never waits), and asks
 /// each window, asynchronously, to go right below its own anchor. Where each window lands then doesn't depend on which
-/// app is first, so every app shows its window in parallel and the order is still exact.
+/// app is first, or on when it is asked: all at once, or one after another in taskbar order (design §9), the order is
+/// still exact.
 /// </para>
 /// <para>
 /// The anchors are never shown. Create and use this class on one thread (the UI thread).
@@ -26,6 +27,7 @@ public sealed class StackingAnchors : IDisposable
         | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER;
 
     private readonly List<HWND> _anchors = [];
+    private readonly Dictionary<WindowId, HWND> _anchorOf = [];
     private bool _disposed;
 
     /// <summary>
@@ -37,11 +39,24 @@ public sealed class StackingAnchors : IDisposable
     /// <returns>The number of windows asked to show.</returns>
     public int Show(IReadOnlyList<WindowId> bottomMostFirst)
     {
+        Place(bottomMostFirst);
+        return bottomMostFirst.Count(Post);
+    }
+
+    /// <summary>
+    /// Marks where each window will go: stacks Deskswap's own anchors at the top, one per window, in the order the
+    /// windows will stand. Nothing waits. Then <see cref="Post"/> each window, in any order and at any time until the
+    /// next call: it lands below its own anchor, so the stacking order is exact whatever order they land in.
+    /// </summary>
+    /// <param name="bottomMostFirst">The windows, bottom-most first (the last one ends up in front).</param>
+    public void Place(IReadOnlyList<WindowId> bottomMostFirst)
+    {
         ArgumentNullException.ThrowIfNull(bottomMostFirst);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _anchorOf.Clear();
         if (bottomMostFirst.Count == 0)
         {
-            return 0;
+            return;
         }
 
         // A window that can't be anchored (no anchor could be made) is shown the asynchronous way, on top.
@@ -53,20 +68,24 @@ public sealed class StackingAnchors : IDisposable
         {
             PInvoke.SetWindowPos(_anchors[i], above, 0, 0, 0, 0, Keep);
             above = _anchors[i];
+            _anchorOf[bottomMostFirst[bottomMostFirst.Count - 1 - i]] = _anchors[i]; // Top-most first.
         }
+    }
 
-        int shown = 0;
-        for (int i = 0; i < bottomMostFirst.Count; i++)
-        {
-            var window = bottomMostFirst[bottomMostFirst.Count - 1 - i]; // Top-most first, to pair with anchor i.
-            var hwnd = new HWND((nint)window.Handle);
+    /// <summary>
+    /// Asks a window placed by the last <see cref="Place"/> to show, below its anchor, without activating it and
+    /// without waiting for its app.
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <returns><see langword="true"/> if the request was posted.</returns>
+    public bool Post(WindowId window)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var hwnd = new HWND((nint)window.Handle);
 
-            // Going below one of Deskswap's (non-topmost) windows would take a topmost window out of the topmost band.
-            var insertAfter = i < anchored && !IsTopmost(hwnd) ? _anchors[i] : HWND.Null;
-            shown += PInvoke.SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, Keep | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS) ? 1 : 0;
-        }
-
-        return shown;
+        // Going below one of Deskswap's (non-topmost) windows would take a topmost window out of the topmost band.
+        var insertAfter = _anchorOf.TryGetValue(window, out var anchor) && !IsTopmost(hwnd) ? anchor : HWND.Null;
+        return PInvoke.SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, Keep | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
     }
 
     /// <inheritdoc/>
@@ -84,6 +103,7 @@ public sealed class StackingAnchors : IDisposable
         }
 
         _anchors.Clear();
+        _anchorOf.Clear();
     }
 
     private static bool IsTopmost(HWND hwnd) =>

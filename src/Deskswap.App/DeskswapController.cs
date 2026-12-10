@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Deskswap.App.Resources;
 using Deskswap.Core;
 using Deskswap.Core.Input;
@@ -22,6 +23,12 @@ internal sealed partial class DeskswapController : IDisposable
     private static readonly TimeSpan ActivationWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ActivationCooldown = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// How often a switch's remaining shows are checked on, besides each window shown: catches windows that are slow to
+    /// show (the timer runs at about 15 ms in practice).
+    /// </summary>
+    private const int ShowCheckMs = 10;
+
     /// <summary>The displays must look the same for this long before a change is applied.</summary>
     private const int DisplaySettleMs = 750;
 
@@ -38,6 +45,9 @@ internal sealed partial class DeskswapController : IDisposable
     private readonly Dictionary<WindowId, List<DateTime>> _recentActivations = [];
     private readonly Dictionary<WindowId, DateTime> _activationBlockedUntil = [];
     private readonly System.Windows.Forms.Timer _settleTimer = new() { Interval = DisplaySettleMs };
+
+    /// <summary>Checks on a switch's shows, asked for one after another in taskbar order, while some are left (design §9).</summary>
+    private readonly System.Windows.Forms.Timer _showTimer = new() { Interval = ShowCheckMs };
     private HashSet<long> _knownHandles = [];
     private bool _displaysSettling;
 
@@ -69,6 +79,7 @@ internal sealed partial class DeskswapController : IDisposable
         };
         _windowEvents.WindowChanged += (_, e) => OnWindowEvent(e);
         _settleTimer.Tick += (_, _) => OnSettleTick();
+        _showTimer.Tick += (_, _) => Guard(AdvanceShows);
         _pictureTimer.Tick += (_, _) => Guard(TakeActiveWindowPicture);
     }
 
@@ -292,6 +303,7 @@ internal sealed partial class DeskswapController : IDisposable
         _windowEvents.Dispose();
         _eventTimer.Stop();
         _settleTimer.Stop();
+        _showTimer.Stop();
         _pictureTimer.Stop();
         SaveLayout();
         int shown = _applier.ShowAll();
@@ -303,6 +315,7 @@ internal sealed partial class DeskswapController : IDisposable
         _windowEvents.Dispose();
         _eventTimer.Dispose();
         _settleTimer.Dispose();
+        _showTimer.Dispose();
         _trimTimer.Dispose();
         _pictureTimer.Dispose();
         _indicators.Dispose();
@@ -313,6 +326,12 @@ internal sealed partial class DeskswapController : IDisposable
 
     private void OnWindowEvent(WindowEvent e)
     {
+        // A window shown: if it is the one a switch waits for, the next is asked for now.
+        if (e.Kind == WindowEventKind.Shown && _applier.IsShowing)
+        {
+            Guard(AdvanceShows);
+        }
+
         if (IsPaused)
         {
             return;
@@ -448,6 +467,7 @@ internal sealed partial class DeskswapController : IDisposable
             mode = ReconcileMode.Hold;
         }
 
+        _applier.ObserveTaskbar(observed);
         WindowId? foreground = WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var id) ? id : null;
         var changes = _pool.Reconcile(observed, mode, foreground, BlockedActivations());
         if (changes.ActivatedBy is { } activated)
@@ -502,6 +522,7 @@ internal sealed partial class DeskswapController : IDisposable
             var indicators = _applier.Apply(changes, _layout);
             _switchTiming?.Applied = Stopwatch.GetTimestamp();
             _switchTiming?.Apply = _applier.LastCost;
+            AdvanceShows(); // Follows the shows still to ask for, in taskbar order.
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
             NoteSwitchApplied(changes);
             RememberShownDesktops();
@@ -521,6 +542,29 @@ internal sealed partial class DeskswapController : IDisposable
 
         _applier.SaveJournal(); // The windows shown again come off the file once the switch is done.
         RefreshOverview(changes);
+    }
+
+    /// <summary>
+    /// Asks for a switch's next shows once the window before has shown (design §9), and logs how it went once the last
+    /// one has (design §12).
+    /// </summary>
+    private void AdvanceShows()
+    {
+        if (_applier.AdvanceShows() is { } result && (result.Windows > 1 || result.Focus is not null))
+        {
+            Log.Info(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch{(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}."));
+        }
+
+        if (!_applier.IsShowing)
+        {
+            _showTimer.Stop();
+        }
+        else if (!_showTimer.Enabled)
+        {
+            _showTimer.Start();
+        }
     }
 
     private List<ObservedWindow> ObserveWindows() =>

@@ -69,8 +69,11 @@ shows its own window when it gets to it. Windows puts every shown window on top,
 whatever order the apps answer. To keep the order exact, Deskswap first stacks hidden windows of its own
 ("anchors", one per shown window) at the top in the wanted order, which doesn't wait since they are its own,
 then posts each shown window to go right below its anchor. Topmost windows go to the top of the topmost band
-instead. Focus is set directly when Windows allows it (`SetForegroundWindow`); otherwise Deskswap briefly
-attaches to the foreground app's input, which waits for that app.
+instead. Where a window lands doesn't depend on when it is posted, so the shows are posted one after another in
+taskbar order, each once the window before has shown, to keep the taskbar's buttons in place (§9). Nothing waits
+for that: the first show is posted during the switch, the others as Windows reports each window shown. The window
+to focus is focused right after its show is posted. Focus is set directly when Windows allows it
+(`SetForegroundWindow`); otherwise Deskswap briefly attaches to the foreground app's input, which waits for that app.
 
 ### 3.4 Moving windows
 
@@ -336,6 +339,33 @@ Owned windows (dialogs, tool palettes) follow their owner automatically when the
 - Hidden windows disappear from the taskbar and `Alt+Tab`. This is expected: it is how per-monitor
   desktops look. For the best taskbar experience, recommend the Windows setting
   *Show my taskbar apps on → taskbar where window is open*.
+- **A desktop shown again gets its taskbar buttons back in the order they had**, on each monitor, so an app's icon
+  is where the user left it.
+  - **How:**
+    - Windows puts a window's button at the end of the taskbar whenever the window is shown, and Deskswap can't
+      read or set the buttons' order. So it remembers it: the order windows appeared in, a window going to the end
+      whenever it appears, its app shows it again, or it moves to another monitor (`TaskbarOrder`).
+    - A switch then shows its windows one after another in that order, each once the one before has shown.
+    - The stacking order stays exact (§3.3).
+    - A window slower than 50 ms to show (a busy or hung app) doesn't hold up the rest: the next goes ahead, and the
+      slow window's button lands at the end, until the desktop is next shown.
+  - **Why this way:** measured with `tools/Deskswap.CaptureBench taskbar` (§12).
+    - Since the shows were made asynchronous, they landed in whatever order the apps answered, so the buttons came
+      back in a random order. Before that they came back in stacking order.
+    - `ITaskbarList::DeleteTab`/`AddTab` after the switch still left buttons out of order in 1–3 switches of 10,
+      even 1.5 s later, and made them jump.
+    - `AddTab` before the windows show does nothing: hidden windows get no button.
+  - **Limits:**
+    - *Show my taskbar apps on → all taskbars*: a desktop's buttons keep their order among themselves but come back
+      after the other monitors' buttons.
+    - Windows that are never hidden (pinned to all desktops, §3.6; administrator windows, §6.4) keep their place,
+      so a desktop's buttons left of them come back right of them, once.
+    - Deskswap can't know the order the buttons had before it started. It assumes the order the apps' processes
+      started in, so the first time a desktop comes back its buttons may move once.
+    - "Show all windows", pause and exit show windows in stacking order, and their buttons follow that order.
+    - Pinned apps keep their slot whatever Deskswap does. With buttons combined, the order of an app's windows
+      inside its button follows the same rule; that order and *Combine taskbar buttons → never* are checked on
+      screen only, since the bench reads the buttons through UI Automation, which shows one per app when combined.
 - Deskswap takes over `Win+Ctrl+←/→`, `Win+Ctrl+D`, `Win+Ctrl+F4` and `Win+Tab`, so Windows' own
   desktops are effectively unused. Deskswap only manages windows on the current Windows desktop (§7).
 - No undocumented COM interfaces. No injection into `explorer.exe`.
@@ -414,10 +444,21 @@ a `schemaVersion`.
   landed after X ms"). With the slide off, leaving a desktop with windows first takes the overview cards' picture of
   it: 17–23 ms full size, where the card-sized read took about 34. With the slide on, what is left before the switch
   is the slide's own picture (about 20 ms, see above).
+  Since the shows go one after another in taskbar order (§9), the switch itself is unchanged (the first show is
+  posted during it, about 2 ms with 6 windows), but the last window lands after the sum of the apps' times rather
+  than the longest. With 6 test windows that each wait 2–8 ms per message (`CaptureBench taskbar`): 88 ms against
+  26 ms all at once, and no switch with buttons out of order in about 100, against 10 of 10 all at once. Real apps are much quicker
+  to show a window than those: one by one, 4 windows took 18–26 ms in all (see above), about as long as they take to
+  land now. With the slide on this happens under the slide, which already waits for the windows to land; with it
+  off, they appear one after another within a frame or two. A window that takes over 50 ms lets the next go ahead.
+  The remaining shows are posted as Windows reports each window shown, with a 15 ms timer as a fallback; with the
+  timer alone, the 6 test windows took 208 ms. A "Shown in taskbar order:" line logs when the last window landed,
+  how many took over 50 ms, and how focus went when it waited for other windows.
   Every switch logs its breakdown: with the slide, at the end of the slide's line; without it, in a "Switch:" line
   ("switch X = fade off + titles + journal + order + hide (n) + move (n) + show (n) + focus (direct, attached,
-  failed or none) + forget"). To measure with the slide off before the settings window exists, start Deskswap
-  with the environment variable `DESKSWAP_SLIDE_ANIMATION=off`.
+  failed, none, or deferred until the windows before it in taskbar order are shown) + forget"). To measure with
+  the slide off before the settings window exists, start Deskswap with the environment variable
+  `DESKSWAP_SLIDE_ANIMATION=off`.
 - Hook callbacks only enqueue work. All processing happens on the UI thread.
 
 ## 13. Edge-case checklist
