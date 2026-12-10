@@ -48,6 +48,8 @@ internal sealed partial class DeskswapController : IDisposable
 
     /// <summary>Checks on a switch's shows, asked for one after another in taskbar order, while some are left (design §9).</summary>
     private readonly System.Windows.Forms.Timer _showTimer = new() { Interval = ShowCheckMs };
+    private int _showsAskedOnEvent;
+    private int _showsAskedOnTimer;
     private HashSet<long> _knownHandles = [];
     private bool _displaysSettling;
 
@@ -79,7 +81,7 @@ internal sealed partial class DeskswapController : IDisposable
         };
         _windowEvents.WindowChanged += (_, e) => OnWindowEvent(e);
         _settleTimer.Tick += (_, _) => OnSettleTick();
-        _showTimer.Tick += (_, _) => Guard(AdvanceShows);
+        _showTimer.Tick += (_, _) => Guard(() => AdvanceShows(onTimer: true));
         _pictureTimer.Tick += (_, _) => Guard(TakeActiveWindowPicture);
     }
 
@@ -329,7 +331,7 @@ internal sealed partial class DeskswapController : IDisposable
         // A window shown: if it is the one a switch waits for, the next is asked for now.
         if (e.Kind == WindowEventKind.Shown && _applier.IsShowing)
         {
-            Guard(AdvanceShows);
+            Guard(() => AdvanceShows(onTimer: false));
         }
 
         if (IsPaused)
@@ -522,7 +524,7 @@ internal sealed partial class DeskswapController : IDisposable
             var indicators = _applier.Apply(changes, _layout);
             _switchTiming?.Applied = Stopwatch.GetTimestamp();
             _switchTiming?.Apply = _applier.LastCost;
-            AdvanceShows(); // Follows the shows still to ask for, in taskbar order.
+            AdvanceShows(onTimer: false); // Follows the shows still to ask for, in taskbar order.
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.
             NoteSwitchApplied(changes);
             RememberShownDesktops();
@@ -548,13 +550,33 @@ internal sealed partial class DeskswapController : IDisposable
     /// Asks for a switch's next shows once the window before has shown (design §9), and logs how it went once the last
     /// one has (design §12).
     /// </summary>
-    private void AdvanceShows()
+    private void AdvanceShows(bool onTimer)
     {
-        if (_applier.AdvanceShows() is { } result && (result.Windows > 1 || result.Focus is not null))
+        long asked = _applier.ShowsAskedFor;
+        var result = _applier.AdvanceShows();
+        if (_applier.ShowsAskedFor != asked)
+        {
+            if (onTimer)
+            {
+                _showsAskedOnTimer++;
+            }
+            else
+            {
+                _showsAskedOnEvent++;
+            }
+        }
+
+        if (result is not null && (result.Windows > 1 || result.Focus is not null))
         {
             Log.Info(string.Create(
                 CultureInfo.InvariantCulture,
-                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch{(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}."));
+                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch (each seen shown at {string.Join(", ", result.EachLandedMs.Select(ms => ms.ToString("0", CultureInfo.InvariantCulture)))} ms; the next asked for on a window shown {_showsAskedOnEvent} times, on the timer {_showsAskedOnTimer}){(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}."));
+        }
+
+        if (result is not null || !_applier.IsShowing)
+        {
+            _showsAskedOnEvent = 0;
+            _showsAskedOnTimer = 0;
         }
 
         if (!_applier.IsShowing)

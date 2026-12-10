@@ -6,6 +6,7 @@ using Deskswap.Core;
 using Deskswap.Platform;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.Accessibility;
 using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -201,8 +202,9 @@ internal static unsafe class TaskbarBench
 
             if ("Deskswap's ChangeApplier".Contains(only, StringComparison.Ordinal))
             {
-                Product(windows, n, row, random, taskbar, remembered, onEachShow: true);
-                Product(windows, n, row, random, taskbar, remembered, onEachShow: false);
+                Product(windows, n, row, random, taskbar, remembered, Advance.Polled);
+                Product(windows, n, row, random, taskbar, remembered, Advance.EventsAndTimer);
+                Product(windows, n, row, random, taskbar, remembered, Advance.TimerOnly);
             }
 
             Console.WriteLine();
@@ -225,7 +227,7 @@ internal static unsafe class TaskbarBench
     /// remaining shows asked for as soon as each window shows (as the app does on each window-shown event), or only
     /// every 15 ms (the app's timer, which catches what the events miss).
     /// </summary>
-    private static void Product(List<HWND> windows, int n, Action<string, string, List<double>> row, Random random, ITaskbarList taskbar, int[] remembered, bool onEachShow)
+    private static void Product(List<HWND> windows, int n, Action<string, string, List<double>> row, Random random, ITaskbarList taskbar, int[] remembered, Advance advance)
     {
         string journalPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"deskswap-bench-journal-{Environment.ProcessId}.json");
         var layout = MonitorLayout.Capture();
@@ -233,7 +235,7 @@ internal static unsafe class TaskbarBench
         var monitor = layout.MonitorOf((nint)windows[0].Value)!.Id;
         var calls = new List<double>();
         var shownTimes = new List<double>();
-        int wrongTaskbar = 0, wrongStack = 0, waitedOut = 0;
+        int wrongTaskbar = 0, wrongStack = 0, waitedOut = 0, byEvent = 0, byTimer = 0;
         try
         {
             using var applier = new ChangeApplier(new HiddenWindowJournal(journalPath));
@@ -251,9 +253,14 @@ internal static unsafe class TaskbarBench
                 applier.Apply(new PoolChanges([], [], ids, null, []), layout);
                 calls.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                 ShowSequenceResult? result = null;
+                if (advance == Advance.EventsAndTimer)
+                {
+                    result = PumpLikeTheApp(applier, ref byEvent, ref byTimer);
+                }
+
                 while (applier.IsShowing)
                 {
-                    if (onEachShow)
+                    if (advance == Advance.Polled)
                     {
                         Thread.Yield();
                     }
@@ -293,10 +300,68 @@ internal static unsafe class TaskbarBench
             System.IO.File.Delete(journalPath);
         }
 
-        string name = onEachShow ? "Deskswap's ChangeApplier, on each show" : "Deskswap's ChangeApplier, 15 ms timer only";
+        string name = advance switch
+        {
+            Advance.Polled => "Deskswap's ChangeApplier, polled",
+            Advance.EventsAndTimer => "Deskswap's ChangeApplier, show events + timer",
+            _ => "Deskswap's ChangeApplier, 15 ms timer only",
+        };
         row($"{Windows} windows", $"{name}: Apply", calls);
         row($"{Windows} windows", $"{name}: all shown", shownTimes);
-        Console.WriteLine($"  {string.Empty,-22} -> taskbar out of order {wrongTaskbar}/{n}, stack wrong {wrongStack}/{n}, {waitedOut} windows waited out");
+        Console.WriteLine($"  {string.Empty,-22} -> taskbar out of order {wrongTaskbar}/{n}, stack wrong {wrongStack}/{n}, {waitedOut} windows waited out"
+            + (advance == Advance.EventsAndTimer ? $"; shows asked for on an event {byEvent}, on the timer {byTimer}" : string.Empty));
+    }
+
+    /// <summary>
+    /// Advances the shows the way the app does: on each window-shown event (an out-of-context WinEvent hook, delivered
+    /// through this thread's messages) and on a 10 ms thread timer, pumping messages until the last show has landed.
+    /// </summary>
+    private static ShowSequenceResult? PumpLikeTheApp(ChangeApplier applier, ref int byEvent, ref int byTimer)
+    {
+        ShowSequenceResult? result = null;
+        int events = 0, timers = 0;
+        void Step(ref int counter)
+        {
+            var done = applier.AdvanceShows();
+            result = done ?? result;
+            counter++;
+        }
+
+        WINEVENTPROC callback = (_, _, hwnd, idObject, idChild, _, _) =>
+        {
+            if (idObject == 0 && idChild == 0 && applier.IsShowing)
+            {
+                Step(ref events);
+            }
+        };
+        var hook = PInvoke.SetWinEventHook(PInvoke.EVENT_OBJECT_SHOW, PInvoke.EVENT_OBJECT_SHOW, HMODULE.Null, callback, 0, 0, PInvoke.WINEVENT_OUTOFCONTEXT | PInvoke.WINEVENT_SKIPOWNPROCESS);
+        nuint timer = PInvoke.SetTimer(HWND.Null, 0, 10, null);
+        long start = Stopwatch.GetTimestamp();
+        while (applier.IsShowing && Stopwatch.GetElapsedTime(start).TotalSeconds < 3 && PInvoke.GetMessage(out var message, HWND.Null, 0, 0) > 0)
+        {
+            if (message.message == PInvoke.WM_TIMER)
+            {
+                Step(ref timers);
+                continue;
+            }
+
+            PInvoke.TranslateMessage(message);
+            PInvoke.DispatchMessage(message);
+        }
+
+        PInvoke.KillTimer(HWND.Null, timer);
+        PInvoke.UnhookWinEvent(hook);
+        GC.KeepAlive(callback);
+        byEvent += events;
+        byTimer += timers;
+        return result;
+    }
+
+    private enum Advance
+    {
+        Polled,
+        EventsAndTimer,
+        TimerOnly,
     }
 
     /// <summary>One app stops responding while its window is hidden; the others are shown.</summary>

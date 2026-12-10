@@ -23,6 +23,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     private int _sequenceCount;
     private WindowId? _lastPosted;
     private long _lastPostedAt;
+    private WindowId? _landingNoted;
+    private readonly List<double> _landedMs = [];
 
     /// <summary>The window to focus once its show has been asked for; <see langword="null"/> when none is waiting.</summary>
     private WindowId? _focusAfter;
@@ -94,6 +96,9 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <summary>Gets a value indicating whether a switch's shows are still being asked for (<see cref="AdvanceShows"/>).</summary>
     public bool IsShowing => _sequence is not null;
 
+    /// <summary>Gets how many shows have been asked for so far, to tell which call asked for one (for the log).</summary>
+    public long ShowsAskedFor { get; private set; }
+
     /// <summary>
     /// Follows the windows' taskbar buttons (design §9): call with every observation of the windows Deskswap follows.
     /// </summary>
@@ -113,8 +118,19 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         }
 
         var startTimes = new Dictionary<uint, long>();
-        bool HasLanded(WindowId w) => WindowInspector.IsVisible((nint)w.Handle) || !WindowInspector.IsAlive(w, startTimes) || WindowInspector.IsHung((nint)w.Handle);
         var now = Stopwatch.GetElapsedTime(_sequenceStartedAt);
+        bool HasLanded(WindowId w)
+        {
+            bool landed = WindowInspector.IsVisible((nint)w.Handle) || !WindowInspector.IsAlive(w, startTimes) || WindowInspector.IsHung((nint)w.Handle);
+            if (landed && w == _lastPosted && _landingNoted != w)
+            {
+                _landingNoted = w;
+                _landedMs.Add(now.TotalMilliseconds);
+            }
+
+            return landed;
+        }
+
         while (sequence.Next(HasLanded, now) is { } next)
         {
             Post(next);
@@ -127,7 +143,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 
         _sequence = null;
         _journal.Save(); // The windows shown since the switch come off the file.
-        return new ShowSequenceResult(_sequenceCount, sequence.WaitedOut, Stopwatch.GetElapsedTime(_sequenceStartedAt).TotalMilliseconds, _sequenceFocus);
+        return new ShowSequenceResult(_sequenceCount, sequence.WaitedOut, Stopwatch.GetElapsedTime(_sequenceStartedAt).TotalMilliseconds, _sequenceFocus, [.. _landedMs]);
     }
 
     /// <summary>
@@ -221,6 +237,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             _sequenceCount = shown.Count;
             _sequenceFocus = null;
             _lastPosted = null;
+            _landingNoted = null;
+            _landedMs.Clear();
 
             // The window in front is focused right after its show is asked for, as it would be with all at once.
             _focusAfter = changes.Focus is not null ? TopMostNotMinimized(shown) : null;
@@ -329,6 +347,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     private void Post(WindowId window)
     {
         _anchors.Post(window);
+        ShowsAskedFor++;
         _lastPosted = window;
         _lastPostedAt = Stopwatch.GetTimestamp();
         _journal.Forget([window], save: false);
@@ -459,4 +478,5 @@ public sealed class ApplyCost
 /// <param name="WaitedOut">How many were asked for before the one before them had shown (it took over the limit).</param>
 /// <param name="LandedMs">When the last one had shown (or was given up on), in ms after the switch.</param>
 /// <param name="Focus">How focusing went, when the window to focus waited for others; otherwise <see langword="null"/>.</param>
-public sealed record ShowSequenceResult(int Windows, int WaitedOut, double LandedMs, FocusResult? Focus);
+/// <param name="EachLandedMs">When each window was seen shown, in ms after the switch, in the order they were asked for.</param>
+public sealed record ShowSequenceResult(int Windows, int WaitedOut, double LandedMs, FocusResult? Focus, IReadOnlyList<double> EachLandedMs);
