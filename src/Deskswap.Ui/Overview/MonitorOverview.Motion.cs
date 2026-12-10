@@ -15,7 +15,7 @@ namespace Deskswap.Ui.Overview;
 internal sealed partial class MonitorOverview
 {
     /// <summary>
-    /// What the zoom draws with WPF: the chosen desktop's wallpaper growing from its card, and its windows' card pictures
+    /// What the zoom draws with WPF: the sharp wallpaper fading in where it is, and the chosen desktop's windows' card pictures
     /// standing in until their live previews have painted. Above everything but the taskbar's picture while it zooms;
     /// live previews are drawn above it all by the compositor.
     /// </summary>
@@ -57,7 +57,7 @@ internal sealed partial class MonitorOverview
     /// <summary>
     /// Zooms into the desktop this monitor now shows, chosen in the overview, then hides (overview-ux.md §7, §9). The
     /// switch has already happened under the overview: the desktop's windows are really on screen, so they move as live
-    /// previews from their spots in its card to their real places, over its wallpaper growing from the card, while the
+    /// previews from their spots in its card to their real places, while the wallpaper stays and sharpens and the
     /// strip and the old desktop's tiles leave. It ends exactly on the real desktop.
     /// </summary>
     /// <param name="after">The state after the switch.</param>
@@ -115,26 +115,14 @@ internal sealed partial class MonitorOverview
             zoom.Leaving.Add((tile, FromRect(tile.Current)));
         }
 
-        // The wallpaper, sharp and undimmed, growing from the card: drawn at full size and scaled, so it is sharp at the end.
+        // The wallpaper stays where it is and only sharpens: the real one, at full size, fades in over the blurred,
+        // dimmed backdrop. (Growing it from the card flickered: a scaled image is resampled differently every frame.)
         var wallpaper = Images.WallpaperView(Monitor.Wallpaper, _theme.Backdrop);
         wallpaper.Width = full.Width / s;
         wallpaper.Height = full.Height / s;
-        zoom.WallpaperClip.Rect = new Rect(0, 0, wallpaper.Width, wallpaper.Height);
-        wallpaper.Clip = zoom.WallpaperClip;
-        wallpaper.RenderTransform = zoom.WallpaperTransform;
-
-        // Plain linear scaling while it grows. High quality scaling (which the wallpaper's own view asks for) works from
-        // pre-shrunk copies of the image and switches between them as the scale changes, so a wallpaper growing from card
-        // size flickered all over, every frame.
-        RenderOptions.SetBitmapScalingMode(wallpaper, BitmapScalingMode.Linear);
-        foreach (var image in LogicalTreeHelper.GetChildren(wallpaper).OfType<Image>())
-        {
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.Linear);
-        }
-
+        wallpaper.Opacity = 0;
         _zoomLayer.Children.Add(wallpaper);
-        zoom.WallpaperFrom = fade ? full : card.Card;
-        zoom.WallpaperSize = new Size(wallpaper.Width, wallpaper.Height);
+        zoom.Wallpaper = wallpaper;
 
         foreach (var window in ending)
         {
@@ -163,15 +151,10 @@ internal sealed partial class MonitorOverview
             zoom.Windows.Add(item);
         }
 
-        if (!fade)
-        {
-            _strip.HideCard(desktop); // The zoom draws it from here on, exactly where it was.
-        }
-
         Panel.SetZIndex(_zoomLayer, 100);
         if (zoom.FadesTaskbar)
         {
-            Panel.SetZIndex(_screen, 101); // The taskbar's picture comes back over the growing wallpaper, as on screen.
+            Panel.SetZIndex(_screen, 101); // The taskbar's picture comes back over the wallpaper, as on screen.
         }
 
         _zoom = zoom;
@@ -226,13 +209,10 @@ internal sealed partial class MonitorOverview
 
         // With animation effects off nothing moves: the chosen desktop fades in over the overview.
         _zoomLayer.Opacity = zoom.Fade ? t : 1;
-        var wallpaper = MotionRect.Lerp(zoom.WallpaperFrom, new MotionRect(0, 0, zoom.WallpaperSize.Width * s, zoom.WallpaperSize.Height * s), eased);
-        double sx = wallpaper.Width / s / Math.Max(1, zoom.WallpaperSize.Width);
-        double sy = wallpaper.Height / s / Math.Max(1, zoom.WallpaperSize.Height);
-        zoom.WallpaperTransform.Matrix = new Matrix(sx, 0, 0, sy, wallpaper.X / s, wallpaper.Y / s);
-        double radius = zoom.Fade ? 0 : OverviewMotion.ZoomCornerRadius(eased);
-        zoom.WallpaperClip.RadiusX = radius / Math.Max(0.01, sx);
-        zoom.WallpaperClip.RadiusY = radius / Math.Max(0.01, sy);
+        if (zoom.Wallpaper is { } wallpaper)
+        {
+            wallpaper.Opacity = eased;
+        }
 
         if (_phaseStart != 0 && zoom.Gate is { } gate && gate.IsOpen(now)) // Checked once per frame drawn.
         {
@@ -579,15 +559,8 @@ internal sealed partial class MonitorOverview
 
         public List<(Tile Tile, MotionRect From)> Leaving { get; } = [];
 
-        public MatrixTransform WallpaperTransform { get; } = new();
-
-        public RectangleGeometry WallpaperClip { get; } = new();
-
-        /// <summary>Gets or sets the wallpaper's rectangle at the start, in pixels: the card.</summary>
-        public MotionRect WallpaperFrom { get; set; }
-
-        /// <summary>Gets or sets the wallpaper's full size, in DIPs.</summary>
-        public Size WallpaperSize { get; set; }
+        /// <summary>Gets or sets the sharp wallpaper fading in over the backdrop.</summary>
+        public FrameworkElement? Wallpaper { get; set; }
     }
 
     /// <summary>One window of the chosen desktop growing from its spot in the card to its real place.</summary>

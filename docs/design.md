@@ -265,7 +265,7 @@ Opens on every monitor at once. It shows:
 - the ability to rename desktops.
 
 `Esc` or `Win+Tab` closes it. Choosing a desktop zooms into it, as on macOS: the switch runs under the overview,
-then its card grows into the desktop (overview-ux.md §7, §9). A switch by shortcut while it stays open cross-slides
+then its windows grow from the card to their places while the wallpaper sharpens in place (overview-ux.md §7, §9). A switch by shortcut while it stays open cross-slides
 its window area. Thumbnails are captured **only while the overview is open**, using DWM thumbnails where possible.
 
 ### 6.4 Elevated (administrator) windows

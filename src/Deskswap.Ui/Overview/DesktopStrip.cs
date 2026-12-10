@@ -746,16 +746,6 @@ internal sealed class DesktopStrip : Canvas
         return (new CardFrame(new MotionRect(card.X, card.Y, card.Width, card.Height), origin.X, origin.Y, scale), shown);
     }
 
-    /// <summary>Hides a desktop's card at once: the zoom into it draws it from here on.</summary>
-    /// <param name="desktop">The desktop.</param>
-    public void HideCard(DesktopId desktop)
-    {
-        if (_items.Find(i => !i.Target.IsAdd && i.Target.Desktop == desktop) is { } item)
-        {
-            item.Container.Opacity = 0;
-        }
-    }
-
     /// <summary>Saves the name being edited, if any, and ends editing.</summary>
     public void CommitRename()
     {

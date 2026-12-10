@@ -118,9 +118,6 @@ public static class OverviewMotion
     /// <summary>How long the outgoing tiles fade instead, when Windows "Animation effects" is off (half the slide).</summary>
     public const double CrossFadeOutMs = CrossSlideMs / 2;
 
-    /// <summary>The corner radius of a card, in DIPs; a zooming card's corners straighten as it fills the monitor.</summary>
-    public const double CardCornerRadius = 6;
-
     /// <summary>
     /// Gets the monitors that zoom when a desktop is chosen in the overview: each monitor that shows another desktop
     /// afterwards zooms into it, from that desktop's card on its own strip (a swap zooms on both monitors). The other
@@ -200,9 +197,4 @@ public static class OverviewMotion
         double scale = sink ? 1 - ((1 - SinkScale) * Decelerate(t)) : 1;
         return (tile.ScaleAboutCenter(scale), 1 - t);
     }
-
-    /// <summary>Gets the corner radius of a zooming card: a card's at the start, none once it fills the monitor.</summary>
-    /// <param name="progress">The zoom's eased progress, from 0 to 1.</param>
-    /// <returns>The radius, in DIPs.</returns>
-    public static double ZoomCornerRadius(double progress) => CardCornerRadius * (1 - Math.Clamp(progress, 0, 1));
 }

@@ -131,13 +131,6 @@ public class OverviewMotionTests
         Assert.Equal(0.5, opacity, Precision);
     }
 
-    [Fact]
-    public void The_cards_corners_straighten_as_it_fills_the_monitor()
-    {
-        Assert.Equal(OverviewMotion.CardCornerRadius, OverviewMotion.ZoomCornerRadius(0));
-        Assert.Equal(0, OverviewMotion.ZoomCornerRadius(1));
-    }
-
     [Theory]
     [InlineData(1, 3, SlideDirection.Left)]
     [InlineData(3, 1, SlideDirection.Right)]
