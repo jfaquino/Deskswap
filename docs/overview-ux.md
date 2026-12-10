@@ -55,7 +55,9 @@ overview looks, moves and responds. Where they disagree, update both.
 
 - **Backdrop:** the monitor's **wallpaper**, softly blurred and dimmed (as macOS has done since OS X Yosemite:
   the desktop picture shows through, without copies of the windows). If Windows doesn't report a wallpaper,
-  the monitor's image is blurred instead.
+  the monitor's image is blurred instead. A "Fill" wallpaper taller than the monitor is cropped as Windows crops it:
+  a third of the overflow from the top, two thirds from the bottom (measured; Windows doesn't center it), so the
+  overview's copy lines up with the real one.
 - **Desktop strip** (top, centered), macOS-style in two states:
   - **Collapsed** (default): a slim row of desktop **names** ("Mail", "Work", "Desktop 4", …) and a round `+`
     at the right end; the one on this monitor is highlighted in the accent color, one shown on another monitor
@@ -235,7 +237,7 @@ desktop**, on the monitor of the focused window.
 | Action | Result |
 |---|---|
 | Click a window | Close the overview and focus that window. |
-| Click a desktop card | This monitor shows that desktop (swap if another monitor shows it), and the overview closes by **zooming into it**: the card grows into the full desktop, as on macOS (§7). |
+| Click a desktop card | This monitor shows that desktop (swap if another monitor shows it), and the overview closes by **zooming into it**: its windows grow from the card to their real places, as on macOS (§7). |
 | Drag a window onto a desktop card | The window moves to that desktop (design §3.4). **The view never switches while dragging**: what each monitor shows changes only when you click a desktop. The card under the dragged window highlights. |
 | Drag a window onto the `+` card | A new desktop is created with that window on it. |
 | Click `+` (or `Enter` on it) | Adds a desktop; at the limit, shows why not (§3). |
@@ -316,8 +318,8 @@ All durations halve to fades if Windows "Animation effects" is off.
 | Strip expand | Each name morphs into its card: the pill grows into the card's size and corners while the name fades out and the desktop picture fades in; names reappear under the cards (260 ms ease-out). The window area moves down in step. |
 | Strip scroll | Wheel, arrows and keeping the selection in view glide (220 ms ease-out); edge scrolling while dragging runs at up to 1400 DIPs/s. Arrows fade in and out (120 ms). While the strip expands, each name moves from its place in the names row to its card's place. |
 | Drag | The lifted window scales to 0.95 and follows the pointer; nearing the strip it shrinks smoothly toward card size so it is easy to drop on a card (as on macOS). Drop targets highlight (100 ms). |
-| Choose a desktop (click its card, `Enter` on a card, `1`…`9`) | **Zoom into it**, as macOS does when you click a Space: the chosen card grows from its place in the strip until it fills the monitor (300 ms, ease-out "decelerate"), and becomes the desktop. Its wallpaper sharpens and loses its dimming as it grows, and each of its windows grows with it, from its spot in the card to its real place, so the motion ends exactly on the real desktop with nothing left to jump or dissolve. Meanwhile the rest of the overview leaves: the strip fades out, and this desktop's window tiles sink slightly (to 0.95) and fade (150 ms). Choosing the desktop this monitor already shows closes like Close. A swap: each switching monitor zooms into the desktop it ends up showing, from that desktop's card in its own strip; monitors that don't switch close like Close. With animation effects off: a 150 ms crossfade to the chosen desktop. |
-| Switch desktop (in overview, staying open) | E.g. `Win+Ctrl+→` while the overview is up: the window area cross-slides in the direction of the desktop's position (200 ms), and the strip's highlight moves to the new card. |
+| Choose a desktop (click its card, `Enter` on a card, `1`…`9`) | **Zoom into it**, as macOS does when you click a Space: each of the chosen desktop's windows grows from its spot in the card to its real place (300 ms, ease-out "decelerate"), so the motion ends exactly on the real desktop with nothing left to jump or dissolve. The wallpaper doesn't move: it stays where it is and sharpens and loses its dimming over the same 300 ms. Over the last 150 ms the real desktop fades in on top of it, so the desktop icons appear softly rather than all at once as the overview goes. (The card used to grow into the desktop with the wallpaper, but the owner preferred the wallpaper still, and a growing wallpaper flickered.) Meanwhile the rest of the overview leaves: the strip, card included, fades out, and this desktop's window tiles sink slightly (to 0.95) and fade (150 ms). Choosing the desktop this monitor already shows closes like Close. A swap: each switching monitor zooms into the desktop it ends up showing, from that desktop's card in its own strip; monitors that don't switch close like Close. Chosen with `1`…`9` while the strip is still collapsed to names, the zoom starts from a card-sized rectangle around the desktop's name. With animation effects off: a 150 ms crossfade to the chosen desktop (it fades in, in place, over the overview, while the strip and tiles fade out). |
+| Switch desktop (in overview, staying open) | E.g. `Win+Ctrl+→` while the overview is up: the window area cross-slides in the direction of the desktop's position (300 ms, ease-out "decelerate": most of the way in the first 100 ms, then a soft 200 ms ease-out; 200 ms in all stopped too abruptly): the old desktop's tiles slide out of the monitor the way the content moves (left when going to a higher number) as the new one's slide in from the other side, and the strip's highlight moves to the new card. The new desktop's tiles slide in as their windows' last pictures, drawn by WPF with their frames and captions, and each shows its live preview once it is in place and its window has painted (the slide's rule, §9), fading it in over the picture (200 ms) so the change never pops. (Live previews moved from the UI thread land a frame before what WPF draws with them, so tiles that slid in live trailed their frames and flickered as they switched from picture to preview mid-slide.) Windows on both desktops (pinned) glide to their new places. With animation effects off the old tiles fade out (100 ms) and the new ones are in place at once. |
 | Switch desktop (no overview) | The monitor's content slides horizontally (350 ms, the standard curve cubic-bezier(0.4, 0, 0.2, 1): gathers speed briefly, glides into place): left when going to a higher number, right when going to a lower one. As on macOS the old desktop slides out while the new one slides in beside it (§9), then it dissolves into the real desktop (100 ms); the indicator pill appears above it. A swap is different, so it reads as two desktops changing places: both monitors go black and each desktop travels to the other monitor (350 ms, same curve), crossing on the way, the one arriving under the mouse in front, then dissolves in (100 ms). Pressing the same way again while it slides carries it on: the next desktop joins the moving row, which continues at speed (cubic-bezier(0, 0, 0.2, 1), 350 ms) to it; any other shortcut finishes the current animation instantly. With animation effects off the old picture fades out in 175 ms. Details: design §6.2. |
 | Indicator pill | Fades in (150 ms) while dropping 6 px into place, stays ~1.1 s, fades out (250 ms). A new indicator on the same monitor replaces the text at once and restarts the timer (no queue; during a fade-out it comes straight back). With animation effects off it just appears and disappears. |
 
@@ -350,7 +352,12 @@ All durations halve to fades if Windows "Animation effects" is off.
   instead (`PrintWindow`, skipped for windows not responding): a cut from the screen holds whatever covered it,
   hidden under the same windows on its old card but plain on the card it goes to. Where the window draws nothing
   (some games, protected video) its last picture stays. Pictures are kept in memory only, dropped when their
-  window closes, and never written to disk.
+  window closes, and never written to disk. A picture cut from the screen while other windows covered more than a
+  sliver of the window shows those windows: fine on a desktop's card, which draws its windows over each other the
+  same way, but a window's own tile (a hidden desktop's, or one sliding in or out) shows its icon instead.
+- **Chromium windows stay live:** the overview windows are tool windows (`WS_EX_TOOLWINDOW`). Chrome and other
+  Chromium browsers stop drawing a window they think is covered by others, and they don't count tool windows; a
+  full-screen overview otherwise left a browser shown under it (by a switch) grey in its live preview.
 - **Memory stays flat:** when the overview closes, its windows drop every image, card and state they held, and
   window pictures are kept at card size (at most 360 px wide). Two seconds after closing, Deskswap runs one
   compacting garbage collection (large object heap included) and logs the result ("Memory after overview"),
@@ -381,19 +388,50 @@ All durations halve to fades if Windows "Animation effects" is off.
   monitor. The chosen desktop's windows are then really on screen and have live previews, so nothing extra is
   captured, and the click-to-switch cost stays the switch's own (design §12, ≤ 50 ms). During that time the card
   stays where it is, so nothing jumps. Then, on the preview thread above (one step per composed frame):
-  - each of the chosen desktop's windows on this monitor moves from its rectangle inside the card to its real
-    rectangle, as a live preview, in its stacking order;
-  - under them, the wallpaper grows from the card's rectangle to the whole monitor. It is drawn from the
-    full-resolution wallpaper (decoded once, cached), not from the card's small copy, so it is sharp at full size.
-    Until per-desktop wallpapers exist (M5) it is the monitor's wallpaper.
+  - each of the chosen desktop's windows on this monitor moves from its rectangle inside the card (where the card
+    drew it, measured on screen as the card was when clicked: magnified, scrolled or grown on hover) to its real
+    rectangle, as a live preview, in its stacking order (its preview is registered anew, bottom-most first, so the
+    compositor stacks them as the windows are stacked);
+  - under them, the wallpaper stays where it is: the sharp, full-resolution wallpaper (decoded once, cached) fades
+    in at full size over the overview's blurred, dimmed backdrop, on the same curve and clock as the previews (both
+    timed from the zoom's first frame drawn). Until per-desktop wallpapers exist (M5) it is the monitor's wallpaper.
+    It is drawn by WPF (anything under the previews must be), on the UI thread. The taskbar's picture comes back over
+    it (as on Close), so the last frame is the real screen. (It first grew from the card's rectangle; the owner
+    preferred it still, and a wallpaper scaled every frame flickered.)
+  - Over the zoom's last 150 ms the real desktop fades in over that wallpaper: a live preview of the shell's desktop
+    window (`Progman`: wallpaper and icons exactly as Windows draws them), of this monitor's work area only (the
+    taskbar's picture stays), registered before the windows' previews so the compositor draws it under them. It is
+    drawn above everything WPF draws, so it waits until no card picture stands in for a window; if one keeps its
+    picture to the end, the desktop isn't shown and the icons appear as the overview goes. Not with animation
+    effects off.
   - A window shown moments ago may not have painted yet, as with the slide (design §6.2). Its card picture
-    stands in for it until its live preview has content, using the slide's rule for that wait.
+    stands in for it (drawn by WPF, moving on the same curve) until its live preview has content, using the slide's
+    rule for that wait (one shared rule, `PaintWait`: the switch has landed, then two frames and 30 ms; cut short
+    150 ms after the switch, and the landing given up on after 250 ms). Its preview then joins the motion where it
+    is, on the motion thread, and the picture goes a frame later. A window whose preview still has no content keeps
+    its picture to the end.
   - Minimized windows aren't part of the zoom (they stay minimized). Pinned windows are on every desktop, so they
-    grow back to their real place as in Close.
+    grow back to their real place from their tiles, as in Close.
+  - The old desktop's tiles are taken off their live previews (their windows are being hidden) and sink and fade as
+    their windows' last pictures: right before a switch hides windows while the overview is on screen, each one's
+    picture is put under its live preview (no capture: the pictures taken as the overview opened), so a tile never
+    shows a blank frame between its window being hidden and the tile going. A picture shows only from the next frame
+    WPF draws, while a hidden window's preview goes blank at once, so when a desktop is chosen (or switched to by
+    shortcut while the overview is open, for the cross-slide) the pictures go under
+    every live preview (minimized windows' excepted: theirs are translucent) and the switch waits until the frame
+    that draws them is on screen (the next frame after it, a frame or two: about 8–17 ms at 120 Hz, part of the
+    click-to-switch time). Without that wait the backdrop flashed where the windows had been.
 
-  When the zoom ends, the overview window goes away and the real desktop is exactly where the previews were;
-  its top window gets focus, as after any switch. A new shortcut or click during the zoom finishes it at once.
-  The zoom logs its frame times like the other animations.
+  When the zoom ends, the overview window goes away (at once, without Windows' fade: its live previews vanish the
+  moment it starts hiding while the rest fades, so windows blinked; the same for Close) and the real desktop is
+  exactly where the previews were. It hides before releasing its live previews: they go the moment they are
+  released, so releasing them first showed the backdrop for a frame where the windows are (a flicker on every
+  monitor wherever windows cover the wallpaper, on Close too);
+  its top window gets focus, as after any switch (the switch focuses it under the overview, which no longer takes
+  the keyboard back). A new shortcut, click, key or `Esc` during the zoom finishes it at once (as during Close).
+  The zoom logs its frame times like the other animations ("Overview zoom on …, UI thread (…)" with how many
+  previews were live and how many pictures were still standing in at the end, and the motion thread's "Preview
+  motion" line).
 - **Screenshots and recordings see Deskswap:** its windows are not hidden from capture, so the overview and
   indicators can be shown in screenshots, recordings and screen sharing. Deskswap's own snapshots are taken only
   while its windows are hidden (the overview closes first and Deskswap waits for the compositor to draw a frame

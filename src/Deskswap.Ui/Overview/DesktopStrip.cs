@@ -710,6 +710,42 @@ internal sealed class DesktopStrip : Canvas
     public bool IsInRenameBox(object? element) =>
         _renameBox is { } box && element is Visual visual && (visual == box || box.IsAncestorOf(visual));
 
+    /// <summary>
+    /// Gets where a desktop's card is drawn right now, as it is (magnified, scrolled, grown on hover), and how its picture
+    /// maps the monitor it shows onto it, so the zoom into it starts exactly on the card (overview-ux.md §7).
+    /// </summary>
+    /// <param name="desktop">The desktop.</param>
+    /// <param name="relativeTo">The element whose coordinates to use (DIPs).</param>
+    /// <returns>The card's frame and what it shows; <see langword="null"/> if the strip has no card for it.</returns>
+    public (CardFrame Frame, OverviewDesktop Desktop)? CardPlacement(DesktopId desktop, Visual relativeTo)
+    {
+        if (_items.Find(i => !i.Target.IsAdd && i.Target.Desktop == desktop) is not { Desktop: { } shown } item
+            || (_state?.Monitors.FirstOrDefault(m => m.Id == shown.PreviewMonitor) ?? _monitor) is not { } monitor)
+        {
+            return null;
+        }
+
+        var bounds = monitor.Bounds;
+        if (!IsExpanded || ((Viewbox)item.Preview).Child is not FrameworkElement picture || picture.Width <= 0
+            || !relativeTo.IsAncestorOf(item.Container))
+        {
+            // Still collapsed to names (e.g. 1…9 pressed right away): a card at the size cards have, where the name is.
+            var center = item.Container.IsVisible && relativeTo.IsAncestorOf(item.Container)
+                ? item.Container.TransformToVisual(relativeTo).Transform(new Point(item.Container.ActualWidth / 2, item.Container.ActualHeight / 2))
+                : new Point(_width / 2, TopPadding + (_cardHeight / 2));
+            return (CardFrame.Around(center.X, center.Y, Math.Max(1, _cardWidth), bounds.Width, bounds.Height), shown);
+        }
+
+        // The picture (drawn at magnified size, scaled by its viewbox and the card's own transforms) gives the mapping; the
+        // clip gives the card's visible edges.
+        var toRoot = picture.TransformToVisual(relativeTo);
+        var origin = toRoot.Transform(new Point(0, 0));
+        double perUnit = toRoot.Transform(new Point(1, 0)).X - origin.X;
+        double scale = perUnit * picture.Width / Math.Max(1, bounds.Width);
+        var card = item.Container.TransformToVisual(relativeTo).TransformBounds(item.Clip.Rect);
+        return (new CardFrame(new MotionRect(card.X, card.Y, card.Width, card.Height), origin.X, origin.Y, scale), shown);
+    }
+
     /// <summary>Saves the name being edited, if any, and ends editing.</summary>
     public void CommitRename()
     {

@@ -264,8 +264,9 @@ Opens on every monitor at once. It shows:
 - drag and drop for windows (to any desktop) and desktops (to reorder);
 - the ability to rename desktops.
 
-`Esc` or `Win+Tab` closes it. Thumbnails are captured **only while the overview is open**, using DWM
-thumbnails where possible.
+`Esc` or `Win+Tab` closes it. Choosing a desktop zooms into it, as on macOS: the switch runs under the overview,
+then its windows grow from the card to their places while the wallpaper sharpens in place (overview-ux.md §7, §9). A switch by shortcut while it stays open cross-slides
+its window area. Thumbnails are captured **only while the overview is open**, using DWM thumbnails where possible.
 
 ### 6.4 Elevated (administrator) windows
 
@@ -363,7 +364,10 @@ a `schemaVersion`.
 
 ## 12. Performance targets
 
-- Switching (hide + show + focus) finishes in under **50 ms**, not counting animation, with 30 windows.
+- Switching (hide + show + focus) finishes in under **50 ms**, not counting animation, with 30 windows. Choosing a
+  desktop in the overview adds nothing before the switch but putting the pictures the overview already has under the
+  previews of windows about to hide: no capture (the monitors under it keep the pictures taken as it opened), and the
+  zoom is set up after the switch.
 - Idle CPU is about 0%. Deskswap is event-driven (WinEvent hooks). Its safety-net reconciliation scan
   runs every **5 s** at most and does no work when nothing changed.
 - No disk writes while idle. Live thumbnails only while the overview is open; the one exception is an

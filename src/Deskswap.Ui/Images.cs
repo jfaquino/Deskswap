@@ -118,6 +118,18 @@ internal static class Images
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            if (view.Stretch == Stretch.UniformToFill)
+            {
+                // Windows doesn't center a filled wallpaper that is taller than the monitor: it crops a third of the
+                // overflow from the top and two thirds from the bottom (measured on a 16:10 picture on a 16:9 monitor).
+                // Centered, the overview's copy sat higher than the real wallpaper and jumped at the end of a zoom.
+                view.VerticalAlignment = VerticalAlignment.Top;
+                var shift = new TranslateTransform();
+                view.RenderTransform = shift;
+                double aspect = image.PixelHeight / (double)Math.Max(1, image.PixelWidth);
+                grid.SizeChanged += (_, e) => shift.Y = -Math.Max(0, (e.NewSize.Width * aspect) - e.NewSize.Height) / 3;
+            }
+
             RenderOptions.SetBitmapScalingMode(view, BitmapScalingMode.HighQuality);
             grid.Children.Add(view);
         }

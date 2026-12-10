@@ -78,30 +78,16 @@ public sealed class SlideAnimator : IDisposable
     /// <summary>A cover whose switch hasn't started by then is removed (e.g. the switch failed after covering).</summary>
     private const double MaxCoveredMs = 1000;
 
-    /// <summary>
-    /// Once the switch has landed, the new desktop's windows get at least this long, and two frames, to paint before it
-    /// is captured.
-    /// </summary>
-    private const double PaintDelayMs = 30;
-
-    private const int PaintDelayFrames = 2;
-
     /// <summary>How long the new desktop's picture takes to dissolve into the real desktop once it is in place.</summary>
     private const double SettleMs = 100;
-
-    /// <summary>
-    /// The longest wait for the switch to land: an app that doesn't hide or show its window by then (it isn't
-    /// responding) is captured as it is, so the slide never hangs on it.
-    /// </summary>
-    private const double MaxLandingMs = 250;
 
     /// <summary>
     /// The longest a carried-on slide waits for a picture of its new desktop: switching faster than the switches land
     /// (a held key) would otherwise keep restarting the wait, and the row would stand still until the key is let go.
     /// Counted from the first switch waiting at the next press (CaptureOverdue), and from its own switch while
-    /// stepping, where it only cuts short the wait for painting.
+    /// stepping, where it only cuts short the wait for painting (<see cref="PaintWait.MaxAwaitingMs"/>).
     /// </summary>
-    private const double MaxAwaitingMs = 150;
+    private const double MaxAwaitingMs = PaintWait.MaxAwaitingMs;
 
     /// <summary>
     /// The longest a slide being replaced (a shortcut the other way) waits for its own switch to land before the screen
@@ -469,7 +455,7 @@ public sealed class SlideAnimator : IDisposable
 
         while (true)
         {
-            if (landing.HasLanded() || Stopwatch.GetElapsedTime(active.StartedAt).TotalMilliseconds >= MaxLandingMs)
+            if (landing.HasLanded() || Stopwatch.GetElapsedTime(active.StartedAt).TotalMilliseconds >= PaintWait.MaxLandingMs)
             {
                 active.LandedAt = Stopwatch.GetTimestamp();
                 return true;
@@ -516,7 +502,7 @@ public sealed class SlideAnimator : IDisposable
             return;
         }
 
-        var landing = new Landing([.. hidden], [.. shown]);
+        var landing = new SwitchLanding([.. hidden], [.. shown]);
         Post(() =>
         {
             long now = Stopwatch.GetTimestamp();
@@ -750,8 +736,7 @@ public sealed class SlideAnimator : IDisposable
         {
             foreach (var active in waiting.Where(a => a.LandedAt == 0))
             {
-                if (active.Landing?.HasLanded() != false
-                    || Stopwatch.GetElapsedTime(active.StartedAt, now).TotalMilliseconds >= MaxLandingMs)
+                if (PaintWait.IsLanded(active.Landing, active.StartedAt, now))
                 {
                     active.LandedAt = now;
                 }
@@ -762,9 +747,7 @@ public sealed class SlideAnimator : IDisposable
             // switch itself is that old: counted from the cover, a slow switch (100 ms and more) used it all up and
             // the new desktop was captured before its windows had drawn. A held key's overdue picture is taken at the
             // next press instead (CaptureOverdue).
-            if (waiting.TrueForAll(a => a.LandedAt != 0
-                && ((a.FramesWaited >= PaintDelayFrames && Stopwatch.GetElapsedTime(a.LandedAt, now).TotalMilliseconds >= PaintDelayMs)
-                    || Stopwatch.GetElapsedTime(a.StartedAt, now).TotalMilliseconds >= MaxAwaitingMs)))
+            if (waiting.TrueForAll(a => PaintWait.HasPainted(a.StartedAt, a.LandedAt, a.FramesWaited, now)))
             {
                 // Capturing takes a frame or more: motion goes on from the next frame, timed from there.
                 CaptureNewDesktops(waiting);
@@ -1099,10 +1082,10 @@ public sealed class SlideAnimator : IDisposable
         public long StartedAt { get; set; }
 
         /// <summary>Gets or sets what the switch changed, to tell when it has landed.</summary>
-        public Landing? Landing { get; set; }
+        public SwitchLanding? Landing { get; set; }
 
         /// <summary>Gets or sets the landing of an earlier switch carried on before it landed: the next one waits for it too.</summary>
-        public Landing? Unlanded { get; set; }
+        public SwitchLanding? Unlanded { get; set; }
 
         /// <summary>Gets or sets when the switch had landed (or the wait for it was given up); 0 until then.</summary>
         public long LandedAt { get; set; }
@@ -1220,29 +1203,6 @@ public sealed class SlideAnimator : IDisposable
 
             Pictures.Clear();
         }
-    }
-
-    /// <summary>The windows a switch hid and showed: it has landed when they are all hidden and shown.</summary>
-    private sealed class Landing(WindowId[] hidden, WindowId[] shown)
-    {
-        private readonly Dictionary<uint, long> _startTimes = [];
-
-        private WindowId[] Hidden => hidden;
-
-        private WindowId[] Shown => shown;
-
-        /// <summary>
-        /// The landing of this switch followed by another: each window as the later one leaves it (a window the first
-        /// showed and the second hides must be hidden).
-        /// </summary>
-        public Landing Then(Landing next) => new(
-            [.. hidden.Where(w => Array.IndexOf(next.Shown, w) < 0).Concat(next.Hidden).Distinct()],
-            [.. shown.Where(w => Array.IndexOf(next.Hidden, w) < 0).Concat(next.Shown).Distinct()]);
-
-        /// <summary>Gets a value indicating whether every window is as the switch left it (closed windows count).</summary>
-        public bool HasLanded() =>
-            Array.TrueForAll(hidden, w => !WindowInspector.IsVisible((nint)w.Handle))
-            && Array.TrueForAll(shown, w => WindowInspector.IsVisible((nint)w.Handle) || !WindowInspector.IsAlive(w, _startTimes));
     }
 
     private sealed class Command(Action action) : IDisposable

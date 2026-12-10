@@ -164,8 +164,15 @@ internal sealed partial class DeskswapController : IDisposable
             return; // While displays change, monitors and windows are in flux; acting now would be on stale state.
         }
 
+        if (action.Command is ShortcutCommand.PreviousDesktop or ShortcutCommand.NextDesktop or ShortcutCommand.GoToDesktop
+            && _overview?.IsOpen == true && _overview.AfterPicturesUnderPreviews(() => Execute(action, pressed)))
+        {
+            return; // With the overview open, the switch waits a frame or two for the pictures under its previews.
+        }
+
         // A new shortcut ends the current slide at once; slides never queue (design §6.2). One that switches the same
         // monitor the same way again carries it on instead (Apply decides, once it knows where the switch goes).
+        FinishOverviewClosing(); // A shortcut during a zoom ends it at once (overview-ux.md §9).
         if (!CommandSlides(action.Command))
         {
             FinishSlides();
@@ -484,6 +491,11 @@ internal sealed partial class DeskswapController : IDisposable
         try
         {
             _slideAnimator?.FinishReplaced(); // A slide replaced by one the other way stayed until it was covered.
+            if (_overview?.IsOnScreen == true)
+            {
+                _overview.PrepareForSwitch(changes.Hide); // Leaving tiles show their windows' pictures, not blank frames.
+            }
+
             _switchTiming?.Switching = Stopwatch.GetTimestamp();
             TurnOffTransitionsForSlide(changes);
             _switchTiming?.Applying = Stopwatch.GetTimestamp();
@@ -508,7 +520,7 @@ internal sealed partial class DeskswapController : IDisposable
         }
 
         _applier.SaveJournal(); // The windows shown again come off the file once the switch is done.
-        RefreshOverview();
+        RefreshOverview(changes);
     }
 
     private List<ObservedWindow> ObserveWindows() =>

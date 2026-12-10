@@ -30,6 +30,12 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// windows from these (overview-ux.md §9: memory only, never on disk).
     /// </summary>
     private readonly Dictionary<WindowId, PixelImage> _windowImages = [];
+
+    /// <summary>
+    /// Windows whose picture was cut from the screen while other windows covered part of it, so it shows those. Fine on
+    /// a desktop's card, which draws its windows over each other the same way; a window's own tile shows its icon instead.
+    /// </summary>
+    private readonly HashSet<WindowId> _coveredImages = [];
     private IReadOnlyDictionary<MonitorId, Wallpaper> _wallpapers = new Dictionary<MonitorId, Wallpaper>();
     private Dictionary<MonitorId, DesktopId> _lastShown = [];
     private readonly Dictionary<(int ProcessId, long StartTicks), string?> _appPaths = [];
@@ -235,13 +241,47 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <inheritdoc/>
     public void ShowDesktop(MonitorId monitor, DesktopId desktop, bool close)
     {
-        if (close)
+        if (!close || !IsOverviewOpen)
         {
-            // Close first so the switch is seen directly, and the desktop's top window gets focus.
-            Overview.Close(animate: false);
+            RunPoolOperation(() => _pool.GoTo(monitor, _pool.GetNumber(desktop)));
+            return;
         }
 
-        RunPoolOperation(() => _pool.GoTo(monitor, _pool.GetNumber(desktop)));
+        if (IsPaused || _displaysSettling)
+        {
+            return;
+        }
+
+        if (_pool.Monitors.Contains(monitor) && _pool.GetShownDesktop(monitor) == desktop)
+        {
+            Dismiss(); // The desktop already shown here: it closes like Close (overview-ux.md §7).
+            return;
+        }
+
+        // Zoom into it (overview-ux.md §7, §9): the switch runs first, under the overview, which stays exactly as it is
+        // (the card stays put); the chosen desktop's windows are then really on screen and grow from the card as live
+        // previews. Nothing extra is captured: the monitors under the overview keep the pictures taken as it opened.
+        Guard(() =>
+        {
+            var before = _pool.GetDesktops();
+            var changes = _pool.GoTo(monitor, _pool.GetNumber(desktop));
+            var zooms = OverviewMotion.Zooms(before, _pool.GetDesktops()).Where(z => _layout.TryGet(z.Monitor, out _)).ToList();
+            Overview.HoldForZoom();
+            bool zoomed = false;
+            try
+            {
+                Apply(changes); // Focuses the desktop's top window, as after any switch.
+                Overview.Zoom(BuildOverviewState(), zooms, changes.Hide, changes.Show);
+                zoomed = true;
+            }
+            finally
+            {
+                if (!zoomed)
+                {
+                    Overview.Close(animate: false);
+                }
+            }
+        });
     }
 
     /// <inheritdoc/>
@@ -317,11 +357,12 @@ internal sealed partial class DeskswapController : IOverviewActions
     }
 
     /// <summary>Shows the current pool in the overview, if it is open.</summary>
-    private void RefreshOverview()
+    /// <param name="changes">The changes just applied, if any: a switch cross-slides the window area (overview-ux.md §7).</param>
+    private void RefreshOverview(PoolChanges? changes = null)
     {
-        if (!IsOverviewOpen)
+        if (!IsOverviewOpen || Overview.IsHeldForZoom)
         {
-            return;
+            return; // Held for a zoom: the state after the switch goes to the zoom itself.
         }
 
         if (Overview.IsAppView)
@@ -331,9 +372,29 @@ internal sealed partial class DeskswapController : IOverviewActions
                 Overview.UpdateAppWindows(app);
             }
         }
+        else if (changes is not null)
+        {
+            Overview.Update(BuildOverviewState(), changes.Hide, changes.Show);
+        }
         else
         {
             Overview.Update(BuildOverviewState());
+        }
+    }
+
+    /// <summary>
+    /// Ends a zoom into a chosen desktop, or a closing overview, at once: a new shortcut acts on the real desktop
+    /// (overview-ux.md §9), and Deskswap's snapshots must not see the overview.
+    /// </summary>
+    private void FinishOverviewClosing()
+    {
+        if (_overview is { IsOpen: false, IsOnScreen: true } overview)
+        {
+            overview.Close(animate: false);
+            if (!overview.IsOnScreen)
+            {
+                _picturedByOverview.Clear(); // The desktop it zoomed into has been on screen since it opened.
+            }
         }
     }
 
@@ -441,7 +502,7 @@ internal sealed partial class DeskswapController : IOverviewActions
                     _pool.IsPinned(id),
                     WindowInspector.GetIcon(handle),
                     IsOnScreen: desktop.ShownOn is not null,
-                    Image: PictureFor(id, handle)));
+                    Image: TilePictureFor(id, handle)));
             }
 
             if (windows.Count == 0)
@@ -645,6 +706,7 @@ internal sealed partial class DeskswapController : IOverviewActions
                 if (ScreenCapture.CaptureWindow(handle, WindowImageWidth) is { } picture)
                 {
                     _windowImages[window] = picture;
+                    _coveredImages.Remove(window); // From its own content.
                 }
             }
         }
@@ -677,8 +739,20 @@ internal sealed partial class DeskswapController : IOverviewActions
     private void CutWindowImages(PixelImage capture, ScreenRect source, List<(WindowId Window, ScreenRect Frame)> frames)
     {
         double scale = capture.Width / (double)Math.Max(1, source.Width);
+        var stacking = WindowOperations.TopMostFirst(frames.Select(f => f.Window))
+            .Select((window, index) => (window, index))
+            .ToDictionary(x => x.window, x => x.index);
         foreach (var (window, frame) in frames)
         {
+            if (IsCovered(window, frame))
+            {
+                _coveredImages.Add(window);
+            }
+            else
+            {
+                _coveredImages.Remove(window);
+            }
+
             var relative = frame.Offset(-source.Left, -source.Top);
             var area = new ScreenRect(
                 (int)(relative.Left * scale),
@@ -690,6 +764,26 @@ internal sealed partial class DeskswapController : IOverviewActions
                 // Cards draw windows a few hundred pixels wide at most; keep no more than that.
                 _windowImages[window] = image.Downscale(WindowImageWidth);
             }
+        }
+
+        // More than a sliver (a shadow, an edge) of it under windows above it.
+        bool IsCovered(WindowId window, ScreenRect frame)
+        {
+            if (!stacking.TryGetValue(window, out int rank))
+            {
+                return false;
+            }
+
+            long covered = 0;
+            foreach (var (other, otherFrame) in frames)
+            {
+                if (stacking.TryGetValue(other, out int otherRank) && otherRank < rank && otherFrame.Intersect(frame) is { } overlap)
+                {
+                    covered += (long)overlap.Width * overlap.Height;
+                }
+            }
+
+            return covered > 0.03 * frame.Width * frame.Height;
         }
     }
 
@@ -737,6 +831,7 @@ internal sealed partial class DeskswapController : IOverviewActions
         if (ScreenCapture.Capture(frame, WindowImageWidth) is { } picture)
         {
             _windowImages[id] = picture;
+            _coveredImages.Remove(id); // In front: its own content.
             _lastActivePicture = taken;
         }
     }
@@ -749,6 +844,9 @@ internal sealed partial class DeskswapController : IOverviewActions
     }
 
     /// <summary>A window's last picture, unless it is minimized and the user prefers icons for those.</summary>
+    /// <summary>A window's picture for its own tile: none (its icon is drawn) if other windows covered part of it.</summary>
+    private PixelImage? TilePictureFor(WindowId window, nint handle) => _coveredImages.Contains(window) ? null : PictureFor(window, handle);
+
     private PixelImage? PictureFor(WindowId window, nint handle) =>
         _settings.MinimizedWindows == MinimizedWindowPreview.AppIcon && WindowInspector.IsMinimized(handle)
             ? null
@@ -764,6 +862,7 @@ internal sealed partial class DeskswapController : IOverviewActions
         foreach (var gone in _windowImages.Keys.Where(id => !managed.Contains(id)).ToList())
         {
             _windowImages.Remove(gone); // Closed windows.
+            _coveredImages.Remove(gone);
         }
 
         var visible = desktops.Where(d => d.ShownOn is not null).SelectMany(d => d.Windows).Concat(_pool.PinnedWindows).Distinct();
@@ -784,7 +883,7 @@ internal sealed partial class DeskswapController : IOverviewActions
                 WindowInspector.IsMinimized(handle),
                 _pool.IsPinned(id),
                 WindowInspector.GetIcon(handle),
-                Image: PictureFor(id, handle))); // When the compositor has no live preview of it.
+                Image: TilePictureFor(id, handle))); // When the compositor has no live preview of it.
         }
 
         return new OverviewState(
