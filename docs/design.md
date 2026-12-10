@@ -248,7 +248,7 @@ low-level keyboard hook.
     mouse.
   - On by default; it can be turned off (`DeskswapSettings.SlideAnimation`, in Settings from M4). With Windows
     "Animation effects" off, the picture fades instead, in half the time.
-- **Desktop names:** set in the overview or the tray. Shown in the indicator, overview and tray menu.
+- **Desktop names:** set in the overview, or in the tray (M4). Shown in the indicator, overview and tray menu (M4).
 
 ### 6.3 Overview (`Win+Tab`)
 
@@ -448,7 +448,7 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 | **M1** | Pool model with go to / next / previous / swap / add / remove; show/hide per monitor; eligibility; journal, watchdog and startup recovery; keyboard hook with default shortcuts; indicator; tray menu (Show all windows, Pause, Exit); restore pool and monitor mapping after a Deskswap restart; English and Spanish resources | Replace your current app for daily use |
 | **M2** | Event-driven new-window placement; activation switches desktop; move-window shortcuts; pinning; elevated windows left unmanaged; monitor connect/disconnect; windows travel with their desktop | Work without ever placing windows by hand |
 | **M3** | Overview (`Win+Tab`) with live previews and drag and drop, add/remove/rename/reorder; Fluent UI in WPF; restyled indicator; slide animation ([overview-ux.md](overview-ux.md)) | Manage desktops visually |
-| **M4** | Rules; auto-remember and restore after reboot; settings window with shortcut editor (same Fluent UI); start with Windows | Reboot and find everything where it was |
+| **M4** | Rules; auto-remember and restore after reboot; settings window with shortcut editor (same Fluent UI); start with Windows; overview group by app (overview-ux.md §3); desktops in the tray menu, with rename (§6.2) | Reboot and find everything where it was |
 | **M5** | Per-desktop wallpaper (per monitor, documented `IDesktopWallpaper`); installer, code signing, auto-update | Share it with others |
 
 ## 15. Deferred and open questions

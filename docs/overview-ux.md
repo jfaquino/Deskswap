@@ -95,7 +95,7 @@ overview looks, moves and responds. Where they disagree, update both.
   windows are easy to tell apart). The caption ends with a **pin button** (design §3.6): a filled accent pin on pinned windows, always shown; an
   outline pin on other windows while they are pointed at. Clicking it pins or unpins the window. Minimized
   windows are included, slightly dimmed.
-- **Group by app** (setting, off by default, as on macOS): windows of the same app are placed next to each
+- **Group by app** (setting, off by default, as on macOS; M4, with the settings window): windows of the same app are placed next to each
   other with the app's icon and name above the group.
 - **Empty desktop:** the window area shows "No windows on this desktop" in secondary text.
 
