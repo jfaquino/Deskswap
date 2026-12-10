@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Deskswap.App.Resources;
 using Deskswap.Core;
 using Deskswap.Core.Input;
@@ -38,6 +39,9 @@ internal sealed partial class DeskswapController : IDisposable
     private readonly Dictionary<WindowId, List<DateTime>> _recentActivations = [];
     private readonly Dictionary<WindowId, DateTime> _activationBlockedUntil = [];
     private readonly System.Windows.Forms.Timer _settleTimer = new() { Interval = DisplaySettleMs };
+
+    /// <summary>The UI thread's context, for the show chain's reports (taken at the first switch, on the UI thread).</summary>
+    private SynchronizationContext? _ui;
     private HashSet<long> _knownHandles = [];
     private bool _displaysSettling;
 
@@ -69,6 +73,7 @@ internal sealed partial class DeskswapController : IDisposable
         };
         _windowEvents.WindowChanged += (_, e) => OnWindowEvent(e);
         _settleTimer.Tick += (_, _) => OnSettleTick();
+        _applier.ShowsCompleted += (_, result) => _ui?.Post(_ => Guard(() => OnShowsCompleted(result)), null);
         _pictureTimer.Tick += (_, _) => Guard(TakeActiveWindowPicture);
     }
 
@@ -448,6 +453,7 @@ internal sealed partial class DeskswapController : IDisposable
             mode = ReconcileMode.Hold;
         }
 
+        LogTaskbarMoves(_applier.ObserveTaskbar(observed));
         WindowId? foreground = WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var id) ? id : null;
         var changes = _pool.Reconcile(observed, mode, foreground, BlockedActivations());
         if (changes.ActivatedBy is { } activated)
@@ -496,6 +502,7 @@ internal sealed partial class DeskswapController : IDisposable
                 _overview.PrepareForSwitch(changes.Hide); // Leaving tiles show their windows' pictures, not blank frames.
             }
 
+            _ui ??= SynchronizationContext.Current;
             _switchTiming?.Switching = Stopwatch.GetTimestamp();
             TurnOffTransitionsForSlide(changes);
             _switchTiming?.Applying = Stopwatch.GetTimestamp();
@@ -522,6 +529,40 @@ internal sealed partial class DeskswapController : IDisposable
         _applier.SaveJournal(); // The windows shown again come off the file once the switch is done.
         RefreshOverview(changes);
     }
+
+    /// <summary>
+    /// A switch's last window has shown (design §9): its windows come off the journal, and the log says how it went
+    /// (design §12).
+    /// </summary>
+    private void OnShowsCompleted(ShowSequenceResult result)
+    {
+        _applier.ForgetShown();
+        if (result.Windows > 1 || result.Focus is not null)
+        {
+            Log.Info(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Shown in taskbar order: {result.Windows} windows, the last {result.LandedMs:0} ms after the switch (each seen shown at {string.Join(", ", result.EachLandedMs.Select(ms => ms.ToString("0", CultureInfo.InvariantCulture)))} ms; the next asked for on a window shown {result.AskedOnEvent} times, on the timer {result.AskedOnTimer}){(result.WaitedOut > 0 ? $"; {result.WaitedOut} took over {ChangeApplier.ShowStepLimit.TotalMilliseconds:0} ms, so the next went ahead" : string.Empty)}{(result.Focus is { } focus ? $"; focus {focus.ToString().ToLowerInvariant()} once its show was asked for" : string.Empty)}: {Titles(result.InTaskbarOrder)}."));
+        }
+    }
+
+    /// <summary>Logs the windows that went to the end of the taskbar's order, and why (design §9).</summary>
+    private static void LogTaskbarMoves(IReadOnlyList<TaskbarMove> moves)
+    {
+        foreach (var group in moves.GroupBy(m => m.Reason))
+        {
+            string why = group.Key switch
+            {
+                TaskbarMoveReason.New => "new",
+                TaskbarMoveReason.ShownByItsApp => "shown by its app",
+                _ => "moved to another monitor",
+            };
+            Log.Info($"Taskbar order: to the end ({why}): {Titles(group.Select(m => m.Window))}.");
+        }
+    }
+
+    /// <summary>The windows' titles, for the log: "a | b | c".</summary>
+    private static string Titles(IEnumerable<WindowId> windows) =>
+        string.Join(" | ", windows.Select(w => WindowInspector.GetTitle((nint)w.Handle) is { Length: > 0 } title ? title : $"#{w.Handle:X}"));
 
     private List<ObservedWindow> ObserveWindows() =>
         [

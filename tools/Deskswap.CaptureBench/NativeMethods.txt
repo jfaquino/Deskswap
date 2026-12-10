@@ -59,3 +59,17 @@ GetMessage
 IsWindowVisible
 GetWindowLong
 WM_WINDOWPOSCHANGING
+// The taskbar mode: buttons of other processes' windows, and their order.
+SetCurrentProcessExplicitAppUserModelID
+ITaskbarList
+TaskbarList
+PostMessage
+WM_USER
+SetWinEventHook
+UnhookWinEvent
+EVENT_OBJECT_SHOW
+WINEVENT_OUTOFCONTEXT
+WINEVENT_SKIPOWNPROCESS
+SetTimer
+KillTimer
+WM_TIMER
