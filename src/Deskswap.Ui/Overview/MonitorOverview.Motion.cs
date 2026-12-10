@@ -29,6 +29,9 @@ internal sealed partial class MonitorOverview
     /// <summary>The wait before tiles that arrived with a cross-slide show their live previews.</summary>
     private PaintGate? _revealGate;
 
+    /// <summary>Whether the windows a cross-slide brought have painted: each tile's live preview shows once it has arrived.</summary>
+    private bool _revealReady;
+
     private FrameTiming? _crossSlideTiming;
 
     /// <summary>
@@ -392,6 +395,7 @@ internal sealed partial class MonitorOverview
     private void BeginCrossSlide(CrossSlide slide)
     {
         _revealGate = new PaintGate(slide.Landing, Stopwatch.GetTimestamp());
+        _revealReady = false;
         if (_crossSlideTiming is { Frames: > 0 } timing)
         {
             _host.Report(timing.Report($"Overview cross-slide on {Monitor.Label}, UI thread (cut short)"));
@@ -440,11 +444,23 @@ internal sealed partial class MonitorOverview
             if (gate.IsOpen(now))
             {
                 _revealGate = null;
-                foreach (var tile in _tiles.Values.Where(t => !t.Revealed).ToList())
-                {
-                    RevealTile(tile);
-                }
+                _revealReady = true;
             }
+        }
+
+        if (_revealReady)
+        {
+            // Arriving tiles slide in as their pictures, all drawn by WPF, so frame, caption and picture move as one: a
+            // live preview moved from the UI thread lands a frame before what WPF draws with it, and trailed it. Each
+            // shows its live preview once it is in place.
+            var waiting = _tiles.Values.Where(t => !t.Revealed).ToList();
+            foreach (var tile in waiting.Where(t => !t.Animating && !t.Moving))
+            {
+                RevealTile(tile);
+            }
+
+            _revealReady = _tiles.Values.Any(t => !t.Revealed);
+            busy |= _revealReady;
         }
 
         double s = _scale;
@@ -516,6 +532,7 @@ internal sealed partial class MonitorOverview
 
         _leaving.Clear();
         _revealGate = null; // What still waits is a zoom's leaving tile or a closing overview's: nothing to reveal.
+        _revealReady = false;
         _crossSlideTiming = null;
     }
 

@@ -1164,8 +1164,8 @@ internal sealed partial class MonitorOverview : Window
         tile.Target = ToRect(target);
         if (!tile.Placed && tile.EnteringFrom is { } slide)
         {
-            // Arriving with a cross-slide: from beside the window area, on the UI thread with its picture until its
-            // preview has painted (overview-ux.md §7).
+            // Arriving with a cross-slide: from beside the window area, on the UI thread as its picture; its live preview
+            // shows once it is in place and has painted (overview-ux.md §7).
             double offset = OverviewMotion.CrossSlideOffset(slide.Direction, Monitor.Bounds.Width, incoming: true);
             tile.Current = new Rect(tile.Target.X + offset, tile.Target.Y, tile.Target.Width, tile.Target.Height);
             tile.Placed = true;

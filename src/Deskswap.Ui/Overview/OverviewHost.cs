@@ -26,7 +26,7 @@ public sealed class OverviewHost : IDisposable
     private OverviewState? _state;
     private ThumbnailAnimator? _animator;
     private bool _heldForZoom;
-    private (MonitorId Monitor, DesktopId Desktop, TimeSpan? Drawn)? _choosing;
+    private (Action Then, TimeSpan? Drawn)? _choosing;
 
     /// <summary>Initializes a new instance of the <see cref="OverviewHost"/> class.</summary>
     /// <param name="actions">Where user actions go.</param>
@@ -292,29 +292,53 @@ public sealed class OverviewHost : IDisposable
     /// <param name="desktop">The desktop.</param>
     internal void ChooseDesktop(MonitorId monitor, DesktopId desktop)
     {
-        if (_choosing is not null)
+        bool shownHere = _state?.Monitors.FirstOrDefault(m => m.Id == monitor)?.Shown == desktop;
+        if (shownHere || !AfterPicturesUnderPreviews(() =>
+            {
+                if (IsOpen)
+                {
+                    Actions.ShowDesktop(monitor, desktop, close: true);
+                }
+            }))
         {
-            return; // Already on its way.
+            Actions.ShowDesktop(monitor, desktop, close: true);
+        }
+    }
+
+    /// <summary>
+    /// Puts each window's last picture under its live preview (minimized windows' excepted: theirs are translucent), and
+    /// runs a switch once those pictures are on screen: the switch hides windows, whose live previews go blank at once,
+    /// while pictures show only from the next frame WPF draws. Used for a desktop chosen in the overview and for a
+    /// switch by shortcut while it is open.
+    /// </summary>
+    /// <param name="then">The switch.</param>
+    /// <returns>
+    /// <see langword="true"/> if it will run <paramref name="then"/> (the next frame after the one that draws the
+    /// pictures, a frame or two from now); <see langword="false"/> if the caller should switch now (nothing to wait for,
+    /// or a switch already waiting, whose pictures stand under the previews already).
+    /// </returns>
+    public bool AfterPicturesUnderPreviews(Action then)
+    {
+        ArgumentNullException.ThrowIfNull(then);
+        if (_choosing is not null || !IsOpen || IsAppView)
+        {
+            return false;
         }
 
-        bool shownHere = _state?.Monitors.FirstOrDefault(m => m.Id == monitor)?.Shown == desktop;
         bool added = false;
-        if (!shownHere && IsOpen)
+        foreach (var window in _windows.Values)
         {
-            foreach (var window in _windows.Values)
-            {
-                added |= window.ShowPicturesUnder(hiding: null);
-            }
+            added |= window.ShowPicturesUnder(hiding: null);
         }
 
         if (!added)
         {
-            Actions.ShowDesktop(monitor, desktop, close: true);
-            return;
+            return false;
         }
 
-        _choosing = (monitor, desktop, null);
+        _choosing = (then, null);
         System.Windows.Media.CompositionTarget.Rendering += OnChoosingFrame;
+        return true;
     }
 
     private void OnChoosingFrame(object? sender, EventArgs e)
@@ -339,10 +363,7 @@ public sealed class OverviewHost : IDisposable
         }
 
         StopChoosing(); // The frame that drew them is on screen.
-        if (IsOpen)
-        {
-            Actions.ShowDesktop(choosing.Monitor, choosing.Desktop, close: true);
-        }
+        choosing.Then();
     }
 
     private void StopChoosing()
@@ -374,7 +395,6 @@ public sealed class OverviewHost : IDisposable
 
         CancelDrag();
         _heldForZoom = false;
-        StopChoosing();
         IsOpen = false;
         IsAppView = false;
         foreach (var window in _windows.Values)
