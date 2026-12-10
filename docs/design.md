@@ -456,7 +456,9 @@ a `schemaVersion`.
   first the UI thread did this, but it is busy for 35–60 ms after a switch (indicators, journal, overview), so on a
   real desktop the first window, shown within a few ms, was only noticed then, and 3 windows took 45–69 ms and 5
   took 55–79 ms; after it, each next window followed in 1–6 ms. On its own thread the shows don't depend on that
-  (the bench with its caller kept busy 40 ms after the switch: 86 ms, as without). A "Shown in taskbar order:"
+  (the bench with its caller kept busy 40 ms after the switch: 86 ms, as without). On the same real desktop, 4
+  windows are now all shown 19–43 ms after the switch (median 23), the first within 3–5 ms; the slowest switch had
+  one app take 31 ms to show its window. A "Shown in taskbar order:"
   line logs when each window was seen shown, how many shows were asked for on an event or on the timer, how many
   took over 50 ms, and how focus went when it waited for other windows.
   Every switch logs its breakdown: with the slide, at the end of the slide's line; without it, in a "Switch:" line
