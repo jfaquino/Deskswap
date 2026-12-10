@@ -324,6 +324,12 @@ internal sealed partial class DeskswapController : IDisposable
 
     private void OnWindowEvent(WindowEvent e)
     {
+        // In the order the events come: a foreground event after this one finds the hide landed (design §5.4).
+        if (e.Kind == WindowEventKind.Hidden)
+        {
+            _applier.NoteHidden(e.Window);
+        }
+
         if (IsPaused)
         {
             return;
@@ -371,7 +377,18 @@ internal sealed partial class DeskswapController : IDisposable
     /// <param name="window">The new foreground window.</param>
     private void FollowIfBroughtForwardWhileHidden(nint window)
     {
-        if (!WindowInspector.IsVisible(window) && WindowInspector.TryGetId(window, out var id) && _applier.Summon(id))
+        if (WindowInspector.IsVisible(window) || !WindowInspector.TryGetId(window, out var id))
+        {
+            return;
+        }
+
+        if (_applier.IsHideInFlight(id))
+        {
+            // Windows passed the focus on to it (the window in front was hidden, or the overview closed) while it was
+            // still on screen: not the user asking for it, and following it would undo their switch.
+            Log.Info($"In front before its hide landed (Windows passing the focus on): {WindowInspector.GetTitle(window)}. Not followed.");
+        }
+        else if (_applier.Summon(id))
         {
             Log.Info($"Brought to the front while hidden (its taskbar button?): {WindowInspector.GetTitle(window)}. Following it to its desktop.");
         }

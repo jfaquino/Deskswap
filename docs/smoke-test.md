@@ -199,7 +199,7 @@ needs to be away for at least 5 minutes.
 
 | Feature | Result | Where |
 |---|---|---|
-| Open/close: `Win+Tab`, `Win+Ctrl+↑`/`↓`, tray left-click, `Esc`, empty space | pass, except a click in the `Win+Ctrl+↓` view fails (issue 2) | S1.14, S1.15 |
+| Open/close: `Win+Tab`, `Win+Ctrl+↑`/`↓`, tray left-click, `Esc`, empty space | pass, except a click in the `Win+Ctrl+↓` view fails (issue 2); **pass** after #33 | S1.14, S1.15 |
 | Drag a window to another desktop (card, `+`, the other monitor) | pass | S1.17 |
 | Add, remove, rename, reorder desktops | pass | S1.16, S1.21, S2.7 |
 | Zoom (click a card, digit) | pass | S1.18 |
@@ -242,6 +242,9 @@ the owner's real keys where focus matters.
 | Line | Issue | Result | Note |
 |---|---|---|---|
 | S1.9 | #32 | **pass** | 2026-12-10, owned-windows branch. Notepad on the left monitor with **File → Open**; `Win+Ctrl+→`: Notepad and the dialog hidden 300 ms later ("hide … (6 and 1 owned)"); `Win+Ctrl+←`: both back, the dialog above Notepad, "focus … deferred, its dialog". With the owner's real keys the dialog was the foreground window 120 ms after the switch ("focus direct") and `Esc` closed it. With injected keys Windows refuses the focus (as before) but the dialog still lands above Notepad. A dialog an app opens for a window on a hidden desktop was hidden about 40 ms later ("Owned windows on screen while their owner is hidden; hidden with it: …") and came back above its owner. The switch's own cost for the owned windows: 0.1–0.3 ms ("owned" in the switch line; 4.6 ms on the first switch after start). Unit tests: `OwnedWindowsTests` (15), `ChangeApplierOwnedTests` (6). |
+| S1.15 | #33 | **pass** | 2026-12-10, app-view-follow branch (stacked on #32's). Notepad A on desktop 4, Notepad B on desktop 3 in front; `Win+Ctrl+↓`, then a click on A's picture (found by its automation name). 45 ms later A was shown and B hidden, at 75 ms A was in front, and 3 s later it still was. Log: "In front before its hide landed (Windows passing the focus on): Untitled - Notepad. Not followed." That line is the cause: the view closes before the switch, Windows gives the focus to B, the switch hides B, and before the fix Deskswap found B hidden and in front and followed it back. |
+| S1.12 | #33 | **pass** | Same run, the taskbar click must still follow (§5.4): from desktop 4, a real click on Sticky Notes' button (a Store app on desktop 3) slid the monitor to desktop 3 with Sticky Notes in front. Log: "Brought to the front while hidden (its taskbar button?): Sticky Notes. Following it to its desktop." |
+| — | #33 | **pass** | The same race without the view: a window in front, `Win+Ctrl+→` four times, the monitor stayed on the desktop switched to each time (switch 4.3–5.8 ms). Unit test: `ChangeApplierSummonTests.A_window_in_front_before_its_hide_landed_is_not_summoned`. |
 
 ## Issues found
 
@@ -273,6 +276,11 @@ windows out of what it manages and expects them to follow.
 **Log:** nothing about the dialog; it never appears in a switch line.
 
 ### Issue 2: In the app-windows view, clicking a window on another desktop switches there and straight back
+
+Filed as #33; fixed (see "Re-runs after the M3 fixes"). The cause: the view closes before the switch, so Windows
+gives the focus to the window in front on the desktop being left, whose hide is then on its way. Deskswap handled the
+foreground event after the switch, found the window hidden, and took it for a taskbar click (§5.4). A hidden window
+now counts as brought to the front only once its hide has landed.
 
 Severity: **blocks closing M3** (an M3 feature doesn't work).
 
