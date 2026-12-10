@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Deskswap.Core;
 using Deskswap.Platform;
+using Deskswap.Ui.Slide;
 
 namespace Deskswap.Ui.Overview;
 
@@ -23,6 +25,7 @@ public sealed class OverviewHost : IDisposable
     private (WindowId Window, ScreenRect Bounds)? _landing;
     private OverviewState? _state;
     private ThumbnailAnimator? _animator;
+    private bool _heldForZoom;
 
     /// <summary>Initializes a new instance of the <see cref="OverviewHost"/> class.</summary>
     /// <param name="actions">Where user actions go.</param>
@@ -68,6 +71,12 @@ public sealed class OverviewHost : IDisposable
 
     /// <summary>Gets a value indicating whether what is open is the app windows view (overview-ux.md §4).</summary>
     public bool IsAppView { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the overview stays as it is for a zoom about to start (<see cref="HoldForZoom"/>):
+    /// new states are not shown until then.
+    /// </summary>
+    public bool IsHeldForZoom => _heldForZoom && IsOpen;
 
     /// <summary>Gets where user actions go.</summary>
     internal IOverviewActions Actions { get; }
@@ -181,10 +190,15 @@ public sealed class OverviewHost : IDisposable
 
     /// <summary>Shows a new state after the app changed the desktops.</summary>
     /// <param name="state">The state.</param>
-    public void Update(OverviewState state)
+    /// <param name="hidden">
+    /// The windows the change hid, if it switched desktops: a monitor whose desktop changed cross-slides its window area
+    /// (overview-ux.md §7), and the windows it showed get live previews once they have painted.
+    /// </param>
+    /// <param name="shown">The windows the change showed.</param>
+    public void Update(OverviewState state, IReadOnlyList<WindowId>? hidden = null, IReadOnlyList<WindowId>? shown = null)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (!IsOpen || IsAppView)
+        if (!IsOpen || IsAppView || _heldForZoom)
         {
             return;
         }
@@ -196,9 +210,83 @@ public sealed class OverviewHost : IDisposable
             return;
         }
 
+        var landing = hidden is null && shown is null ? null : new SwitchLanding([.. hidden ?? []], [.. shown ?? []]);
         foreach (var window in _windows.Values)
         {
-            window.Update(state);
+            window.Update(state, landing: landing);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the overview exactly as it is while a desktop chosen in it is switched to underneath (the card stays put),
+    /// until <see cref="Zoom"/> starts the zoom into it. New states are not shown meanwhile.
+    /// </summary>
+    public void HoldForZoom() => _heldForZoom = IsOpen && !IsAppView;
+
+    /// <summary>
+    /// Puts the last picture of each window about to be hidden under its live preview, which is empty once its window is
+    /// hidden; call right before a switch while the overview is on screen.
+    /// </summary>
+    /// <param name="hiding">The windows the switch hides.</param>
+    public void PrepareForSwitch(IReadOnlyCollection<WindowId> hiding)
+    {
+        ArgumentNullException.ThrowIfNull(hiding);
+        if (!IsOnScreen || hiding.Count == 0)
+        {
+            return;
+        }
+
+        var set = hiding.ToHashSet();
+        foreach (var window in _windows.Values)
+        {
+            window.ShowPicturesUnder(set);
+        }
+    }
+
+    /// <summary>
+    /// Closes the overview by zooming into the desktop chosen in it (overview-ux.md §7): each monitor that switched zooms
+    /// into the desktop it now shows, from its card on that monitor's strip; the others close as usual. Call right after
+    /// the switch, made under the overview held by <see cref="HoldForZoom"/>.
+    /// </summary>
+    /// <param name="after">The state after the switch.</param>
+    /// <param name="zooms">The monitors that zoom, and into which desktop (<see cref="OverviewMotion.Zooms"/>).</param>
+    /// <param name="hidden">The windows the switch hid.</param>
+    /// <param name="shown">The windows the switch showed.</param>
+    public void Zoom(OverviewState after, IReadOnlyList<OverviewZoom> zooms, IReadOnlyList<WindowId> hidden, IReadOnlyList<WindowId> shown)
+    {
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(zooms);
+        ArgumentNullException.ThrowIfNull(hidden);
+        ArgumentNullException.ThrowIfNull(shown);
+        _heldForZoom = false;
+        if (!IsOpen)
+        {
+            return;
+        }
+
+        CancelDrag();
+        IsOpen = false;
+        IsAppView = false;
+        long switchedAt = Stopwatch.GetTimestamp();
+        foreach (var (id, window) in _windows)
+        {
+            if (zooms.FirstOrDefault(z => z.Monitor == id) is { } zoom && after.Monitors.Any(m => m.Id == id))
+            {
+                window.Zoom(after, zoom.Desktop, new SwitchLanding([.. hidden], [.. shown]), switchedAt);
+            }
+            else
+            {
+                window.Close(animate: true);
+            }
+        }
+    }
+
+    /// <summary>Ends a zoom or a closing animation at once (a click, key or shortcut while it runs).</summary>
+    internal void FinishClosing()
+    {
+        if (!IsOpen)
+        {
+            Close(animate: false);
         }
     }
 
@@ -212,6 +300,7 @@ public sealed class OverviewHost : IDisposable
         }
 
         CancelDrag();
+        _heldForZoom = false;
         IsOpen = false;
         IsAppView = false;
         foreach (var window in _windows.Values)
@@ -387,6 +476,7 @@ public sealed class OverviewHost : IDisposable
     {
         if (!IsOpen)
         {
+            FinishClosing(); // Esc while it zooms or closes: it ends at once.
             return;
         }
 
@@ -407,6 +497,13 @@ public sealed class OverviewHost : IDisposable
     /// <summary>Routes a key press from any monitor's overview (overview-ux.md §5, keyboard).</summary>
     internal void OnKey(MonitorOverview window, KeyEventArgs e)
     {
+        if (!IsOpen)
+        {
+            e.Handled = true; // A key while it zooms or closes ends that at once; it does nothing else.
+            FinishClosing();
+            return;
+        }
+
         if (window.IsEditingText)
         {
             return; // The rename box handles its own keys.

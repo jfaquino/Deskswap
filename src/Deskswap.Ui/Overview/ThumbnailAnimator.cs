@@ -41,11 +41,16 @@ internal sealed class ThumbnailAnimator : IDisposable
     /// <param name="easeIn">Accelerate (leaving) rather than decelerate (arriving).</param>
     /// <param name="opacity">Its opacity, 0 to 255.</param>
     /// <param name="finished">Called on the UI thread when it arrives (not when stopped).</param>
-    public void Start(WindowThumbnail thumbnail, Rect from, Rect to, double durationMs, bool easeIn, byte opacity, Action finished)
+    /// <param name="startAt">
+    /// When the motion started, as a <see cref="Stopwatch"/> timestamp, for a preview that joins a motion already under
+    /// way (it is placed where the motion is now); 0 to start at the next frame.
+    /// </param>
+    /// <param name="fadeIn">Fade in from transparent over the motion (a crossfade), rather than keep its opacity.</param>
+    public void Start(WindowThumbnail thumbnail, Rect from, Rect to, double durationMs, bool easeIn, byte opacity, Action finished, long startAt = 0, bool fadeIn = false)
     {
         lock (_gate)
         {
-            _motions[thumbnail] = new Motion(from, to, durationMs, easeIn, opacity, finished) { Current = from };
+            _motions[thumbnail] = new Motion(from, to, durationMs, easeIn, opacity, finished) { Current = from, Start = startAt, FadeIn = fadeIn };
         }
 
         EnsureThread();
@@ -158,7 +163,7 @@ internal sealed class ThumbnailAnimator : IDisposable
                     motion.Current = Lerp(motion.From, motion.To, eased);
                     try
                     {
-                        thumbnail.Update(ToScreenRect(motion.Current), motion.Opacity);
+                        thumbnail.Update(ToScreenRect(motion.Current), motion.FadeIn ? (byte)Math.Round(motion.Opacity * t) : motion.Opacity);
                     }
                     catch (ObjectDisposedException)
                     {
@@ -226,6 +231,8 @@ internal sealed class ThumbnailAnimator : IDisposable
         public Rect Current { get; set; }
 
         public long Start { get; set; }
+
+        public bool FadeIn { get; init; }
     }
 }
 

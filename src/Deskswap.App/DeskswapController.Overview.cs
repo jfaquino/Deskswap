@@ -235,13 +235,47 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <inheritdoc/>
     public void ShowDesktop(MonitorId monitor, DesktopId desktop, bool close)
     {
-        if (close)
+        if (!close || !IsOverviewOpen)
         {
-            // Close first so the switch is seen directly, and the desktop's top window gets focus.
-            Overview.Close(animate: false);
+            RunPoolOperation(() => _pool.GoTo(monitor, _pool.GetNumber(desktop)));
+            return;
         }
 
-        RunPoolOperation(() => _pool.GoTo(monitor, _pool.GetNumber(desktop)));
+        if (IsPaused || _displaysSettling)
+        {
+            return;
+        }
+
+        if (_pool.Monitors.Contains(monitor) && _pool.GetShownDesktop(monitor) == desktop)
+        {
+            Dismiss(); // The desktop already shown here: it closes like Close (overview-ux.md §7).
+            return;
+        }
+
+        // Zoom into it (overview-ux.md §7, §9): the switch runs first, under the overview, which stays exactly as it is
+        // (the card stays put); the chosen desktop's windows are then really on screen and grow from the card as live
+        // previews. Nothing extra is captured: the monitors under the overview keep the pictures taken as it opened.
+        Guard(() =>
+        {
+            var before = _pool.GetDesktops();
+            var changes = _pool.GoTo(monitor, _pool.GetNumber(desktop));
+            var zooms = OverviewMotion.Zooms(before, _pool.GetDesktops()).Where(z => _layout.TryGet(z.Monitor, out _)).ToList();
+            Overview.HoldForZoom();
+            bool zoomed = false;
+            try
+            {
+                Apply(changes); // Focuses the desktop's top window, as after any switch.
+                Overview.Zoom(BuildOverviewState(), zooms, changes.Hide, changes.Show);
+                zoomed = true;
+            }
+            finally
+            {
+                if (!zoomed)
+                {
+                    Overview.Close(animate: false);
+                }
+            }
+        });
     }
 
     /// <inheritdoc/>
@@ -317,11 +351,12 @@ internal sealed partial class DeskswapController : IOverviewActions
     }
 
     /// <summary>Shows the current pool in the overview, if it is open.</summary>
-    private void RefreshOverview()
+    /// <param name="changes">The changes just applied, if any: a switch cross-slides the window area (overview-ux.md §7).</param>
+    private void RefreshOverview(PoolChanges? changes = null)
     {
-        if (!IsOverviewOpen)
+        if (!IsOverviewOpen || Overview.IsHeldForZoom)
         {
-            return;
+            return; // Held for a zoom: the state after the switch goes to the zoom itself.
         }
 
         if (Overview.IsAppView)
@@ -331,9 +366,29 @@ internal sealed partial class DeskswapController : IOverviewActions
                 Overview.UpdateAppWindows(app);
             }
         }
+        else if (changes is not null)
+        {
+            Overview.Update(BuildOverviewState(), changes.Hide, changes.Show);
+        }
         else
         {
             Overview.Update(BuildOverviewState());
+        }
+    }
+
+    /// <summary>
+    /// Ends a zoom into a chosen desktop, or a closing overview, at once: a new shortcut acts on the real desktop
+    /// (overview-ux.md §9), and Deskswap's snapshots must not see the overview.
+    /// </summary>
+    private void FinishOverviewClosing()
+    {
+        if (_overview is { IsOpen: false, IsOnScreen: true } overview)
+        {
+            overview.Close(animate: false);
+            if (!overview.IsOnScreen)
+            {
+                _picturedByOverview.Clear(); // The desktop it zoomed into has been on screen since it opened.
+            }
         }
     }
 

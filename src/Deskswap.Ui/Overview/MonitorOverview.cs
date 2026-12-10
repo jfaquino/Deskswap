@@ -9,6 +9,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Deskswap.Core;
 using Deskswap.Platform;
+using Deskswap.Ui.Slide;
 
 namespace Deskswap.Ui.Overview;
 
@@ -24,7 +25,7 @@ internal readonly record struct DropHit(MonitorOverview Window, StripTarget? Str
 /// One monitor's overview (overview-ux.md §3): a full-screen window with a blurred image of the monitor behind, the
 /// desktop strip on top, and live previews of the monitor's windows arranged in the window area.
 /// </summary>
-internal sealed class MonitorOverview : Window
+internal sealed partial class MonitorOverview : Window
 {
     private const double SideMargin = 56;
     private const double BottomMargin = 40;
@@ -159,6 +160,7 @@ internal sealed class MonitorOverview : Window
         _root.Children.Add(_empty);
         _root.Children.Add(_strip);
         _root.Children.Add(_appHeader);
+        _root.Children.Add(_zoomLayer);
         _root.MouseLeftButtonUp += (_, e) =>
         {
             if (!e.Handled && !_strip.IsMouseOver && _phase == Phase.Open && !_clickEndsRename)
@@ -169,7 +171,17 @@ internal sealed class MonitorOverview : Window
 
         // Clicking anywhere outside the rename box saves the name, and the click still does what it would have done
         // (switch desktops, pick a window). A click on empty space only ends editing; it doesn't close the overview.
-        _root.PreviewMouseDown += (_, e) => _clickEndsRename = _strip.IsRenaming && !_strip.IsInRenameBox(e.OriginalSource);
+        _root.PreviewMouseDown += (_, e) =>
+        {
+            if (_phase is Phase.Zooming or Phase.Closing)
+            {
+                e.Handled = true; // A click while it zooms or closes finishes that at once (overview-ux.md §9).
+                _host.FinishClosing();
+                return;
+            }
+
+            _clickEndsRename = _strip.IsRenaming && !_strip.IsInRenameBox(e.OriginalSource);
+        };
         _root.PreviewMouseUp += (_, _) =>
         {
             if (_clickEndsRename)
@@ -232,6 +244,9 @@ internal sealed class MonitorOverview : Window
         Opening,
         Open,
         Closing,
+
+        /// <summary>Zooming into the chosen desktop, which then takes the overview's place (overview-ux.md §7).</summary>
+        Zooming,
     }
 
     /// <summary>Gets the monitor this overview covers.</summary>
@@ -351,8 +366,11 @@ internal sealed class MonitorOverview : Window
     /// <summary>Shows a new state: tiles appear, disappear and glide to their new places.</summary>
     /// <param name="state">The state.</param>
     /// <param name="fromRealPlaces">Start every tile at its window's real place (the opening animation).</param>
-    public void Update(OverviewState state, bool fromRealPlaces = false)
+    /// <param name="landing">What the switch that led to this state hid and showed, if it was one.</param>
+    public void Update(OverviewState state, bool fromRealPlaces = false, SwitchLanding? landing = null)
     {
+        var previous = _state;
+        var shownBefore = Monitor.Shown;
         _state = state;
         if (state.Monitors.FirstOrDefault(m => m.Id == Monitor.Id) is { } monitor)
         {
@@ -363,16 +381,37 @@ internal sealed class MonitorOverview : Window
         double height = Monitor.Bounds.Height / _scale;
         _strip.Update(state, Monitor, width, height);
 
-        SyncTiles([.. state.Windows.Where(w => w.Monitor == Monitor.Id)], fromRealPlaces);
+        // This monitor now shows another desktop while the overview stays open: the window area cross-slides (§7).
+        CrossSlide? slide = null;
+        if (!fromRealPlaces && previous is not null && _phase is Phase.Open or Phase.Opening && Monitor.Shown != shownBefore)
+        {
+            int from = previous.Desktops.FirstOrDefault(d => d.Id == shownBefore)?.Number ?? 0;
+            int? to = previous.Desktops.FirstOrDefault(d => d.Id == Monitor.Shown)?.Number;
+            slide = new CrossSlide(OverviewMotion.CrossSlideDirection(from, to), landing ?? new SwitchLanding([], []));
+        }
+
+        SyncTiles([.. state.Windows.Where(w => w.Monitor == Monitor.Id)], fromRealPlaces, slide);
     }
 
     /// <summary>Makes the tiles match a list of windows: they appear, disappear and glide to their new places.</summary>
-    private void SyncTiles(List<OverviewWindow> windows, bool fromRealPlaces)
+    private void SyncTiles(List<OverviewWindow> windows, bool fromRealPlaces, CrossSlide? slide = null)
     {
         var wanted = windows.Select(w => w.Id).ToHashSet();
+        if (slide is not null)
+        {
+            BeginCrossSlide(slide);
+        }
+
         foreach (var id in _tiles.Keys.Where(id => !wanted.Contains(id) && !_host.IsDraggingWindow(id)).ToList())
         {
-            RemoveTile(id);
+            if (slide is not null)
+            {
+                SlideOut(id, slide);
+            }
+            else
+            {
+                RemoveTile(id);
+            }
         }
 
         _order.RemoveAll(id => !_tiles.ContainsKey(id));
@@ -381,7 +420,7 @@ internal sealed class MonitorOverview : Window
             var real = ToRect(window.Bounds.Offset(-Monitor.Bounds.Left, -Monitor.Bounds.Top));
             if (!_tiles.TryGetValue(window.Id, out var tile))
             {
-                tile = CreateTile(window);
+                tile = CreateTile(window, entering: slide);
                 tile.Current = _host.TakeLanding(window.Id) is { } landing
                     ? ToRect(landing.Offset(-Monitor.Bounds.Left, -Monitor.Bounds.Top))
                     : real;
@@ -427,6 +466,16 @@ internal sealed class MonitorOverview : Window
             return;
         }
 
+        if (_phase == Phase.Zooming)
+        {
+            if (!animate)
+            {
+                FinishClose(); // A new shortcut or click: the zoom ends at once, on the real desktop.
+            }
+
+            return;
+        }
+
         foreach (var tile in _tiles.Values)
         {
             tile.Hover = false;
@@ -462,13 +511,13 @@ internal sealed class MonitorOverview : Window
         // the window has been drawn.
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (_phase != Phase.Hidden && !IsActive)
+            if (_phase is Phase.Opening or Phase.Open && !IsActive) // Not once it zooms: the chosen desktop has the keyboard.
             {
                 WindowStyling.Activate(_hwnd);
                 Activate();
             }
 
-            if (_phase != Phase.Hidden && !IsEditingText)
+            if (_phase is Phase.Opening or Phase.Open && !IsEditingText)
             {
                 Keyboard.Focus(_root);
             }
@@ -718,7 +767,7 @@ internal sealed class MonitorOverview : Window
 
     // ------------------------------------------------------------------ tiles
 
-    private Tile CreateTile(OverviewWindow window)
+    private Tile CreateTile(OverviewWindow window, CrossSlide? entering = null)
     {
         // No blur effects on tiles: they would be re-rendered on every animation frame. A soft offset shape reads
         // as a shadow under the live preview at no cost.
@@ -749,9 +798,13 @@ internal sealed class MonitorOverview : Window
         var layer = new Canvas { Children = { shadow, ring, frame, caption } };
         _canvas.Children.Add(layer);
 
+        // A window the switch just showed may not have painted yet: its preview stays hidden, with its picture in its
+        // place, until the switch has landed and it had time to paint (the slide's rule, design §6.2).
         var tile = new Tile(window, layer, frame, ring, shadow, caption, captionText, pin)
         {
-            Thumbnail = CreateThumbnail(window),
+            Thumbnail = CreateThumbnail(window, requireContent: entering is null),
+            EnteringFrom = entering,
+            Revealed = entering is null,
         };
         System.Windows.Automation.AutomationProperties.SetName(frame, window.Title);
 
@@ -953,14 +1006,18 @@ internal sealed class MonitorOverview : Window
     /// A live preview, for any window on screen, minimized ones included: the compositor keeps a minimized window's
     /// last content, as taskbar previews show. Windows on hidden desktops have none.
     /// </summary>
-    private WindowThumbnail? CreateThumbnail(OverviewWindow window)
+    /// <param name="window">The window.</param>
+    /// <param name="requireContent">
+    /// Keep it only if the compositor has content for it now; a window just shown is checked again once it has painted.
+    /// </param>
+    private WindowThumbnail? CreateThumbnail(OverviewWindow window, bool requireContent = true)
     {
         if (!window.IsOnScreen || WindowThumbnail.TryCreate(_hwnd, window.Handle) is not { } thumbnail)
         {
             return null;
         }
 
-        if (!thumbnail.HasContent)
+        if (requireContent && !thumbnail.HasContent)
         {
             thumbnail.Dispose();
             return null;
@@ -988,16 +1045,14 @@ internal sealed class MonitorOverview : Window
 
     private void UpdatePlaceholder(Tile tile)
     {
-        bool needsPlaceholder = tile.Thumbnail is null;
+        bool needsPlaceholder = tile.Thumbnail is null || !tile.Revealed;
         if (needsPlaceholder && tile.Model.Image is { } picture)
         {
             // No live preview (hidden desktop, or a minimized window the compositor kept nothing of): show the last
             // picture Deskswap took of the window.
             // Fill and crop (from the top left, where title bars are), never stretch: the window may have changed shape
             // since its picture was taken.
-            var image = new Image { Source = Images.ToBitmap(picture), Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            tile.Frame.Child = new Border { Child = image, CornerRadius = new CornerRadius(7), ClipToBounds = true };
+            tile.Frame.Child = PictureView(picture);
             tile.Frame.Opacity = 1;
             return;
         }
@@ -1070,7 +1125,7 @@ internal sealed class MonitorOverview : Window
 
     private void Relayout(bool animate, double durationMs = MoveMs)
     {
-        if (_phase == Phase.Hidden || _phase == Phase.Closing)
+        if (_phase is Phase.Hidden or Phase.Closing or Phase.Zooming)
         {
             return;
         }
@@ -1106,6 +1161,18 @@ internal sealed class MonitorOverview : Window
     private void PlaceTile(Tile tile, ScreenRect target, double durationMs)
     {
         tile.Target = ToRect(target);
+        if (!tile.Placed && tile.EnteringFrom is { } slide)
+        {
+            // Arriving with a cross-slide: from beside the window area, on the UI thread with its picture until its
+            // preview has painted (overview-ux.md §7).
+            double offset = OverviewMotion.CrossSlideOffset(slide.Direction, Monitor.Bounds.Width, incoming: true);
+            tile.Current = new Rect(tile.Target.X + offset, tile.Target.Y, tile.Target.Width, tile.Target.Height);
+            tile.Placed = true;
+            tile.EnteringFrom = null;
+            Animate(tile, tile.Target, OverviewMotion.CrossSlideMs, small: true);
+            return;
+        }
+
         if (!tile.Placed && !IsOnThisScreen(tile))
         {
             // Not visible on this monitor (minimized, hidden, or on another monitor): grow in where it belongs.
@@ -1179,7 +1246,7 @@ internal sealed class MonitorOverview : Window
         tile.To = to;
         tile.EaseIn = easeIn;
         tile.Duration = duration;
-        if (!small && duration > 0 && tile.Thumbnail is { } thumbnail && !_host.IsDraggingWindow(tile.Model.Id) && tile.Current != to)
+        if (!small && duration > 0 && tile.Thumbnail is { } thumbnail && tile.Revealed && !_host.IsDraggingWindow(tile.Model.Id) && tile.Current != to)
         {
             tile.Animating = false;
             tile.Moving = true;
@@ -1302,6 +1369,7 @@ internal sealed class MonitorOverview : Window
     {
         long now = Stopwatch.GetTimestamp();
         _phaseTiming?.Frame(now);
+        _crossSlideTiming?.Frame(now);
         if (_motionsAtFirstFrame.Count > 0)
         {
             var starts = _motionsAtFirstFrame.ToArray();
@@ -1340,7 +1408,10 @@ internal sealed class MonitorOverview : Window
         }
 
         busy |= AnimatePhase(now);
+        busy |= AnimateZoom(now);
+        busy |= AnimateCrossSlide(now);
         _phaseTiming?.Work(Stopwatch.GetTimestamp() - now);
+        _crossSlideTiming?.Work(Stopwatch.GetTimestamp() - now);
         if (!busy)
         {
             CompositionTarget.Rendering -= OnRendering;
@@ -1401,8 +1472,15 @@ internal sealed class MonitorOverview : Window
 
     private void FinishClose()
     {
+        if (_phase == Phase.Zooming)
+        {
+            ReportPhaseTiming(); // Cut short: still worth logging how it ran until then.
+        }
+
         _phase = Phase.Hidden;
         _motionsAtFirstFrame.Clear();
+        EndZoom();
+        EndCrossSlide();
         foreach (var id in _tiles.Keys.ToList())
         {
             RemoveTile(id);
@@ -1428,7 +1506,7 @@ internal sealed class MonitorOverview : Window
         ApplyDecorations(tile, tile.Current);
         if (!tile.Moving)
         {
-            tile.Thumbnail?.Update(ToScreenRect(tile.Current), PreviewOpacity(tile), visible: !_host.IsDraggingWindow(tile.Model.Id));
+            tile.Thumbnail?.Update(ToScreenRect(tile.Current), PreviewOpacity(tile), visible: tile.Revealed && !_host.IsDraggingWindow(tile.Model.Id));
         }
     }
 
@@ -1472,9 +1550,13 @@ internal sealed class MonitorOverview : Window
     {
         if (_phaseTiming is { Frames: > 0 } timing)
         {
-            string what = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"Overview {(_phase == Phase.Opening ? "opening" : "closing")} on {Monitor.Label}, UI thread (render tier {RenderCapability.Tier >> 16}, {_tiles.Count} windows, {_tiles.Values.Count(t => t.Thumbnail is not null)} live, {_handedBack} motions handed back)");
+            string what = _zoom is { } zoom
+                ? string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"Overview {(zoom.Fade ? "crossfade" : "zoom")} on {Monitor.Label}, UI thread (render tier {RenderCapability.Tier >> 16}, {zoom.Windows.Count} windows, {zoom.Windows.Count(w => w.Thumbnail is not null)} live, {zoom.Windows.Count(w => w.StandIn is not null)} still pictures, {zoom.Leaving.Count} tiles leaving)")
+                : string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"Overview {(_phase == Phase.Opening ? "opening" : "closing")} on {Monitor.Label}, UI thread (render tier {RenderCapability.Tier >> 16}, {_tiles.Count} windows, {_tiles.Values.Count(t => t.Thumbnail is not null)} live, {_handedBack} motions handed back)");
             _host.Report(timing.Report(what));
         }
 
@@ -1596,5 +1678,14 @@ internal sealed class MonitorOverview : Window
 
         /// <summary>Gets or sets a value indicating whether the tile has been laid out once.</summary>
         public bool Placed { get; set; }
+
+        /// <summary>Gets or sets the cross-slide it arrives with, until it is laid out (it then starts beside the area).</summary>
+        public CrossSlide? EnteringFrom { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether its live preview is shown: a window the switch just showed waits until
+        /// it has had time to paint, with its picture standing in.
+        /// </summary>
+        public bool Revealed { get; set; } = true;
     }
 }
