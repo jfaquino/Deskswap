@@ -79,7 +79,7 @@ The M3 run was driven this way, so the steps are repeatable and judged by the lo
 | Next/previous skip desktops shown elsewhere and stop at the ends | `DesktopPoolSwitchingTests.GoToNext_skips_desktop_shown_on_other_monitor`, `GoToNext_at_the_end_reports_edge_and_changes_nothing`, `GoToNext_reports_edge_when_all_following_desktops_are_shown_elsewhere`, `GoToPrevious_skips_shown_desktops_and_stops_at_the_start` | pass | On screen: S1.4. |
 | Removing a shown desktop, a hidden one, and the last one allowed | `DesktopPoolLifecycleTests.RemoveDesktop_hidden_moves_its_windows_to_target_desktop_and_shows_them`, `RemoveDesktop_shown_switches_to_previous_free_desktop_and_merges_windows`, `RemoveDesktop_shown_uses_next_free_desktop_when_none_before_it`, `RemoveDesktop_below_monitor_count_is_not_allowed` | pass | On screen: S1.16, S1.21, S2.7. |
 | Go to N when N doesn't exist | `DesktopPoolSwitchingTests.GoTo_missing_number_reports_not_available` | pass | On screen: S1.5. |
-| Monitor unplugged: hidden, recoverable, back on reconnect | `DesktopPoolMonitorTests.Disconnecting_hides_the_desktop_and_keeps_it_in_the_pool`, `Windows_moved_by_Windows_after_a_disconnect_stay_on_their_desktop_and_are_hidden`, `Reconnecting_gives_the_monitor_its_desktop_back_from_wherever_windows_are`, `Hold_mode_*` | pass | On screen: S2.12 **failed** (issue 3). |
+| Monitor unplugged: hidden, recoverable, back on reconnect | `DesktopPoolMonitorTests.Disconnecting_hides_the_desktop_and_keeps_it_in_the_pool`, `Windows_moved_by_Windows_after_a_disconnect_stay_on_their_desktop_and_are_hidden`, `Reconnecting_gives_the_monitor_its_desktop_back_from_wherever_windows_are`, `Hold_mode_*` | pass | On screen: S2.12 **failed** (issue 3); **passed** after #34, which added `WindowPlacementsTests`, `WindowPutBackTests` and two `Windows_*_by_Windows_after_a_disconnect_*` tests. |
 | Dock/undock: monitor count and `\\.\DISPLAYn` names change | `DesktopPoolMonitorTests.A_new_monitor_with_no_free_desktop_gets_a_new_one`, `Reconnecting_after_the_desktop_was_taken_uses_the_lowest_free_desktop`, `Remembered_monitors_survive_a_snapshot_round_trip`; `MonitorLayoutTests.*` | pass | On screen: S2.12 (count only), S2.13 skipped. |
 | Window handle reused by a new window | `DesktopPoolWindowTests.Windows_with_the_same_handle_but_another_process_are_different`, `HiddenWindowJournalTests.Same_handle_from_another_process_is_a_separate_entry` | pass | Can't be made to happen on demand. |
 | An app shows its own hidden window: activation switches | `DesktopPoolActivationTests.*` (6), `ChangeApplierSummonTests.*` (5) | pass | On screen: S1.12, S1.13. |
@@ -176,7 +176,7 @@ needs to be away for at least 5 minutes.
 | Next/previous skip shown desktops and stop at the ends | pass | (a), S1.4 |
 | Removing a shown, an unshown and the last allowed desktop | pass | (a), S2.7 |
 | Go to N when N doesn't exist | pass | (a), S1.5 |
-| Monitor unplugged: hidden, recoverable, back on reconnect | **fail** | S2.12, issue 3 |
+| Monitor unplugged: hidden, recoverable, back on reconnect | **fail**; **pass** after #34 | S2.12, issue 3 |
 | Dock/undock changes count and names | pass (unit tests); count change on screen; names not changed on this machine | (a), S2.12, S2.13 |
 | Window handle reused | pass (unit tests) | (a) |
 | An app shows its own hidden window: activation switches | pass | (a), S1.12, S1.13 |
@@ -245,6 +245,7 @@ the owner's real keys where focus matters.
 | S1.15 | #33 | **pass** | 2026-12-10, app-view-follow branch (stacked on #32's). Notepad A on desktop 4, Notepad B on desktop 3 in front; `Win+Ctrl+↓`, then a click on A's picture (found by its automation name). 45 ms later A was shown and B hidden, at 75 ms A was in front, and 3 s later it still was. Log: "In front before its hide landed (Windows passing the focus on): Untitled - Notepad. Not followed." That line is the cause: the view closes before the switch, Windows gives the focus to B, the switch hides B, and before the fix Deskswap found B hidden and in front and followed it back. |
 | S1.12 | #33 | **pass** | Same run, the taskbar click must still follow (§5.4): from desktop 4, a real click on Sticky Notes' button (a Store app on desktop 3) slid the monitor to desktop 3 with Sticky Notes in front. Log: "Brought to the front while hidden (its taskbar button?): Sticky Notes. Following it to its desktop." |
 | — | #33 | **pass** | The same race without the view: a window in front, `Win+Ctrl+→` four times, the monitor stayed on the desktop switched to each time (switch 4.3–5.8 ms). Unit test: `ChangeApplierSummonTests.A_window_in_front_before_its_hide_landed_is_not_summoned`. |
+| S2.12 | #34 | **pass** | 2026-12-10, monitor-return branch (stacked on #33's). Left (non-primary) monitor's desktop 1 with its 6 windows (Claude, Vivaldi, Chrome, WhatsApp, a Qt app) plus two test Notepads, one normal and one maximized; `DisplaySwitch.exe /internal`, 10 s, `/extend`, 12 s; each window's state and rectangle compared before and after. **Windows' "Minimize windows when a monitor is disconnected" on:** Windows minimized 5 of them and moved the maximized Notepad and WhatsApp to the right monitor; all 8 came back on the left exactly as they were, none minimized. Log: "Back with their monitor, where they were before it went away: 7 windows (5 minimized by Windows, restored)." The 7 are all of desktop 1's windows; the 8th window, WhatsApp's second, isn't one Deskswap manages and came back with its app. A first run showed two windows flush with the left edge coming back 7 px in (Windows nudges a restore position that overhangs the screen); they are now also moved to their exact rectangle. **Setting off:** Windows moved all of them, visible, to the right monitor; all came back exactly as they were ("7 windows (0 minimized by Windows, restored)"). The first setting-off run, on the build before that fix, put Claude's window back 7 px shorter; the rerun was exact. Noting the places costs about 0.1 ms a reconcile (33 windows: 0.08 ms). Unit tests: `WindowPlacementsTests` (13), `WindowPutBackTests` (5), and `DesktopPoolMonitorTests.Windows_minimized_by_Windows_after_a_disconnect_*`, `Windows_moved_by_Windows_after_a_disconnect_come_back_*`. |
 
 ## Issues found
 
@@ -309,6 +310,12 @@ There is no zoom or closing line for the view. The 7 windows shown are desktop 3
 Windows activating it as the view closed. Deskswap followed it back.
 
 ### Issue 3: After a monitor comes back, its windows return minimized and restore onto the other monitor
+
+Filed as #34; fixed (see "Re-runs after the M3 fixes"). The cause: on disconnect Windows minimizes the monitor's
+windows (or moves them) and moves their restore position to the other monitor; Deskswap hides them, so Windows never
+puts them back, and on reconnect Deskswap only moved them "from wherever they are", which for a minimized window
+kept it minimized with its restore position on the wrong monitor. Deskswap now notes where windows are while the
+displays are settled and puts them back exactly there, restored, when their monitor comes back.
 
 Severity: **blocks closing M3** (§13 "Monitor unplugged … come back on reconnect"). It could be downgraded to fix
 soon: nothing is lost.

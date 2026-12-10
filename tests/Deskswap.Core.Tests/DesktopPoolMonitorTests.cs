@@ -40,6 +40,49 @@ public class DesktopPoolMonitorTests
     }
 
     [Fact]
+    public void Windows_minimized_by_Windows_after_a_disconnect_stay_on_their_desktop_and_come_back_with_it()
+    {
+        var pool = Pool(3);
+        pool.AddWindow(W(1), Left);
+        pool.AddWindow(W(2), Right);
+        pool.SetMonitors([Left]);
+
+        // "Minimize windows when a monitor is disconnected" (Windows 11's default): W(2) is minimized and its restore
+        // position is on Left now, so it is seen there; Deskswap hid it with its desktop.
+        var changes = pool.Reconcile(
+            [new ObservedWindow(W(1), Left, IsVisible: true), new ObservedWindow(W(2), Left, IsVisible: false)],
+            ReconcileMode.Hold);
+
+        Assert.Empty(changes.Hide);
+        Assert.Empty(changes.Relocations);
+        Assert.Equal(2, NumberOf(pool, W(2)));
+
+        // Back: from wherever it is (the applier puts it where it was before, and restores it; design §4).
+        changes = pool.SetMonitors([Left, Right]);
+
+        Assert.Equal([W(2)], changes.Show);
+        Assert.Equal([new WindowRelocation(W(2), null, Right)], changes.Relocations);
+        Assert.Equal(2, NumberOf(pool, W(2)));
+        AssertInvariants(pool);
+    }
+
+    [Fact]
+    public void Windows_moved_by_Windows_after_a_disconnect_come_back_with_their_monitor_from_where_they_were_moved()
+    {
+        var pool = Pool(3);
+        pool.AddWindow(W(2), Right);
+        pool.SetMonitors([Left]);
+        pool.Reconcile([new ObservedWindow(W(2), Left, IsVisible: true)], ReconcileMode.Enforce);
+
+        var changes = pool.SetMonitors([Left, Right]);
+
+        // No known origin: the applier puts it back where it was on Right, wherever Windows left it.
+        Assert.Equal([new WindowRelocation(W(2), null, Right)], changes.Relocations);
+        Assert.Equal([W(2)], changes.Show);
+        AssertInvariants(pool);
+    }
+
+    [Fact]
     public void Reconnecting_gives_the_monitor_its_desktop_back_from_wherever_windows_are()
     {
         var pool = Pool(3);

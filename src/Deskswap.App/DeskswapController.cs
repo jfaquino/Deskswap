@@ -460,10 +460,21 @@ internal sealed partial class DeskswapController : IDisposable
         if (!sameMonitors)
         {
             Log.Info($"Monitors changed: now {layout.Monitors.Count}.");
+            _applier.MonitorsChanged(layout);
             var changes = _pool.SetMonitors(layout.Ids);
             if (!IsPaused)
             {
                 Apply(changes);
+                var cost = _applier.LastCost;
+                if (changes.Relocations.Count > 0 && cost.PutBack > 0)
+                {
+                    Log.Info($"Back with their monitor, where they were before it went away: {cost.PutBack} windows ({cost.Unminimized} minimized by Windows, restored).");
+                }
+
+                if (changes.Relocations.Count > 0 && cost.NotPutBack.Count > 0)
+                {
+                    Log.Info("Back with their desktop, moved from where they were: " + string.Join(" | ", cost.NotPutBack.Select(n => $"{WindowInspector.GetTitle((nint)n.Window.Handle)} ({n.Why})")) + ".");
+                }
             }
 
             RememberShownDesktops();
@@ -499,6 +510,12 @@ internal sealed partial class DeskswapController : IDisposable
         if (DateTime.UtcNow < _holdUntil)
         {
             mode = ReconcileMode.Hold;
+        }
+        else
+        {
+            // Where windows are while the displays are settled, so a monitor that goes away and comes back gets its
+            // windows back there (design §4).
+            _applier.NotePlacements(observed, _layout);
         }
 
         LogTaskbarMoves(_applier.ObserveTaskbar(observed));
