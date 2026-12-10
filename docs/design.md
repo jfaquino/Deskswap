@@ -590,31 +590,31 @@ a `schemaVersion`.
 
 Each item needs a Core unit test, or a manual smoke-test step for Platform behavior.
 
-- [ ] Swap between two monitors with different resolutions or DPI. Windows are scaled and clamped.
-- [ ] Next/previous skip desktops shown elsewhere and stop at the ends.
-- [ ] Removing a shown desktop, an unshown one, and the last one allowed by invariant 3.
-- [ ] Go to N when N doesn't exist.
+- [x] Swap between two monitors with different resolutions or DPI. Windows are scaled and clamped.
+- [x] Next/previous skip desktops shown elsewhere and stop at the ends.
+- [x] Removing a shown desktop, an unshown one, and the last one allowed by invariant 3.
+- [x] Go to N when N doesn't exist.
 - [ ] Monitor unplugged while its desktop has windows. They stay hidden and recoverable, and come back on reconnect.
-- [ ] Laptop dock/undock changes the monitor count and every `\\.\DISPLAYn` name.
-- [ ] Window handle reused by a new window after the old one closed. Never confuse the two.
-- [ ] An app shows its own hidden window. Activation switches the desktop (§5.4).
-- [ ] Minimized and maximized windows survive switches, swaps and travel.
+- [x] Laptop dock/undock changes the monitor count and every `\\.\DISPLAYn` name.
+- [x] Window handle reused by a new window after the old one closed. Never confuse the two.
+- [x] An app shows its own hidden window. Activation switches the desktop (§5.4).
+- [x] Minimized and maximized windows survive switches, swaps and travel.
 - [ ] Owned dialogs and modal windows follow their owner.
-- [ ] Elevated windows stay visible, with a one-time tip.
-- [ ] An app that re-shows itself right after being hidden doesn't make two desktops ping-pong.
-- [ ] Moving the focused window to the next desktop keeps it focused and on top.
-- [ ] Cloaked, UWP and Store apps; apps whose window class changes; windows with an empty title.
+- [x] Elevated windows stay visible, with a one-time tip.
+- [x] An app that re-shows itself right after being hidden doesn't make two desktops ping-pong.
+- [x] Moving the focused window to the next desktop keeps it focused and on top.
+- [x] Cloaked, UWP and Store apps; apps whose window class changes; windows with an empty title.
 - [ ] Full-screen apps and games. Don't break exclusive full screen.
-- [ ] A slide whose thread is held up never shows the desktop between its pictures (`CaptureBench seams`).
+- [x] A slide whose thread is held up never shows the desktop between its pictures (`CaptureBench seams`).
 - [ ] A window that hasn't drawn yet (WhatsApp white, Chrome, Explorer, Claude dark, after their desktop was away a
   while) doesn't slide in blank: the slide waits for it, at most 300 ms after the switch (§6.2); neither does its live
   preview in the overview's zoom or cross-slide.
-- [ ] Switching after the screen sat still for a while never flashes the wallpaper before the slide (`CaptureBench
+- [x] Switching after the screen sat still for a while never flashes the wallpaper before the slide (`CaptureBench
   coverup`).
 - [ ] Switching by shortcut with the overview open: the cross-slide logs 0–1 late frames, on a 120 Hz and a 60 Hz
   monitor, and the arriving previews fade in smoothly (`CaptureBench overview`; a "Preview motion" line with 0 late).
-- [ ] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
-- [ ] Deskswap killed with windows hidden. The watchdog restores them; so does a restart.
+- [x] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
+- [x] Deskswap killed with windows hidden. The watchdog restores them; so does a restart.
 - [ ] Reboot. Layout restores within the restore period; a new window afterwards stays where it opened.
 - [ ] Two windows of the same app with different titles restore to their own desktops.
 - [ ] Corrupt `settings.json`. Backup and defaults; shortcuts aren't silently lost on upgrade.
