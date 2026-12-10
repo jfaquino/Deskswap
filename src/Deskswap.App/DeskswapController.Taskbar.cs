@@ -26,7 +26,6 @@ internal sealed partial class DeskswapController
     private const int TaskbarEmptyReadLimit = 3;
 
     private readonly TaskbarReader? _taskbarReader = Environment.GetEnvironmentVariable("DESKSWAP_TASKBAR_READER") == "off" ? null : new TaskbarReader();
-    private readonly AppIds _appIds = new();
     private long _taskbarSettledAt;
     private nint _foregroundTaskbar;
     private int _emptyTaskbarReads;
@@ -125,11 +124,11 @@ internal sealed partial class DeskswapController
         }
 
         var observed = ObserveWindows();
-        _appIds.Retain(observed.Select(w => w.Id).ToHashSet());
+        _applier.RetainAppIds(observed.Select(w => w.Id).ToHashSet());
         var visible = observed.Where(w => w.IsVisible && w.Monitor == monitor.Id).Select(w => w.Id).ToList();
         var inOrder = _applier.TaskbarOrderOf(visible);
-        var windows = inOrder.Select(w => new TaskbarWindow(w, _appIds.Of(w), WindowInspector.GetTitle((nint)w.Handle))).ToList();
-        var hiddenApps = observed.Where(w => !w.IsVisible).Select(w => _appIds.Of(w.Id)).OfType<string>();
+        var windows = inOrder.Select(w => new TaskbarWindow(w, _applier.AppIdOf(w), WindowInspector.GetTitle((nint)w.Handle))).ToList();
+        var hiddenApps = observed.Where(w => !w.IsVisible).Select(w => _applier.AppIdOf(w.Id)).OfType<string>();
         var arranged = TaskbarButtons.Arrange(reading.Buttons, windows, hiddenApps);
         if (!NoteTaskbarFound(reading, visible.Count, monitor))
         {
