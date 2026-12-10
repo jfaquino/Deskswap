@@ -234,6 +234,20 @@ public sealed unsafe class ScreenImage : IDisposable
         return differing <= Points * Points / 100; // A stray point or so: a cursor, a caret.
     }
 
+    /// <summary>Measures where a part of the picture holds detail, as a window's picture is compared with an earlier one.</summary>
+    /// <param name="part">The part, in screen pixels; only what is inside the picture counts.</param>
+    /// <returns>Its detail; or <see langword="null"/> if none of it is in the picture.</returns>
+    public WindowDetail? DetailOf(ScreenRect part)
+    {
+        if (part.Intersect(Source) is not { } inside)
+        {
+            return null;
+        }
+
+        var pixels = new ReadOnlySpan<uint>(_buffer.Bits, _buffer.Width * _buffer.Height);
+        return WindowDetail.Measure(pixels, _buffer.Width, inside.Offset(_x - Source.Left, _y - Source.Top));
+    }
+
     /// <summary>
     /// Makes a smaller copy, smoothly scaled (for the overview's desktop cards, which cut windows out of it).
     /// </summary>

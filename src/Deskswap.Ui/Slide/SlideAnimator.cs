@@ -88,6 +88,13 @@ public sealed class SlideAnimator : IDisposable
     /// </summary>
     private const int FramesToCover = 3;
 
+    /// <summary>
+    /// While a window the switch showed still looks undrawn in the new desktop's picture (only its background, or its
+    /// title bar, where it had content before it was hidden), the picture is taken again, until this long after the
+    /// switch; then it slides as it is, and the window's content fades in at the end.
+    /// </summary>
+    private const double MaxDrawWaitMs = 300;
+
     /// <summary>How long the new desktop's picture takes to dissolve into the real desktop once it is in place.</summary>
     private const double SettleMs = 100;
 
@@ -525,7 +532,11 @@ public sealed class SlideAnimator : IDisposable
     /// </summary>
     /// <param name="hidden">The windows the switch hid.</param>
     /// <param name="shown">The windows the switch showed.</param>
-    public void Start(IReadOnlyList<WindowId> hidden, IReadOnlyList<WindowId> shown)
+    /// <param name="drawnBefore">
+    /// Where the shown windows' pictures from before they were hidden held detail, for those that have one: the new
+    /// desktop's picture is taken again while one of them looks undrawn in it.
+    /// </param>
+    public void Start(IReadOnlyList<WindowId> hidden, IReadOnlyList<WindowId> shown, IReadOnlyDictionary<WindowId, WindowDetail>? drawnBefore = null)
     {
         ArgumentNullException.ThrowIfNull(hidden);
         ArgumentNullException.ThrowIfNull(shown);
@@ -536,6 +547,7 @@ public sealed class SlideAnimator : IDisposable
 
         var landing = new SwitchLanding([.. hidden], [.. shown]);
         WindowId[] shownWindows = [.. shown];
+        var detail = drawnBefore is null ? new Dictionary<WindowId, WindowDetail>() : new Dictionary<WindowId, WindowDetail>(drawnBefore);
         Post(() =>
         {
             long now = Stopwatch.GetTimestamp();
@@ -544,6 +556,8 @@ public sealed class SlideAnimator : IDisposable
             {
                 active.StartedAt = now;
                 active.Shown = shownWindows;
+                active.DrawnBefore = detail;
+                active.Retakes = 0;
                 active.Landing = active.Unlanded is { } before ? before.Then(landing) : landing;
                 active.Unlanded = null;
 
@@ -783,10 +797,10 @@ public sealed class SlideAnimator : IDisposable
             // switch itself is that old: counted from the cover, a slow switch (100 ms and more) used it all up and
             // the new desktop was captured before its windows had drawn. A held key's overdue picture is taken at the
             // next press instead (CaptureOverdue).
-            if (waiting.TrueForAll(a => PaintWait.HasPainted(a.StartedAt, a.LandedAt, a.FramesWaited, now)))
+            if (waiting.TrueForAll(a => PaintWait.HasPainted(a.StartedAt, a.LandedAt, a.FramesWaited, now))
+                && CaptureNewDesktops(waiting, mayRetake: true))
             {
                 // Capturing takes a frame or more: motion goes on from the next frame, timed from there.
-                CaptureNewDesktops(waiting);
                 return StepResult.Waiting;
             }
 
@@ -961,13 +975,45 @@ public sealed class SlideAnimator : IDisposable
     /// just under the others, ready to slide in; the row then heads for it. A monitor whose capture fails just
     /// uncovers its new desktop.
     /// </summary>
-    private void CaptureNewDesktops(List<Active> waiting, bool notify = true)
+    /// <summary>Captures the new desktops and slides their pictures in.</summary>
+    /// <param name="waiting">The slides waiting for them.</param>
+    /// <param name="notify">Whether to say on the UI thread that no slide awaits a capture any more.</param>
+    /// <param name="mayRetake">Whether to give up the pictures, and wait, while a window the switch showed looks undrawn in them.</param>
+    /// <returns><see langword="true"/> if they were taken; <see langword="false"/> if they are to be taken again.</returns>
+    private bool CaptureNewDesktops(List<Active> waiting, bool notify = true, bool mayRetake = false)
     {
         long from = Stopwatch.GetTimestamp();
+        var images = waiting.ConvertAll(a => ScreenImage.Capture(a.IncomingArea ?? a.Area));
+        var undrawn = new List<string>();
+        for (int i = 0; i < waiting.Count; i++)
+        {
+            if (images[i] is { } image)
+            {
+                undrawn.AddRange(UndrawnWindows(image, waiting[i]));
+            }
+        }
+
+        double sinceSwitch = Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds;
+        if (undrawn.Count > 0 && mayRetake && sinceSwitch < MaxDrawWaitMs)
+        {
+            foreach (var image in images)
+            {
+                image?.Dispose();
+            }
+
+            foreach (var active in waiting)
+            {
+                active.Retakes++;
+            }
+
+            return false;
+        }
+
         string taskbar = string.Empty;
         var plain = new List<string>();
-        foreach (var active in waiting)
+        for (int i = 0; i < waiting.Count; i++)
         {
+            var active = waiting[i];
             active.AwaitingCapture = false;
             if (WindowInspector.IsTaskbarCovered(active.IncomingArea ?? active.Area) is { } covered)
             {
@@ -977,7 +1023,7 @@ public sealed class SlideAnimator : IDisposable
             ScreenCover? incoming = null;
             var prepared = active.Incoming;
             active.Incoming = null;
-            if (ScreenImage.Capture(active.IncomingArea ?? active.Area) is { } image)
+            if (images[i] is { } image)
             {
                 using (image)
                 {
@@ -1012,12 +1058,44 @@ public sealed class SlideAnimator : IDisposable
 
         _captureNote = string.Create(
             CultureInfo.InvariantCulture,
-            $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop{taskbar} captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.{(plain.Count == 0 ? string.Empty : $" Plain in it, maybe not drawn yet: {string.Join(", ", plain)}.")}");
+            $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop{taskbar} captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.{(plain.Count == 0 ? string.Empty : $" Plain in it, maybe not drawn yet: {string.Join(", ", plain)}.")}{DrawWaitNote(waiting[0].Retakes, undrawn, sinceSwitch)}");
         if (notify)
         {
             UpdateAwaitingCapture();
         }
+
+        return true;
     }
+
+    /// <summary>For the log: how often the new desktop was taken again while a window in it hadn't drawn.</summary>
+    private static string DrawWaitNote(int retakes, List<string> undrawn, double sinceSwitch) =>
+        undrawn.Count > 0
+            ? string.Create(CultureInfo.InvariantCulture, $" Not drawn yet in it{(retakes > 0 ? $" after {retakes} retakes" : string.Empty)}, slid in as it was: {string.Join(", ", undrawn)}.")
+            : retakes > 0
+                ? string.Create(CultureInfo.InvariantCulture, $" Taken {retakes + 1} times, {sinceSwitch:0} ms after the switch, until the windows in it had drawn.")
+                : string.Empty;
+
+    /// <summary>
+    /// The windows a switch showed that look as if they haven't drawn since in the new desktop's picture: much of what
+    /// held detail in their pictures from before they were hidden is one flat color in it (design §6.2).
+    /// </summary>
+    private static IEnumerable<string> UndrawnWindows(ScreenImage image, Active active)
+    {
+        foreach (var window in active.Shown)
+        {
+            nint handle = (nint)window.Handle;
+            if (active.DrawnBefore.TryGetValue(window, out var before)
+                && WindowInspector.IsVisible(handle) && !WindowInspector.IsMinimized(handle)
+                && WindowInspector.TryGetFrame(handle, out var frame, out _)
+                && image.DetailOf(frame) is { } now && WindowDetail.LooksUndrawn(before, now))
+            {
+                yield return AppName(window, handle);
+            }
+        }
+    }
+
+    private static string AppName(WindowId window, nint handle) =>
+        WindowInspector.GetAppPath(window) is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : WindowInspector.GetClassName(handle);
 
     /// <summary>
     /// The windows a switch showed that are all one color in the new desktop's picture, as an app that hasn't drawn
@@ -1031,8 +1109,7 @@ public sealed class SlideAnimator : IDisposable
             if (WindowInspector.IsVisible(handle) && !WindowInspector.IsMinimized(handle)
                 && WindowInspector.TryGetFrame(handle, out var frame, out _) && image.IsPlain(frame, out uint color))
             {
-                string app = WindowInspector.GetAppPath(window) is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : WindowInspector.GetClassName(handle);
-                yield return string.Create(CultureInfo.InvariantCulture, $"{app} (#{color:X6})");
+                yield return string.Create(CultureInfo.InvariantCulture, $"{AppName(window, handle)} (#{color:X6})");
             }
         }
     }
@@ -1163,6 +1240,12 @@ public sealed class SlideAnimator : IDisposable
 
         /// <summary>Gets or sets the windows the last switch showed.</summary>
         public WindowId[] Shown { get; set; } = [];
+
+        /// <summary>Gets or sets where the shown windows' pictures from before they were hidden held detail.</summary>
+        public Dictionary<WindowId, WindowDetail> DrawnBefore { get; set; } = [];
+
+        /// <summary>Gets or sets how many times the new desktop's picture was given up because a window hadn't drawn.</summary>
+        public int Retakes { get; set; }
 
         /// <summary>Gets or sets what the switch changed, to tell when it has landed.</summary>
         public SwitchLanding? Landing { get; set; }

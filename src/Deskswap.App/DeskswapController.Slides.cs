@@ -408,7 +408,17 @@ internal sealed partial class DeskswapController
     {
         if (_slideAnimator?.IsActive == true)
         {
-            _slideAnimator.Start(changes.Hide, changes.Show);
+            // Pictures cut from the screen when their desktop was hidden (or since): what each window looked like drawn.
+            var drawnBefore = new Dictionary<WindowId, WindowDetail>();
+            foreach (var window in changes.Show)
+            {
+                if (_windowImages.TryGetValue(window, out var picture))
+                {
+                    drawnBefore[window] = picture.Detail();
+                }
+            }
+
+            _slideAnimator.Start(changes.Hide, changes.Show, drawnBefore);
         }
     }
 

@@ -265,14 +265,18 @@ low-level keyboard hook.
     blank and then fades into its real content. WhatsApp (WinUI 3 hosting WebView2) was seen white in it a few times
     after its desktop had been away a few minutes; saving the pictures on the owner's machine showed Chrome's page
     area, Explorer and Claude caught dark, and one window white, often (60–80 ms after the switch, drawn by 400 ms).
-    It isn't waited for yet (open). It couldn't be reproduced with windows of our own: an Edge app window and
+    So the new desktop's picture is taken again, each frame or so, while a window the switch showed looks undrawn in
+    it, until 300 ms after the switch; then it slides as it is. Undrawn is told from the window's picture from before
+    it was hidden (the one its card shows): on an 8 by 8 grid, at least 4 cells, and 40% of those that held anything,
+    are one flat color now. Parts that were empty, content that changed (a video) and windows over it look alike
+    either way, so a drawn window is not waited for. On the owner's saved pictures this flagged every slide whose
+    windows were caught undrawn and none of the rest. The log line says "Taken n times, … until the windows in it had
+    drawn", or names those still not drawn when it gave up. It couldn't be reproduced with windows of our own: an Edge app window and
     a WebView2 page in a WinForms window, hidden 1 s to 10 min as a switch hides them and shown again with the fade
     off, both drew on their first frame on screen, 22–41 ms after the show, well before the slide captures (about
     75 ms; `tools/Deskswap.CaptureBench unhide`). The slide's log line names any window the switch showed that is
-    one plain color in the new desktop's picture ("Plain in it, maybe not drawn yet: WhatsApp.Root (#FFFFFF)"); it
-    misses a window drawn in part (Chrome's toolbar drew before its page). The way to fix it: take the picture again
-    a little later while a window the switch showed still looks unlike its picture from when it was hidden, up to a
-    limit (input isn't delayed by that, only the slide's start). If the new desktop can't be captured, the old picture slides off on its own, uncovering
+    one plain color in the new desktop's picture ("Plain in it, maybe not drawn yet: WhatsApp.Root (#FFFFFF)"), which
+    covers windows with no earlier picture. Input isn't delayed by the wait, only the slide's start. If the new desktop can't be captured, the old picture slides off on its own, uncovering
     it. A swap needs no capture after the switch: its two pictures are the desktops that move. The indicator pill
     appears with the switch, above the slide.
   - It never delays input, and the switch only by taking that picture and the three frames for the covers to show (the same capture the overview's desktop cards
@@ -550,8 +554,8 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 - [ ] Cloaked, UWP and Store apps; apps whose window class changes; windows with an empty title.
 - [ ] Full-screen apps and games. Don't break exclusive full screen.
 - [ ] A slide whose thread is held up never shows the desktop between its pictures (`CaptureBench seams`).
-- [ ] A WebView2 app (WhatsApp) whose desktop was away for minutes isn't blank in the slide's picture of it (open: seen
-  by the owner, and Chrome, Explorer and Claude caught dark; not reproduced with test windows; §6.2).
+- [ ] A window that hasn't drawn yet (WhatsApp white, Chrome, Explorer, Claude dark, after their desktop was away a
+  while) doesn't slide in blank: the slide waits for it, at most 300 ms after the switch (§6.2).
 - [ ] Switching after the screen sat still for a while never flashes the wallpaper before the slide (`CaptureBench
   coverup`).
 - [ ] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
