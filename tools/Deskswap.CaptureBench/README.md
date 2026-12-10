@@ -83,8 +83,9 @@ windows of six busy processes, 10 runs, both taskbars; median in ms.
 | (a) the same, chained: next window posted once the previous one shows | 0 | 87–89 | 0 of 10 |
 | (b) since #18, then `DeleteTab`/`AddTab` in order | 1.9 (+13–15 of calls into Explorer) | 21–27 | 1–3 of 10, even 1.5 s later |
 | (c) `AddTab` in order before showing | 2.0 (+1.1) | 24 | 10 of 10 |
-| Deskswap's `ChangeApplier` (this change), next show on each window shown | 2.2–2.4 | 88–93 | 0 of 53 |
-| The same, with only the app's 15 ms timer | 2.2–2.5 | 204–208 | 0 of 43 |
+| Deskswap's `ChangeApplier`, its show chain thread asking for the next show on each window shown | 1.8 | 85.5 | 0 of 10 |
+| The same, with its caller kept busy 40 ms after the switch (as the app's UI thread is) | 2.0 | 86 | 0 of 10 |
+| An earlier version, polled or only on a 15 ms timer | 2.2–2.5 | 88–93 / 204–208 | 0 of 96 |
 
 - Explorer appends a button whenever a window is shown: a window hidden and shown again goes to the end.
 - `AddTab` gives a hidden window no button, so (c) changes nothing.

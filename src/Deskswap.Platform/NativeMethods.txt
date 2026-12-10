@@ -157,3 +157,9 @@ HTTRANSPARENT
 MA_NOACTIVATE
 HWND_TOP
 RedrawWindow
+
+// The show chain (design §9): its own thread follows a switch's shows
+SetTimer
+KillTimer
+WM_TIMER
+WM_USER

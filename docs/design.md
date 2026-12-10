@@ -71,8 +71,8 @@ whatever order the apps answer. To keep the order exact, Deskswap first stacks h
 then posts each shown window to go right below its anchor. Topmost windows go to the top of the topmost band
 instead. Where a window lands doesn't depend on when it is posted, so the shows are posted one after another in
 taskbar order, each once the window before has shown, to keep the taskbar's buttons in place (§9). Nothing waits
-for that: the first show is posted during the switch, the others as Windows reports each window shown. The window
-to focus is focused right after its show is posted. Focus is set directly when Windows allows it
+for that: the first show is posted during the switch, the others by a thread of Deskswap's own (the show chain) as
+Windows reports each window shown. The window to focus is focused right after its show is posted. Focus is set directly when Windows allows it
 (`SetForegroundWindow`); otherwise Deskswap briefly attaches to the foreground app's input, which waits for that app.
 
 ### 3.4 Moving windows
@@ -451,15 +451,21 @@ a `schemaVersion`.
   to show a window than those: one by one, 4 windows took 18–26 ms in all (see above), about as long as they take to
   land now. With the slide on this happens under the slide, which already waits for the windows to land; with it
   off, they appear one after another within a frame or two. A window that takes over 50 ms lets the next go ahead.
-  The remaining shows are posted as Windows reports each window shown, with a 15 ms timer as a fallback; with the
-  timer alone, the 6 test windows took 208 ms. A "Shown in taskbar order:" line logs when the last window landed,
-  how many took over 50 ms, and how focus went when it waited for other windows.
+  The remaining shows are posted by a thread of their own (`ShowChain`), as Windows reports each window shown, with
+  a 10 ms timer (about 15 ms in practice) as a fallback; with the timer alone, the 6 test windows took 208 ms. At
+  first the UI thread did this, but it is busy for 35–60 ms after a switch (indicators, journal, overview), so on a
+  real desktop the first window, shown within a few ms, was only noticed then, and 3 windows took 45–69 ms and 5
+  took 55–79 ms; after it, each next window followed in 1–6 ms. On its own thread the shows don't depend on that
+  (the bench with its caller kept busy 40 ms after the switch: 86 ms, as without). A "Shown in taskbar order:"
+  line logs when each window was seen shown, how many shows were asked for on an event or on the timer, how many
+  took over 50 ms, and how focus went when it waited for other windows.
   Every switch logs its breakdown: with the slide, at the end of the slide's line; without it, in a "Switch:" line
   ("switch X = fade off + titles + journal + order + hide (n) + move (n) + show (n) + focus (direct, attached,
   failed, none, or deferred until the windows before it in taskbar order are shown) + forget"). To measure with
   the slide off before the settings window exists, start Deskswap with the environment variable
   `DESKSWAP_SLIDE_ANIMATION=off`.
-- Hook callbacks only enqueue work. All processing happens on the UI thread.
+- Hook callbacks only enqueue work. All processing happens on the UI thread, except for the show chain's thread
+  (§3.3), which only posts a switch's remaining shows and focuses its window; its hook does that and returns.
 
 ## 13. Edge-case checklist
 

@@ -18,7 +18,8 @@ namespace Deskswap.Platform;
 /// still exact.
 /// </para>
 /// <para>
-/// The anchors are never shown. Create and use this class on one thread (the UI thread).
+/// The anchors are never shown. Create and use this class on one thread (the UI thread); only the static
+/// <see cref="Post(WindowId, nint)"/> may be called from another (<see cref="ShowChain"/>).
 /// </para>
 /// </remarks>
 public sealed class StackingAnchors : IDisposable
@@ -81,10 +82,27 @@ public sealed class StackingAnchors : IDisposable
     public bool Post(WindowId window)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        return Post(window, AnchorOf(window));
+    }
+
+    /// <summary>Gets the anchor the last <see cref="Place"/> set for a window, to pass to <see cref="Post(WindowId, nint)"/>.</summary>
+    /// <param name="window">The window.</param>
+    /// <returns>The anchor's handle; 0 if the window has none (it goes on top).</returns>
+    public unsafe nint AnchorOf(WindowId window) => _anchorOf.TryGetValue(window, out var anchor) ? (nint)anchor.Value : 0;
+
+    /// <summary>
+    /// Asks a window to show, right below a given anchor (or on top), without activating it and without waiting for its
+    /// app. Safe on any thread, as long as the anchor stays where it was placed until the window lands.
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <param name="anchor">The anchor from <see cref="AnchorOf"/>; 0 for the top.</param>
+    /// <returns><see langword="true"/> if the request was posted.</returns>
+    public static bool Post(WindowId window, nint anchor)
+    {
         var hwnd = new HWND((nint)window.Handle);
 
         // Going below one of Deskswap's (non-topmost) windows would take a topmost window out of the topmost band.
-        var insertAfter = _anchorOf.TryGetValue(window, out var anchor) && !IsTopmost(hwnd) ? anchor : HWND.Null;
+        var insertAfter = anchor != 0 && !IsTopmost(hwnd) ? new HWND(anchor) : HWND.Null;
         return PInvoke.SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, Keep | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
     }
 

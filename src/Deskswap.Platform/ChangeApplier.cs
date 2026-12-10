@@ -8,7 +8,7 @@ namespace Deskswap.Platform;
 /// hide, relocate, show, focus, forget. Nothing here waits for another app (design §12): hides and shows are requests
 /// each app carries out when it gets to them, and the journal is written to disk only before a hide. Shows are asked
 /// for one after another, in taskbar order, so the windows' buttons come back where they were (design §9): the first
-/// during <see cref="Apply"/>, the others from <see cref="AdvanceShows"/>.
+/// during <see cref="Apply"/>, the others from a thread of their own (<see cref="ShowChain"/>).
 /// </summary>
 /// <param name="journal">The write-ahead journal of hidden windows.</param>
 public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
@@ -17,20 +17,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     private readonly StackingAnchors _anchors = new();
     private readonly TaskbarOrder _taskbar = new();
 
-    /// <summary>The switch's shows not asked for yet, in taskbar order; <see langword="null"/> when there are none.</summary>
-    private ShowSequence? _sequence;
-    private long _sequenceStartedAt;
-    private int _sequenceCount;
-    private WindowId? _lastPosted;
-    private long _lastPostedAt;
-    private WindowId? _landingNoted;
-    private readonly List<double> _landedMs = [];
-    private double? _firstCheckMs;
-    private bool _firstShownAtFirstCheck;
-
-    /// <summary>The window to focus once its show has been asked for; <see langword="null"/> when none is waiting.</summary>
-    private WindowId? _focusAfter;
-    private FocusResult? _sequenceFocus;
+    private readonly ShowChain _chain = new();
 
     /// <summary>
     /// The longest wait for one window to show before the next is asked for. An app this slow, or not responding,
@@ -95,11 +82,18 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         return [.. _journal.Windows.Union(_shownAt.Keys)];
     }
 
-    /// <summary>Gets a value indicating whether a switch's shows are still being asked for (<see cref="AdvanceShows"/>).</summary>
-    public bool IsShowing => _sequence is not null;
+    /// <summary>
+    /// Raised on the show chain's thread once a switch's last window has shown (or was given up on): call
+    /// <see cref="ForgetShown"/> on the UI thread then.
+    /// </summary>
+    public event EventHandler<ShowSequenceResult>? ShowsCompleted
+    {
+        add => _chain.Completed += value;
+        remove => _chain.Completed -= value;
+    }
 
-    /// <summary>Gets how many shows have been asked for so far, to tell which call asked for one (for the log).</summary>
-    public long ShowsAskedFor { get; private set; }
+    /// <summary>Gets a value indicating whether a switch's shows are still being asked for.</summary>
+    public bool IsShowing => _chain.IsActive;
 
     /// <summary>
     /// Follows the windows' taskbar buttons (design §9): call with every observation of the windows Deskswap follows.
@@ -108,56 +102,13 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     public void ObserveTaskbar(IReadOnlyList<ObservedWindow> windows) => _taskbar.Observe(windows, IsShowPending);
 
     /// <summary>
-    /// Asks for the next shows of the last switch once the window before has landed, or has taken longer than
-    /// <see cref="ShowStepLimit"/>. Call when a window was shown, and every few ms while <see cref="IsShowing"/>.
+    /// Takes the windows whose shows were asked for off the journal and writes it. Once asked for, a show lands even if
+    /// Deskswap dies, since it waits in the app's own queue; until then a window stays in the journal.
     /// </summary>
-    /// <returns>When the last show has landed (or was given up on): how it went, for the log; otherwise <see langword="null"/>.</returns>
-    public ShowSequenceResult? AdvanceShows()
+    public void ForgetShown()
     {
-        if (_sequence is not null && _firstCheckMs is null)
-        {
-            // The first chance the caller had to follow up on the switch (for the log, design §12).
-            _firstCheckMs = Stopwatch.GetElapsedTime(_sequenceStartedAt).TotalMilliseconds;
-            _firstShownAtFirstCheck = _landedMs.Count > 0 || (_lastPosted is { } first && WindowInspector.IsVisible((nint)first.Handle));
-        }
-
-        return Advance();
-    }
-
-    private ShowSequenceResult? Advance()
-    {
-        if (_sequence is not { } sequence)
-        {
-            return null;
-        }
-
-        var startTimes = new Dictionary<uint, long>();
-        var now = Stopwatch.GetElapsedTime(_sequenceStartedAt);
-        bool HasLanded(WindowId w)
-        {
-            bool landed = WindowInspector.IsVisible((nint)w.Handle) || !WindowInspector.IsAlive(w, startTimes) || WindowInspector.IsHung((nint)w.Handle);
-            if (landed && w == _lastPosted && _landingNoted != w)
-            {
-                _landingNoted = w;
-                _landedMs.Add(now.TotalMilliseconds);
-            }
-
-            return landed;
-        }
-
-        while (sequence.Next(HasLanded, now) is { } next)
-        {
-            Post(next);
-        }
-
-        if (!sequence.IsDone || (_lastPosted is { } last && !HasLanded(last) && Stopwatch.GetElapsedTime(_lastPostedAt) < ShowStepLimit))
-        {
-            return null;
-        }
-
-        _sequence = null;
-        _journal.Save(); // The windows shown since the switch come off the file.
-        return new ShowSequenceResult(_sequenceCount, sequence.WaitedOut, Stopwatch.GetElapsedTime(_sequenceStartedAt).TotalMilliseconds, _sequenceFocus, [.. _landedMs], _firstCheckMs ?? 0, _firstShownAtFirstCheck);
+        _journal.Forget(_chain.TakePosted(), save: false);
+        _journal.Save();
     }
 
     /// <summary>
@@ -183,7 +134,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 
         // The last switch's shows not asked for yet are asked for now, all at once, below the anchors placed for them,
         // except for the windows this switch hides again: those were never shown.
-        FinishShows(changes.Hide);
+        _chain.Finish(changes.Hide);
+        _journal.Forget(_chain.TakePosted(), save: false);
         if (changes.Hide.Count > 0)
         {
             // Write-ahead: the journal is on disk before any window disappears.
@@ -236,7 +188,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         {
             // Stacked bottom-most first, so the desktop comes back exactly as it was hidden: each window lands below its
             // own anchor, whenever its app gets to it. Asked for in taskbar order, each once the one before has shown,
-            // so the buttons come back in order; the first one now, the others from AdvanceShows. No app is waited for.
+            // so the buttons come back in order: the first one now, the others from the show chain's thread. No app is
+            // waited for.
             var shown = InRecordedOrder(changes.Show);
             _anchors.Place(shown);
             long now = Stopwatch.GetTimestamp();
@@ -246,31 +199,13 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             }
 
             _taskbar.SetVisible(shown, visible: true);
-            _sequence = new ShowSequence(_taskbar.Order(shown), ShowStepLimit);
-            _sequenceStartedAt = now;
-            _sequenceCount = shown.Count;
-            _sequenceFocus = null;
-            _lastPosted = null;
-            _landingNoted = null;
-            _landedMs.Clear();
-            _firstCheckMs = null;
 
             // The window in front is focused right after its show is asked for, as it would be with all at once.
-            _focusAfter = changes.Focus is not null ? TopMostNotMinimized(shown) : null;
-            if (_focusAfter is not null)
-            {
-                cost.FocusDeferred = true;
-            }
-
-            Advance();
+            var focusAfter = changes.Focus is not null ? TopMostNotMinimized(shown) : null;
+            cost.Focus = _chain.Start([.. _taskbar.Order(shown).Select(w => (w, _anchors.AnchorOf(w)))], focusAfter, ShowStepLimit);
+            cost.FocusDeferred = focusAfter is not null && cost.Focus is null;
+            _journal.Forget(_chain.TakePosted(), save: false); // The file catches up in SaveJournal, after the switch.
             cost.ShowsMs = Lap(ref mark);
-            if (_focusAfter is null && _sequenceFocus is { } focused && cost.FocusDeferred)
-            {
-                cost.Focus = focused; // The window in front was the first button: focused already.
-                cost.FocusDeferred = false;
-                _sequenceFocus = null;
-            }
-
             ForgetRanks(changes.Show);
             cost.ForgetMs = Lap(ref mark);
         }
@@ -301,8 +236,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     public int ShowAll()
     {
         // The windows of a switch's shows not asked for yet are still hidden, and in the journal: shown here.
-        _sequence = null;
-        _focusAfter = null;
+        _chain.Cancel();
+        _chain.TakePosted();
         var startTimes = new Dictionary<uint, long>();
         var hidden = _journal.Windows
             .Where(w => WindowInspector.IsAlive(w, startTimes) && !WindowInspector.IsVisible((nint)w.Handle))
@@ -320,7 +255,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
-        FinishShows([]);
+        _chain.Dispose(); // Asks for any shows left first.
         _anchors.Dispose();
     }
 
@@ -352,46 +287,6 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         }
 
         return int.MaxValue;
-    }
-
-    /// <summary>
-    /// Asks a window of the switch's shows to show, below its anchor, then focuses it if it is the one to focus. Once
-    /// asked for, a show lands even if Deskswap dies, since it waits in the app's own queue, so the window comes off
-    /// the journal (in memory; the file catches up after the switch).
-    /// </summary>
-    private void Post(WindowId window)
-    {
-        _anchors.Post(window);
-        ShowsAskedFor++;
-        _lastPosted = window;
-        _lastPostedAt = Stopwatch.GetTimestamp();
-        _journal.Forget([window], save: false);
-        if (_focusAfter == window)
-        {
-            _focusAfter = null;
-            _sequenceFocus = WindowOperations.Focus((nint)window.Handle);
-        }
-    }
-
-    /// <summary>
-    /// Asks for the last switch's remaining shows all at once, except for windows hidden again since (those stay
-    /// hidden, and in the journal).
-    /// </summary>
-    private void FinishShows(IEnumerable<WindowId> except)
-    {
-        if (_sequence is not { } sequence)
-        {
-            return;
-        }
-
-        sequence.Remove(except);
-        foreach (var window in sequence.TakeRest())
-        {
-            Post(window);
-        }
-
-        _sequence = null;
-        _focusAfter = null;
     }
 
     private void ForgetRanks(IEnumerable<WindowId> windows)
@@ -487,14 +382,3 @@ public sealed class ApplyCost
     /// </summary>
     public bool FocusDeferred { get; set; }
 }
-
-/// <summary>How a switch's shows went, asked for one after another in taskbar order (design §9, §12).</summary>
-/// <param name="Windows">How many windows were shown.</param>
-/// <param name="WaitedOut">How many were asked for before the one before them had shown (it took over the limit).</param>
-/// <param name="LandedMs">When the last one had shown (or was given up on), in ms after the switch.</param>
-/// <param name="Focus">How focusing went, when the window to focus waited for others; otherwise <see langword="null"/>.</param>
-/// <param name="EachLandedMs">When each window was seen shown, in ms after the switch, in the order they were asked for.</param>
-/// <param name="FirstCheckMs">When <see cref="ChangeApplier.AdvanceShows"/> was first called after the switch, in ms after it.</param>
-/// <param name="FirstShownAtFirstCheck">Whether the first window had already shown by then.</param>
-public sealed record ShowSequenceResult(
-    int Windows, int WaitedOut, double LandedMs, FocusResult? Focus, IReadOnlyList<double> EachLandedMs, double FirstCheckMs, bool FirstShownAtFirstCheck);
