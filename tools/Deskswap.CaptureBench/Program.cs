@@ -28,6 +28,12 @@ internal static class Program
             return 0;
         }
 
+        if (args.Length == 3 && args[0] == TaskbarBench.ChildMode)
+        {
+            TaskbarBench.Child(int.Parse(args[1], CultureInfo.InvariantCulture), int.Parse(args[2], CultureInfo.InvariantCulture));
+            return 0;
+        }
+
         string mode = args.Length > 0 ? args[0] : "all";
         int n = args.Length > 1 ? int.Parse(args[1], CultureInfo.InvariantCulture) : 60;
         var monitors = MonitorLayout.Capture().Monitors;
@@ -81,6 +87,14 @@ internal static class Program
             Console.WriteLine("Showing windows of other (busy) processes in their stacking order (ms):");
             Header();
             StackBench.Run(n, Row);
+            Console.WriteLine();
+        }
+
+        if (mode is "taskbar")
+        {
+            Console.WriteLine("Taskbar button order when windows of other (busy) processes are hidden and shown again (ms):");
+            Header();
+            TaskbarBench.Run(n, Row);
             Console.WriteLine();
         }
 
