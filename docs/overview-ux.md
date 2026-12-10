@@ -390,7 +390,9 @@ All durations halve to fades if Windows "Animation effects" is off.
     is sharp at full size. Until per-desktop wallpapers exist (M5) it is the monitor's wallpaper. It is drawn by WPF
     (anything under the previews must be), so it moves on the UI thread, on the same clock as the previews (both
     timed from the zoom's first frame drawn); the overview's blurred, dimmed backdrop stays behind it and is covered
-    as it grows. The taskbar's picture comes back over it (as on Close), so the last frame is the real screen.
+    as it grows. The taskbar's picture comes back over it (as on Close), so the last frame is the real screen. It is
+    scaled linearly: high-quality scaling works from pre-shrunk copies of the image and switches between them as the
+    scale changes, so the whole growing wallpaper flickered.
   - A window shown moments ago may not have painted yet, as with the slide (design §6.2). Its card picture
     stands in for it (drawn by WPF, moving on the same curve) until its live preview has content, using the slide's
     rule for that wait (one shared rule, `PaintWait`: the switch has landed, then two frames and 30 ms; cut short
@@ -404,7 +406,9 @@ All durations halve to fades if Windows "Animation effects" is off.
     picture is put under its live preview (no capture: the pictures taken as the overview opened), so a tile never
     shows a blank frame between its window being hidden and the tile going.
 
-  When the zoom ends, the overview window goes away and the real desktop is exactly where the previews were;
+  When the zoom ends, the overview window goes away (at once, without Windows' fade: its live previews vanish the
+  moment it starts hiding while the rest fades, so windows blinked; the same for Close) and the real desktop is
+  exactly where the previews were;
   its top window gets focus, as after any switch (the switch focuses it under the overview, which no longer takes
   the keyboard back). A new shortcut, click, key or `Esc` during the zoom finishes it at once (as during Close).
   The zoom logs its frame times like the other animations ("Overview zoom on …, UI thread (…)" with how many

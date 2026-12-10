@@ -354,6 +354,7 @@ internal sealed partial class MonitorOverview : Window
         _scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         SetBackdrop(monitor, backdrop); // Before the first frame, which must look exactly like the screen.
         EndWarmUp(); // Opened right after startup, before the warm-up ended: it stays shown, now visible.
+        _ = WindowStyling.SetTransitionsDisabled(_hwnd, disabled: false); // Turned off for hiding (FinishClose).
         Show();
         Place();
         _scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -1497,6 +1498,10 @@ internal sealed partial class MonitorOverview : Window
         _blurred.Source = null;
         _blurred.Opacity = 0;
         _tint.Opacity = 0;
+
+        // Gone at once, without Windows' fade: the overview ends showing the real screen, but its live previews vanish
+        // the moment it starts hiding while the rest fades, so windows blinked as it went.
+        _ = WindowStyling.SetTransitionsDisabled(_hwnd, disabled: true);
         Hide();
         _host.OnWindowHidden();
     }

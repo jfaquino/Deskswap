@@ -122,7 +122,16 @@ internal sealed partial class MonitorOverview
         zoom.WallpaperClip.Rect = new Rect(0, 0, wallpaper.Width, wallpaper.Height);
         wallpaper.Clip = zoom.WallpaperClip;
         wallpaper.RenderTransform = zoom.WallpaperTransform;
+
+        // Plain linear scaling while it grows. High quality scaling (which the wallpaper's own view asks for) works from
+        // pre-shrunk copies of the image and switches between them as the scale changes, so a wallpaper growing from card
+        // size flickered all over, every frame.
         RenderOptions.SetBitmapScalingMode(wallpaper, BitmapScalingMode.Linear);
+        foreach (var image in LogicalTreeHelper.GetChildren(wallpaper).OfType<Image>())
+        {
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.Linear);
+        }
+
         _zoomLayer.Children.Add(wallpaper);
         zoom.WallpaperFrom = fade ? full : card.Card;
         zoom.WallpaperSize = new Size(wallpaper.Width, wallpaper.Height);
