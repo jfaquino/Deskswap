@@ -332,6 +332,7 @@ internal sealed partial class DeskswapController : IDisposable
         if (e.Kind == WindowEventKind.Foreground)
         {
             ShowElevatedForegroundTipOnce(e.Window);
+            FollowIfBroughtForwardWhileHidden(e.Window);
         }
 
         // The overview shows each window's state and shape; its tiles follow these.
@@ -343,6 +344,21 @@ internal sealed partial class DeskswapController : IDisposable
         if (!_eventTimer.Enabled)
         {
             _eventTimer.Start();
+        }
+    }
+
+    /// <summary>
+    /// A window Deskswap hid became the foreground window while still hidden: a Store app's taskbar button stays while
+    /// its window is hidden, and clicking it does that. It asks for attention like a window that shows itself, so the
+    /// next reconcile switches its monitor to its desktop and shows it in front (design §5.4). Without this the click
+    /// would do nothing at all.
+    /// </summary>
+    /// <param name="window">The new foreground window.</param>
+    private void FollowIfBroughtForwardWhileHidden(nint window)
+    {
+        if (!WindowInspector.IsVisible(window) && WindowInspector.TryGetId(window, out var id) && _applier.Summon(id))
+        {
+            Log.Info($"Brought to the front while hidden (its taskbar button?): {WindowInspector.GetTitle(window)}. Following it to its desktop.");
         }
     }
 

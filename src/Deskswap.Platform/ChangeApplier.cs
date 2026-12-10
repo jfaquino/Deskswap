@@ -68,6 +68,31 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         && (Stopwatch.GetElapsedTime(at) < HideGracePeriod || WindowInspector.IsHung((nint)window.Handle));
 
     /// <summary>
+    /// Takes a window Deskswap hid that was brought to the front while still hidden, as asking for attention (design
+    /// §5.4). A Store app's window keeps its taskbar button while hidden (design §7), and clicking that button does
+    /// this. The window then counts as shown for a moment, so the pool follows it to its desktop like a window that
+    /// shows itself, and the switch shows it in front of the rest of that desktop.
+    /// </summary>
+    /// <param name="window">The window that became the foreground window.</param>
+    /// <returns>
+    /// <see langword="true"/> if Deskswap hid it, it is still hidden, and no hide or show of Deskswap's own is in
+    /// flight for it.
+    /// </returns>
+    public bool Summon(WindowId window)
+    {
+        if (IsHidePending(window) || IsShowPending(window) || !_journal.Windows.Contains(window)
+            || WindowInspector.IsVisible((nint)window.Handle))
+        {
+            return false;
+        }
+
+        _stackRank[window] = ++_nextRank; // In front of the rest of its desktop when it comes back.
+        _hiddenAt.Remove(window);
+        _shownAt[window] = Stopwatch.GetTimestamp();
+        return true;
+    }
+
+    /// <summary>
     /// Gets the windows to observe besides the eligible ones: those Deskswap hid, and those it asked to show whose app
     /// may not have shown them yet (they aren't eligible until they are visible, but still belong to their desktop).
     /// </summary>

@@ -166,6 +166,12 @@ Detected as: an eligible window of a hidden desktop is visible without Deskswap 
 events (show, foreground, title change, …) trigger a check within about 40 ms. The monitor the window is on
 switches to its desktop; the rest of that desktop is brought from wherever it is.
 
+A window Deskswap hid that **becomes the foreground window while still hidden** asks for attention too. That
+is what clicking a Store app's taskbar button does while its window is on a hidden desktop (§7): the button
+stays, and the click activates the hidden window without showing it, so on its own it would do nothing. The
+foreground event is the trigger, never the foreground window a later check finds: the window Deskswap just hid
+may still be the foreground one, for instance when the desktop switched to has no window to focus. The window comes back in front of the rest of its desktop.
+
 - **Deskswap's own hides don't count.** Hiding is asynchronous, so a window Deskswap hid less than 1.5 s ago
   is treated as hidden even if it still looks visible.
 - **Several at once:** the foreground window wins; windows of other hidden desktops are hidden again.
@@ -310,6 +316,21 @@ Deskswap manages a window only if **all** of these hold:
   used only if testing shows gaps. Users should keep a single Windows desktop.
 
 Owned windows (dialogs, tool palettes) follow their owner automatically when the owner is hidden or shown.
+
+**Store (packaged) apps** such as Calculator and Sticky Notes are managed like any other app. Their window is an
+`ApplicationFrameWindow` of `ApplicationFrameHost.exe`, one host process for all of them. Hiding it works: it
+leaves the screen and stays hidden. But **its taskbar button stays** while it is hidden, on every desktop:
+Explorer follows these apps through their app view, not the frame window. Nothing documented removes that button
+from another process (tested on Windows 11 in December 2026):
+
+- `ITaskbarList.DeleteTab`, on the frame or on the app's own `Windows.UI.Core.CoreWindow` inside it;
+- adding `WS_EX_TOOLWINDOW`, or minimizing before hiding;
+- `DWMWA_CLOAK`, which is how Windows' own desktops take these buttons away, is refused with access denied for
+  another process's window.
+
+The undocumented virtual-desktop interfaces that could do it are off limits (§9). So the button stays, and clicking
+it switches to the window's desktop (§5.4) instead of doing nothing. The taskbar order (§9) has to tolerate a button
+whose window is hidden.
 
 ## 8. Safety: never lose a window
 
