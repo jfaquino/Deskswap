@@ -142,7 +142,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <summary>Opens the overview on every monitor (<c>Win+Tab</c>, tray click), or closes it.</summary>
     public void ToggleOverview()
     {
-        FinishSlides(); // Win+Tab during a slide: the overview's first frame is the screen as it really is.
+        FinishSlides("the overview"); // Win+Tab during a slide: the overview's first frame is the screen as it really is.
         if (IsOverviewOpen && !Overview.IsAppView)
         {
             Dismiss();
@@ -406,7 +406,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// </summary>
     public void ToggleAppWindows()
     {
-        FinishSlides();
+        FinishSlides("the app windows view");
         if (IsOverviewOpen && Overview.IsAppView)
         {
             Dismiss();

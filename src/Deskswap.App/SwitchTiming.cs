@@ -62,7 +62,7 @@ internal sealed class SwitchTiming
         text.Append(culture, $"Before the switch: covered {Ms(from, Covered):0.0} ms after the {(Pressed != 0 ? "key" : "command")}");
         text.Append(culture, $" (queue {Ms(Pressed, Started):0.0}, prepare {Ms(Started, Planned):0.0}");
         text.Append(culture, $", pictures {Ms(Planned, Captured):0.0} [screen {Capture.CopyMs:0.0} in {Capture.Captures} reads, buffers {Capture.AllocateMs:0.0} ({Capture.BuffersReused} reused), cards {CardPicturesMs:0.0}]");
-        text.Append(culture, $", covers {Ms(Captured, Covered):0.0} [slide thread {Covers.QueuedMs:0.0} to start, {Covers.WorkMs:0.0} to cover; {Covers.Prepared} prepared ahead, {Covers.Created} made then]");
+        text.Append(culture, $", covers {Ms(Captured, Covered):0.0} [slide thread {Covers.QueuedMs:0.0} to start, {Covers.WorkMs:0.0} to cover, {Covers.OnScreenMs:0.0} for the screen to show it; {Covers.Prepared} prepared ahead, {Covers.Created} made then]");
         text.Append(culture, $"; {monitors} monitors); switch applied {Ms(Covered, Applied):0.0} ms later, {Ms(from, Applied):0.0} ms after the {(Pressed != 0 ? "key" : "command")}");
         AppendSwitch(text);
         text.Append('.');

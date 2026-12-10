@@ -103,7 +103,7 @@ internal sealed unsafe class TestWindow : IDisposable
         var dc = PInvoke.GetDC(_hwnd);
         var brush = PInvoke.CreateSolidBrush(new COLORREF(colorRef));
         var previous = PInvoke.SelectObject(dc, brush);
-        _ = PInvoke.PatBlt(dc, 0, 0, 1000, 1000, ROP_CODE.PATCOPY);
+        _ = PInvoke.PatBlt(dc, 0, 0, 8192, 8192, ROP_CODE.PATCOPY);
         PInvoke.SelectObject(dc, previous);
         PInvoke.DeleteObject(brush);
         _ = PInvoke.ReleaseDC(_hwnd, dc);

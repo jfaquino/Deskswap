@@ -14,6 +14,11 @@ public sealed record PixelImage(int Width, int Height, byte[] Pixels)
     /// <summary>Gets the number of bytes per row.</summary>
     public int Stride => Width * 4;
 
+    /// <summary>Measures where the image holds detail, to compare a window's picture with a later one.</summary>
+    /// <returns>Its detail.</returns>
+    public WindowDetail Detail() =>
+        WindowDetail.Measure(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(Pixels), Width, new ScreenRect(0, 0, Width, Height));
+
     /// <summary>Copies a rectangle out of the image (clipped to the image).</summary>
     /// <param name="area">The rectangle, in this image's pixels.</param>
     /// <returns>The copy, or <see langword="null"/> if the rectangle is outside the image.</returns>

@@ -185,7 +185,7 @@ internal sealed partial class DeskswapController : IDisposable
         FinishOverviewClosing(); // A shortcut during a zoom ends it at once (overview-ux.md §9).
         if (!CommandSlides(action.Command))
         {
-            FinishSlides();
+            FinishSlides($"a shortcut ({action.Command})");
         }
 
         Guard(() =>
@@ -266,7 +266,7 @@ internal sealed partial class DeskswapController : IDisposable
             return;
         }
 
-        FinishSlides();
+        FinishSlides("pausing");
         ScreenImage.ReleaseKeptMemory(); // No slide while paused: the memory kept for the next one goes now.
         CloseOverviewNow();
         SaveLayout();
@@ -295,7 +295,7 @@ internal sealed partial class DeskswapController : IDisposable
     /// <summary>Saves the layout and shows every window. Call on exit.</summary>
     public void Shutdown()
     {
-        FinishSlides();
+        FinishSlides("exiting");
         ScreenImage.ReleaseKeptMemory();
         _overview?.Dispose();
         _overview = null;
@@ -381,7 +381,7 @@ internal sealed partial class DeskswapController : IDisposable
     private void BeginDisplaySettling()
     {
         _lastDisplaySignature = MonitorLayout.ReadDisplaySignature();
-        FinishSlides(); // Covers and overview windows belong to the old layout.
+        FinishSlides("the displays changing"); // Covers and overview windows belong to the old layout.
         ScreenImage.ReleaseKeptMemory(); // Kept for the old sizes.
         CloseOverviewNow();
         if (!_displaysSettling)
@@ -532,7 +532,7 @@ internal sealed partial class DeskswapController : IDisposable
 
         var slides = PlanSlides(slideFrom);
         var wholeScreen = slides.Count == 0 ? FullScreenSwitch.None : FullScreenMonitors(changes);
-        var carriedOn = CarryOnSlides(slides, wholeScreen);
+        var carriedOn = CarryOnSlides(slides, wholeScreen, DescribeForSlide(changes, slides.Count > 0));
         var pending = CaptureOutgoingDesktops(
             changes,
             [.. slides.Where(s => !(SlideArea(s.Monitor, wholeScreen) is { } area && carriedOn.Contains(area)))],
@@ -718,7 +718,7 @@ internal sealed partial class DeskswapController : IDisposable
     private void FailSafe(Exception ex)
     {
         Log.Error("Operation failed; showing all windows and pausing.", ex);
-        FinishSlides();
+        FinishSlides("an error");
         try
         {
             _applier.ShowAll();

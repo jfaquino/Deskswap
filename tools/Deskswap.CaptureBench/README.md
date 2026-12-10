@@ -25,6 +25,9 @@ Modes (the number is how many runs per measurement, default 60):
 | `taskbar-read [n]` | Reads the real taskbars n times through Deskswap's own `TaskbarReader` (design §9) and prints each read's time, the buttons, the visible windows with the app IDs `AppIds` finds for them, and how `TaskbarButtons` matches them. Read only: it touches no window, so it is safe with Deskswap running. On the owner's machine: 15–21 ms a read (59 ms the first), every window matched but Telegram, whose ID is set for its process and can't be read. |
 | `taskbar-shared [n]` | An app with a window on each of two desktops, plus a window never hidden between buttons, switched n times each way through Deskswap's `ChangeApplier` with `KeepSharedButtons` off and on (design §9). Both desktops' buttons stand `0 1 x`. The children run from their own copies of the executable, so the app IDs Deskswap reads are their paths. On the owner's machine: off, 20 of 20 switches came back `1 0 x`; on, 0 of 20 out of order. `DESKSWAP_BENCH_VERBOSE=1` prints each wrong order. |
 | `journal [n]` | What a journal write costs (design §8): `HiddenWindowJournal` as a switch uses it, and a temp file replaced with and without a forced flush to disk, or overwritten in place, for 10 and 30 windows. |
+| `seams [n]` | Whether the screen ever shows a slide's pictures half moved. Two solid pictures slide left over a blue window, moved as the slide moves its row (one window call per picture per frame); Desktop Duplication films every frame, and blue inside the area means the desktop showed through, at the seam between the pictures or at an edge. A magenta frame around stands for a neighbouring monitor (a picture spilling onto it). Compares the old order (first picture first) with the new (last first), each also with the thread held up 4 ms between the two moves. Also checks that a cover goes up whole. Briefly shows a colored strip across the last monitor. |
+| `coverup [n]` | Whether the screen shows the desktop between a slide's cover going up and the switch under it. A magenta window stands for the wallpaper, a blue one above it for the old desktop's window; a cover (red, left in captures here, unlike a real one) goes up and the blue window is hidden right after, as a switch does; Desktop Duplication films every frame, and magenta is the wallpaper showing. After the screen sat still `DESKSWAP_BENCH_IDLE=s,s,…` seconds (default 0.2,3,15), waiting `DESKSWAP_BENCH_FLUSHES=n,n,…` compositor frames (`DwmFlush`) between the two (default 0,1). Briefly shows a colored strip across the last monitor. |
+| `unhide [n]` | What a window hidden for a while shows in its first frames once shown again (the slide captures the new desktop a couple of frames after its switch lands). Starts an Edge app window of its own (own profile, a topmost tool window so Deskswap leaves it alone), hides it as Deskswap does, waits, shows it with Windows' fade off, and captures it every frame for a second, comparing each frame with a picture taken before it was hidden. `DESKSWAP_BENCH_AWAY=s,s,…` sets how long it stays hidden (default 1,10,60,180 seconds), `n` runs each. `DESKSWAP_BENCH_HOST=exe` uses another test window instead, an exe taking `x y width height profileFolder page.html` that opens a window titled "Deskswap unhide bench" (a WebView2 host, as WhatsApp is). `DESKSWAP_BENCH_DIR` is where its files and the first frame not drawn go. Shows a small window at the bottom right of the last monitor. |
 | `all [n]` | `check`, `capture`, `dxgi` and `slide`. |
 
 To compare with an earlier version, check that version out and run the same command; `capture` and `slide` call the
@@ -96,3 +99,42 @@ windows of six busy processes, 10 runs, both taskbars; median in ms.
 - (a) serializes the shows: the last window lands after the sum of the apps' times, not the longest one (these
   test apps wait 2–8 ms in every move message). With one app hung, a 50 ms limit per window held the others
   back to 123 ms (30 without chaining); its button lands at the end when it recovers.
+
+## Slide glitches (December 2026)
+
+Same machine, monitors at 120 Hz.
+
+`seams 30`, a 1600×120 strip, 30 slides each:
+
+| Moving the row | Slides showing the desktop through or a picture spilling over |
+|---|---|
+| First picture first (before) | 0 of 30 |
+| First picture first, thread held up 4 ms between the two moves | 3 of 30 (another run: 6 of 20) |
+| Last picture first (now) | 0 of 30 |
+| Last picture first, held up 4 ms | 0 of 30 |
+
+Covers went up whole every time (no frame with part of the picture missing). Moving both pictures in one
+`DeferWindowPos` batch didn't help: each picture's clip (`SetWindowRgn`) can't join the batch, so with the thread held
+up an edge strip or a spill onto the neighbour still showed in 4–6 of 20. `DwmGetCompositionTimingInfo` can't tell a
+frame drawn between two moves: `cFrame` counts every monitor's compositions and `qpcCompose` is the next composition's
+time, so the app logs how long the moves took instead.
+
+`unhide`, hidden as a switch hides it, then shown with the fade off; ms after the show:
+
+| Test window | Hidden for | Visible | Drawn |
+|---|---|---|---|
+| Edge app window (`--app`, own profile) | 1 s – 10 min | 24–41 | the same frame |
+| WebView2 in a WinForms window | 1 s – 10 min | 21–33 | the same frame |
+
+The slide captures the new desktop about 75 ms after the show, so neither would be caught blank. WhatsApp (WinUI 3
+hosting WebView2) was seen white in the slide; it wasn't tried, since hiding the owner's windows while their Deskswap
+runs would confuse it.
+
+`coverup`, a 1600×120 strip, switches with any frame showing the wallpaper between the cover and the switch:
+
+| Before the switch | After 0.2 s still | 3 s | 15 s | All |
+|---|---|---|---|---|
+| Nothing (before) | 12 of 18 | 15 of 18 | 6 of 8 | 33 of 44 |
+| One frame (`DwmFlush`) | 4 of 18 | 4 of 18 | 1 of 8 | 9 of 44 |
+| Two frames | 0 of 30 | 1 of 30 | 1 of 20 | 2 of 80 |
+| Three frames (now) | 0 of 10 | 0 of 30 | 0 of 20 | 0 of 60 |

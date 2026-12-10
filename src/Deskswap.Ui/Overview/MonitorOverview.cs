@@ -401,7 +401,12 @@ internal sealed partial class MonitorOverview : Window
         var wanted = windows.Select(w => w.Id).ToHashSet();
         if (slide is not null)
         {
-            BeginCrossSlide(slide);
+            // The windows arriving with it, and what their pictures looked like drawn.
+            var drawnBefore = windows
+                .Where(w => !_tiles.ContainsKey(w.Id) && w.IsOnScreen && !w.IsMinimized && w.Image is not null)
+                .Select(w => (w.Id, w.Image!.Detail()))
+                .ToList();
+            BeginCrossSlide(slide, drawnBefore);
         }
 
         foreach (var id in _tiles.Keys.Where(id => !wanted.Contains(id) && !_host.IsDraggingWindow(id)).ToList())
@@ -1568,7 +1573,7 @@ internal sealed partial class MonitorOverview : Window
                 : string.Create(
                     System.Globalization.CultureInfo.InvariantCulture,
                     $"Overview {(_phase == Phase.Opening ? "opening" : "closing")} on {Monitor.Label}, UI thread (render tier {RenderCapability.Tier >> 16}, {_tiles.Count} windows, {_tiles.Values.Count(t => t.Thumbnail is not null)} live, {_handedBack} motions handed back)");
-            _host.Report(timing.Report(what));
+            _host.Report(timing.Report(what) + (_zoom?.DrawNote ?? string.Empty));
         }
 
         _phaseTiming = null;
