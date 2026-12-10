@@ -471,10 +471,18 @@ internal sealed partial class DeskswapController : IDisposable
 
         LogTaskbarMoves(_applier.ObserveTaskbar(observed));
         WindowId? foreground = WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var id) ? id : null;
-        var changes = _pool.Reconcile(observed, mode, foreground, BlockedActivations());
-        if (changes.ActivatedBy is { } activated)
+        // A window brought to the front through its taskbar button is the user's choice, not an app ping-ponging.
+        var blocked = BlockedActivations();
+        blocked.RemoveWhere(_applier.IsSummoned);
+        var changes = _pool.Reconcile(observed, mode, foreground, blocked);
+        if (changes.ActivatedBy is { } activated && !_applier.IsSummoned(activated))
         {
             TrackActivation(activated);
+        }
+
+        foreach (var notFollowed in changes.Hide.Where(_applier.IsSummoned))
+        {
+            Log.Info($"Not following {WindowInspector.GetTitle((nint)notFollowed.Handle)} to its desktop ({mode}); hidden again.");
         }
 
         Apply(changes);

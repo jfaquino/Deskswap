@@ -32,6 +32,7 @@ public sealed unsafe class ChangeApplierSummonTests : IDisposable
         Assert.True(_applier.Summon(window));
 
         Assert.True(_applier.IsShowPending(window)); // The pool sees it as visible: it follows it to its desktop.
+        Assert.True(_applier.IsSummoned(window)); // Not an app ping-ponging: the "no ping-pong" rule leaves it alone.
         Assert.False(_applier.Summon(window)); // Once is enough.
     }
 
@@ -41,7 +42,6 @@ public sealed unsafe class ChangeApplierSummonTests : IDisposable
         var summoned = Create(visible: false);
         var other = Create(visible: false);
         _applier.Apply(new PoolChanges([summoned, other], [], [], null, []), MonitorLayout.Capture());
-        WaitOutHideGrace();
 
         Assert.True(_applier.Summon(summoned));
 
@@ -49,12 +49,30 @@ public sealed unsafe class ChangeApplierSummonTests : IDisposable
     }
 
     [Fact]
-    public void Deskswap_s_own_hide_in_flight_is_not_a_summons()
+    public void A_window_clicked_right_after_Deskswap_hid_it_is_summoned()
     {
         var window = Create(visible: false);
-        _applier.Apply(new PoolChanges([window], [], [], null, []), MonitorLayout.Capture());
+        _applier.Apply(new PoolChanges([window], [], [], null, []), MonitorLayout.Capture()); // Its hide's grace period.
 
-        Assert.False(_applier.Summon(window));
+        Assert.True(_applier.Summon(window)); // It is hidden: only a click or its app brings a hidden window forward.
+    }
+
+    [Fact]
+    public void A_summoned_minimized_window_comes_back_restored()
+    {
+        var window = Create(visible: true);
+        PInvoke.ShowWindowAsync(new HWND((nint)window.Handle), SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE);
+        Assert.True(PumpUntil(() => WindowInspector.IsMinimized((nint)window.Handle)));
+        var layout = MonitorLayout.Capture();
+        _applier.Apply(new PoolChanges([window], [], [], null, []), layout);
+        PumpUntil(() => !WindowInspector.IsVisible((nint)window.Handle));
+        Assert.True(WindowInspector.IsMinimized((nint)window.Handle));
+
+        Assert.True(_applier.Summon(window));
+        _applier.Apply(new PoolChanges([], [], [window], null, []), layout);
+
+        Assert.True(PumpUntil(() => WindowInspector.IsVisible((nint)window.Handle) && !WindowInspector.IsMinimized((nint)window.Handle)));
+        Assert.False(_applier.IsSummoned(window));
     }
 
     [Fact]
@@ -82,8 +100,28 @@ public sealed unsafe class ChangeApplierSummonTests : IDisposable
         }
     }
 
-    /// <summary>Deskswap's own hide counts as in flight for 1.5 s (design §5.4).</summary>
-    private static void WaitOutHideGrace() => Thread.Sleep(TimeSpan.FromSeconds(1.6));
+    /// <summary>Runs this thread's messages (its windows' posted shows and hides) until a condition holds.</summary>
+    private static bool PumpUntil(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > until)
+            {
+                return false;
+            }
+
+            while (PInvoke.PeekMessage(out var message, HWND.Null, 0, 0, PEEK_MESSAGE_REMOVE_TYPE.PM_REMOVE))
+            {
+                PInvoke.TranslateMessage(message);
+                PInvoke.DispatchMessage(message);
+            }
+
+            Thread.Sleep(10);
+        }
+
+        return true;
+    }
 
     private WindowId Create(bool visible)
     {
