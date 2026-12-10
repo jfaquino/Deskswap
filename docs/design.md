@@ -290,8 +290,10 @@ low-level keyboard hook.
     it on screen until the new slide's cover is up over it (after its own switch lands, at most 100 ms), so the
     desktop never shows in between. Any other shortcut (a swap, another kind), opening the overview, pause, the
     emergency shortcut, a display change or any error takes it off the screen at once, and so does any other change to
-    windows while it runs (an app showing or hiding a window of its own, a window brought forward): the desktop then
-    shows as it is, without the rest of the slide. The slide's log line says what cut it short ("Desktop slide (cut
+    windows while it runs (an app showing or hiding a window of its own, a window moved): the desktop then shows as it
+    is, without the rest of the slide. A change that hides, shows and moves no window leaves it running: an indicator
+    alone (a shortcut pressed again at the end of the row, "no desktop that way") or a focus change used to take it
+    off too, so the real desktop jumped into view mid-slide (twice in an afternoon of the owner's use). The slide's log line says what cut it short ("Desktop slide (cut
     short by …)"). It never takes focus or the
     mouse.
   - On by default; it can be turned off (`DeskswapSettings.SlideAnimation`, in Settings from M4). With Windows

@@ -532,7 +532,12 @@ internal sealed partial class DeskswapController : IDisposable
 
         var slides = PlanSlides(slideFrom);
         var wholeScreen = slides.Count == 0 ? FullScreenSwitch.None : FullScreenMonitors(changes);
-        var carriedOn = CarryOnSlides(slides, wholeScreen, DescribeForSlide(changes, slides.Count > 0));
+        // A change that hides, shows and moves no window (an indicator alone, such as "no desktop that way" at the end
+        // of the row, or focus) leaves a running slide alone: taking its pictures away mid-slide made the real desktop
+        // jump into view.
+        var carriedOn = slides.Count == 0 && !changes.HasWindowChanges
+            ? []
+            : CarryOnSlides(slides, wholeScreen, DescribeForSlide(changes, slides.Count > 0));
         var pending = CaptureOutgoingDesktops(
             changes,
             [.. slides.Where(s => !(SlideArea(s.Monitor, wholeScreen) is { } area && carriedOn.Contains(area)))],
