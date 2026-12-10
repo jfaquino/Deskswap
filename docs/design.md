@@ -80,7 +80,6 @@ attaches to the foreground app's input, which waits for that app.
 | **Move focused window to N** (`Win+Ctrl+Shift+N`) | If N is shown on another monitor, the window moves to that monitor and gets focus. Otherwise the window moves to N and its monitor follows. |
 | **User drags a window to another monitor** | It joins the desktop shown on that monitor. |
 | **Overview drag and drop** | Move a window to any desktop. The view doesn't follow. |
-| **Edge drag** | Dragging a window against an *outer* screen edge (no monitor beyond it) for ~0.7 s moves it to the previous/next free desktop and the monitor follows (overview-ux.md §5). |
 
 ### 3.5 Windows travel with their desktop
 
@@ -455,6 +454,9 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 ## 15. Deferred and open questions
 
 - **Full-screen apps on their own desktop** (macOS behavior): deferred. Full-screen windows behave like normal windows for now.
+- **Edge drag** (macOS: drag a window against the screen edge to move it to the next Space): not planned.
+  Moving a window to another desktop is done with the move-window shortcuts (§3.4) and by dragging it in the
+  overview (overview-ux.md §5).
 - **Reordering desktops by most recent use** (a macOS option): not planned.
 - **Running elevated to manage admin windows:** opt-in startup task in M4, UI Access with the signed installer
   in M5 (§6.4).
