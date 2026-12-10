@@ -98,6 +98,12 @@ public sealed class SlideAnimator : IDisposable
     /// <summary>A slide being replaced whose replacement never covered it by then is removed anyway.</summary>
     private const double MaxRetiringMs = 250;
 
+    /// <summary>
+    /// A row's moves that take longer than this in one frame were held up (they normally take well under a
+    /// millisecond): the compositor may have drawn a frame in the middle of them. Logged.
+    /// </summary>
+    private const double SlowMovesMs = 2;
+
     private readonly Lock _gate = new();
     private readonly Queue<Command> _commands = [];
     private readonly AutoResetEvent _wake = new(initialState: false);
@@ -109,6 +115,9 @@ public sealed class SlideAnimator : IDisposable
     private FrameTiming _timing = new(); // Slide thread only.
     private string? _captureNote; // Slide thread only.
     private int _carriedOn; // Slide thread only: switches that carried a slide on, for the log.
+    private string? _cutShortBy; // Slide thread only: what ended the slides early, for the log.
+    private double _slowestMovesMs; // Slide thread only: the longest a row's moves took in one frame, for the log.
+    private int _slowMoves; // Slide thread only: frames whose moves took over SlowMovesMs, for the log.
     private Thread? _thread;
     private volatile int _onScreen;
     private volatile int _preparedCount;
@@ -383,17 +392,18 @@ public sealed class SlideAnimator : IDisposable
     /// is done, so the switch happens under the slides that carry on.
     /// </summary>
     /// <param name="next">The monitors about to switch, and which way each slides.</param>
+    /// <param name="reason">What ends the slides that don't carry on, for the log.</param>
     /// <returns>
     /// The work areas whose slide carries on: they need no new cover. <see cref="Start"/> is still to be called after
     /// the switch.
     /// </returns>
-    public (IReadOnlySet<ScreenRect> CarriedOn, bool Removed) ContinueOrFinish(IReadOnlyList<SlideContinuation> next)
+    public (IReadOnlySet<ScreenRect> CarriedOn, bool Removed) ContinueOrFinish(IReadOnlyList<SlideContinuation> next, string? reason = null)
     {
         ArgumentNullException.ThrowIfNull(next);
         var carriedOn = new HashSet<ScreenRect>();
         if (_disposed || !IsActive)
         {
-            return (carriedOn, FinishAll());
+            return (carriedOn, FinishAll(reason));
         }
 
         bool removed = false;
@@ -436,6 +446,7 @@ public sealed class SlideAnimator : IDisposable
             UpdateAwaitingCapture();
             if (_active.Count == 0)
             {
+                _cutShortBy = reason;
                 Report(cutShort: true);
             }
         });
@@ -503,6 +514,7 @@ public sealed class SlideAnimator : IDisposable
         }
 
         var landing = new SwitchLanding([.. hidden], [.. shown]);
+        WindowId[] shownWindows = [.. shown];
         Post(() =>
         {
             long now = Stopwatch.GetTimestamp();
@@ -510,6 +522,7 @@ public sealed class SlideAnimator : IDisposable
             foreach (var active in starting)
             {
                 active.StartedAt = now;
+                active.Shown = shownWindows;
                 active.Landing = active.Unlanded is { } before ? before.Then(landing) : landing;
                 active.Unlanded = null;
 
@@ -548,8 +561,9 @@ public sealed class SlideAnimator : IDisposable
     /// Removes every cover now, wherever its animation is (the overview opening, pause, an error, another kind of
     /// switch). Returns once they are gone.
     /// </summary>
+    /// <param name="reason">What ends them, for the log.</param>
     /// <returns><see langword="true"/> if one was on screen (it may still be in the last frame drawn).</returns>
-    public bool FinishAll()
+    public bool FinishAll(string? reason = null)
     {
         bool pending;
         lock (_gate)
@@ -566,6 +580,7 @@ public sealed class SlideAnimator : IDisposable
         Run(() =>
         {
             any = _active.Count > 0 || _retiring.Count > 0;
+            _cutShortBy = reason;
             RemoveAll();
             DisposePrepared();
             DisposeRetiring();
@@ -815,7 +830,7 @@ public sealed class SlideAnimator : IDisposable
     }
 
     /// <summary>Moves a row of pictures one frame along; returns <see langword="true"/> when it is done.</summary>
-    private static bool StepRow(Active active, long now)
+    private bool StepRow(Active active, long now)
     {
         if (active.MotionStart == 0)
         {
@@ -827,7 +842,7 @@ public sealed class SlideAnimator : IDisposable
         {
             double progress = DesktopSlides.Progress(elapsed, DesktopSlides.DurationMs, active.Glides);
             active.Position = active.From + (progress * (active.To - active.From));
-            active.PlaceRow();
+            NoteMoves(active.PlaceRow());
             return false;
         }
 
@@ -837,7 +852,7 @@ public sealed class SlideAnimator : IDisposable
             return true; // Slid off: the real desktop is there.
         }
 
-        active.PlaceRow();
+        NoteMoves(active.PlaceRow());
         if (active.AwaitingCapture)
         {
             return false; // In place; the next desktop is on its way.
@@ -854,6 +869,17 @@ public sealed class SlideAnimator : IDisposable
         active.Pictures[^1].SetOpacity((byte)Math.Round(255 * (1 - settled)));
         active.Settling = true;
         return false;
+    }
+
+    /// <summary>
+    /// Notes how long a row's moves took in one frame, for the log: the longer, the likelier the compositor drew a frame
+    /// in the middle of them (the thread held up). Slide thread only.
+    /// </summary>
+    private void NoteMoves(long ticks)
+    {
+        double ms = ticks * 1000.0 / Stopwatch.Frequency;
+        _slowestMovesMs = Math.Max(_slowestMovesMs, ms);
+        _slowMoves += ms > SlowMovesMs ? 1 : 0;
     }
 
     /// <summary>Moves a swap's picture one frame along its way to the other monitor; returns <see langword="true"/> when done.</summary>
@@ -918,6 +944,7 @@ public sealed class SlideAnimator : IDisposable
     {
         long from = Stopwatch.GetTimestamp();
         string taskbar = string.Empty;
+        var plain = new List<string>();
         foreach (var active in waiting)
         {
             active.AwaitingCapture = false;
@@ -933,6 +960,7 @@ public sealed class SlideAnimator : IDisposable
             {
                 using (image)
                 {
+                    plain.AddRange(PlainWindows(image, active.Shown));
                     active.DropPassedPictures();
                     int offset = active.OffsetOf(active.Pictures.Count);
                     if (prepared is not null && prepared.Area == image.Source && prepared.Show(image, offset))
@@ -963,10 +991,28 @@ public sealed class SlideAnimator : IDisposable
 
         _captureNote = string.Create(
             CultureInfo.InvariantCulture,
-            $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop{taskbar} captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.");
+            $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop{taskbar} captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.{(plain.Count == 0 ? string.Empty : $" Plain in it, maybe not drawn yet: {string.Join(", ", plain)}.")}");
         if (notify)
         {
             UpdateAwaitingCapture();
+        }
+    }
+
+    /// <summary>
+    /// The windows a switch showed that are all one color in the new desktop's picture, as an app that hasn't drawn
+    /// since it was shown looks (a WebView2 app after being hidden a while, design §6.2), for the log.
+    /// </summary>
+    private static IEnumerable<string> PlainWindows(ScreenImage image, WindowId[] shown)
+    {
+        foreach (var window in shown)
+        {
+            nint handle = (nint)window.Handle;
+            if (WindowInspector.IsVisible(handle) && !WindowInspector.IsMinimized(handle)
+                && WindowInspector.TryGetFrame(handle, out var frame, out _) && image.IsPlain(frame, out uint color))
+            {
+                string app = WindowInspector.GetAppPath(window) is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : WindowInspector.GetClassName(handle);
+                yield return string.Create(CultureInfo.InvariantCulture, $"{app} (#{color:X6})");
+            }
         }
     }
 
@@ -1008,14 +1054,27 @@ public sealed class SlideAnimator : IDisposable
     {
         string? note = _captureNote;
         int carriedOn = _carriedOn;
+        int slowMoves = _slowMoves;
+        string? cutShortBy = _cutShortBy;
+        _cutShortBy = null;
+        double slowestMovesMs = _slowestMovesMs;
         _captureNote = null;
         _carriedOn = 0;
+        _slowMoves = 0;
+        _slowestMovesMs = 0;
         if (_timing.Frames == 0)
         {
             return;
         }
 
-        string report = _timing.Report(cutShort ? "Desktop slide (cut short)" : "Desktop slide");
+        string report = _timing.Report(!cutShort ? "Desktop slide" : cutShortBy is null ? "Desktop slide (cut short)" : $"Desktop slide (cut short by {cutShortBy})");
+        if (slowMoves > 0)
+        {
+            report = string.Create(
+                CultureInfo.InvariantCulture,
+                $"{report} Moving the pictures was held up in {slowMoves} frames (longest {slowestMovesMs:0.0} ms): a frame may have shown them half moved.");
+        }
+
         if (carriedOn > 0)
         {
             report = string.Create(CultureInfo.InvariantCulture, $"{report} Carried on through {carriedOn} more switches.");
@@ -1081,6 +1140,9 @@ public sealed class SlideAnimator : IDisposable
         /// <summary>Gets or sets when the switch was done; 0 until then.</summary>
         public long StartedAt { get; set; }
 
+        /// <summary>Gets or sets the windows the last switch showed.</summary>
+        public WindowId[] Shown { get; set; } = [];
+
         /// <summary>Gets or sets what the switch changed, to tell when it has landed.</summary>
         public SwitchLanding? Landing { get; set; }
 
@@ -1123,13 +1185,23 @@ public sealed class SlideAnimator : IDisposable
             return (int)Math.Round(sign * (Position - (index * (double)Width)));
         }
 
-        /// <summary>Puts every picture of the row where the scroll position says.</summary>
-        public void PlaceRow()
+        /// <summary>
+        /// Puts every picture of the row where the scroll position says, the last first. Each picture is a window moved
+        /// on its own, and the compositor can draw a frame between two of the moves (the thread held up for a few
+        /// milliseconds): moved last to first, the row only ever moves forward, so such a frame shows two pictures
+        /// overlapping by a few pixels, never a gap with the desktop under them showing through
+        /// (<c>tools/Deskswap.CaptureBench seams</c>).
+        /// </summary>
+        /// <returns>How long the moves took, in <see cref="Stopwatch"/> ticks.</returns>
+        public long PlaceRow()
         {
-            for (int i = 0; i < Pictures.Count; i++)
+            long start = Stopwatch.GetTimestamp();
+            for (int i = Pictures.Count - 1; i >= 0; i--)
             {
                 Pictures[i].Slide(OffsetOf(i));
             }
+
+            return Stopwatch.GetTimestamp() - start;
         }
 
         /// <summary>Starts moving toward a picture of the row (from the next frame), at speed if it was moving.</summary>

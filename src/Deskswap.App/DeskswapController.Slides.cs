@@ -71,11 +71,12 @@ internal sealed partial class DeskswapController
         or ShortcutCommand.MoveWindowToNextDesktop or ShortcutCommand.MoveWindowToDesktop;
 
     /// <summary>Takes every slide off the screen at once (a new shortcut, the overview, pause, displays changing, errors).</summary>
-    private void FinishSlides()
+    /// <param name="reason">What ends them, for the log.</param>
+    private void FinishSlides(string reason)
     {
         try
         {
-            if (_slideAnimator?.FinishAll() == true)
+            if (_slideAnimator?.FinishAll(reason) == true)
             {
                 _coverRemovedAt = Stopwatch.GetTimestamp();
             }
@@ -94,8 +95,11 @@ internal sealed partial class DeskswapController
     /// repeatedly or held, design §6.2), so the movement continues instead of starting over; every other slide is
     /// taken off the screen at once.
     /// </summary>
+    /// <param name="slides">The monitors that slide for the switch about to happen.</param>
+    /// <param name="wholeScreen">Where a full-screen window is leaving or arriving.</param>
+    /// <param name="reason">What the switch is, for the log of a slide it ends.</param>
     /// <returns>The work areas whose slide carries on: they get no new cover.</returns>
-    private HashSet<ScreenRect> CarryOnSlides(List<DesktopSlide> slides, FullScreenSwitch wholeScreen)
+    private HashSet<ScreenRect> CarryOnSlides(List<DesktopSlide> slides, FullScreenSwitch wholeScreen, string reason)
     {
         if (_slideAnimator is null)
         {
@@ -113,7 +117,7 @@ internal sealed partial class DeskswapController
 
         try
         {
-            var (carriedOn, removed) = _slideAnimator.ContinueOrFinish(next);
+            var (carriedOn, removed) = _slideAnimator.ContinueOrFinish(next, reason);
             if (removed)
             {
                 _coverRemovedAt = Stopwatch.GetTimestamp();
@@ -332,7 +336,7 @@ internal sealed partial class DeskswapController
         {
             Log.Error("Could not start the slide animation; switching without it.", ex);
             _coveredMonitors = 0;
-            FinishSlides();
+            FinishSlides("an error");
         }
     }
 
@@ -352,6 +356,51 @@ internal sealed partial class DeskswapController
         }
 
         _coveredMonitors = 0;
+    }
+
+    /// <summary>
+    /// What a change that ends the slides on screen is, for their log line: whether a slide was cut short by the next
+    /// switch, or by windows changing while it ran (an app showing or hiding its own window, design §5.4).
+    /// </summary>
+    private static string DescribeForSlide(PoolChanges changes, bool slides)
+    {
+        if (slides)
+        {
+            return "the next switch";
+        }
+
+        if (changes.ActivatedBy is { } activated)
+        {
+            return $"a switch to the desktop of {Titles([activated])} (it showed itself)";
+        }
+
+        var parts = new List<string>();
+        if (changes.Hide.Count > 0)
+        {
+            parts.Add($"hiding {Titles(changes.Hide)}");
+        }
+
+        if (changes.Show.Count > 0)
+        {
+            parts.Add($"showing {Titles(changes.Show)}");
+        }
+
+        if (changes.Relocations.Count > 0)
+        {
+            parts.Add($"moving {Titles(changes.Relocations.Select(r => r.Window))}");
+        }
+
+        if (changes.Focus is not null)
+        {
+            parts.Add("focusing a desktop");
+        }
+
+        if (changes.Indicators.Count > 0)
+        {
+            parts.Add("an indicator");
+        }
+
+        return parts.Count == 0 ? "a change" : string.Join(", ", parts);
     }
 
     /// <summary>Starts the slides, right after the switch.</summary>

@@ -98,6 +98,20 @@ internal static class Program
             Console.WriteLine();
         }
 
+        if (mode is "seams" && OperatingSystem.IsWindowsVersionAtLeast(8))
+        {
+            Console.WriteLine("A slide's pictures moving: does a frame ever show them half moved?");
+            SeamBench.Run(monitors[^1], n);
+            Console.WriteLine();
+        }
+
+        if (mode is "unhide")
+        {
+            Console.WriteLine("A Chromium window hidden for a while, shown again: what its first frames show (ms after the show):");
+            UnhideBench.Run(n, Environment.GetEnvironmentVariable("DESKSWAP_BENCH_DIR") ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Deskswap.CaptureBench"));
+            Console.WriteLine();
+        }
+
         if (mode is "journal")
         {
             Console.WriteLine("Writing the hidden-window journal (ms):");

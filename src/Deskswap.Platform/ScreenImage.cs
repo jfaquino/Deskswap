@@ -190,6 +190,51 @@ public sealed unsafe class ScreenImage : IDisposable
     }
 
     /// <summary>
+    /// Gets whether part of the picture is all one color, as a window that hasn't drawn anything yet looks (a WebView2
+    /// app shown after being hidden a while can show its plain background for a moment, design §6.2). Samples a grid of
+    /// points a few pixels in from the edges.
+    /// </summary>
+    /// <param name="part">The part, in screen pixels; only what is inside the picture counts.</param>
+    /// <param name="color">The color, as 0xRRGGBB, if it is plain.</param>
+    /// <returns><see langword="true"/> if nearly every point has the same color; <see langword="false"/> if not, or if too little of it is in the picture to tell.</returns>
+    public bool IsPlain(ScreenRect part, out uint color)
+    {
+        const int Inset = 4;
+        const int Points = 24; // Per side.
+        const int MinSize = 64;
+        const int Tolerance = 6; // Per channel.
+        color = 0;
+        if (part.Intersect(Source) is not { } inside || inside.Width < MinSize || inside.Height < MinSize)
+        {
+            return false;
+        }
+
+        int left = inside.Left - Source.Left + _x + Inset;
+        int top = inside.Top - Source.Top + _y + Inset;
+        int width = inside.Width - (2 * Inset);
+        int height = inside.Height - (2 * Inset);
+        uint first = _buffer.Bits[(top * _buffer.Width) + left] & 0xFFFFFF;
+        int differing = 0;
+        for (int row = 0; row < Points; row++)
+        {
+            int y = top + (row * (height - 1) / (Points - 1));
+            for (int column = 0; column < Points; column++)
+            {
+                uint pixel = _buffer.Bits[(y * _buffer.Width) + left + (column * (width - 1) / (Points - 1))] & 0xFFFFFF;
+                if (Math.Abs((int)(pixel >> 16) - (int)(first >> 16)) > Tolerance
+                    || Math.Abs((int)((pixel >> 8) & 0xFF) - (int)((first >> 8) & 0xFF)) > Tolerance
+                    || Math.Abs((int)(pixel & 0xFF) - (int)(first & 0xFF)) > Tolerance)
+                {
+                    differing++;
+                }
+            }
+        }
+
+        color = first;
+        return differing <= Points * Points / 100; // A stray point or so: a cursor, a caret.
+    }
+
+    /// <summary>
     /// Makes a smaller copy, smoothly scaled (for the overview's desktop cards, which cut windows out of it).
     /// </summary>
     /// <param name="maxWidth">The largest width of the result.</param>
