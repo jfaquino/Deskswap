@@ -106,6 +106,12 @@ public static class OverviewMotion
     /// <summary>How long the strip and the current desktop's tiles take to fade out while the zoom runs.</summary>
     public const double LeaveMs = 150;
 
+    /// <summary>
+    /// How long the real desktop (wallpaper and icons) takes to fade in at the end of a zoom: over its last part, so the
+    /// icons appear softly instead of all at once as the overview goes.
+    /// </summary>
+    public const double DesktopFadeMs = 150;
+
     /// <summary>How small the current desktop's tiles sink as they fade out.</summary>
     public const double SinkScale = 0.95;
 

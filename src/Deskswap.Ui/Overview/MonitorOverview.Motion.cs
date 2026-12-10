@@ -138,6 +138,17 @@ internal sealed partial class MonitorOverview
         _zoomLayer.Children.Add(wallpaper);
         zoom.Wallpaper = wallpaper;
 
+        // The real desktop, icons and all, fades in over the wallpaper at the end (overview-ux.md §9). Registered before
+        // the windows' previews, so the compositor draws it under them; above the taskbar's picture it would hide the
+        // taskbar, so only the work area.
+        if (!fade)
+        {
+            var work = Monitor.WorkArea;
+            zoom.Desktop = WindowThumbnail.TryCreateForDesktop(_hwnd, work);
+            zoom.DesktopRect = work.Offset(-Monitor.Bounds.Left, -Monitor.Bounds.Top);
+            zoom.Desktop?.Update(zoom.DesktopRect, 0, visible: false);
+        }
+
         foreach (var window in ending)
         {
             var real = MotionRect.From(window.Bounds.Offset(-Monitor.Bounds.Left, -Monitor.Bounds.Top));
@@ -202,7 +213,7 @@ internal sealed partial class MonitorOverview
         StepZoom(zoom, elapsed, now);
 
         double duration = zoom.Fade ? OverviewMotion.CrossfadeMs : OverviewMotion.ZoomMs;
-        bool arrived = zoom.Gate is null && zoom.Windows.TrueForAll(w => w.Arrived);
+        bool arrived = zoom.Gate is null && zoom.Windows.TrueForAll(w => w.Arrived) && (zoom.Desktop is null || zoom.DesktopShown);
         if (elapsed < Math.Max(duration, OverviewMotion.LeaveMs) || (!arrived && elapsed < duration + CloseGraceMs))
         {
             return true;
@@ -256,6 +267,8 @@ internal sealed partial class MonitorOverview
                 r.Width / Math.Max(1, window.To.Width), 0, 0, r.Height / Math.Max(1, window.To.Height), r.X / s, r.Y / s);
         }
 
+        StepDesktop(zoom, elapsed);
+
         // The old desktop's tiles sink and fade; the strip fades; the taskbar comes back.
         foreach (var (tile, from) in zoom.Leaving)
         {
@@ -272,6 +285,40 @@ internal sealed partial class MonitorOverview
         {
             _screen.Opacity = zoom.TaskbarFrom + ((1 - zoom.TaskbarFrom) * (zoom.Fade ? t : eased));
         }
+    }
+
+    /// <summary>
+    /// Fades the real desktop in over the zoom's last part, once no card picture stands in for a window any more: the
+    /// compositor draws it above everything WPF draws, a picture included. If a window keeps its picture (its preview
+    /// never had content), the desktop isn't shown and its icons appear as the overview goes, as before.
+    /// </summary>
+    private void StepDesktop(ZoomInto zoom, double elapsed)
+    {
+        if (zoom.Desktop is not { } desktop || _phaseStart == 0)
+        {
+            return;
+        }
+
+        if (zoom.DesktopFrom is not { } from)
+        {
+            if (zoom.Gate is null && zoom.Windows.Exists(w => w.StandIn is not null && w.RemoveStandInAt is null))
+            {
+                desktop.Dispose(); // A picture that stays to the end: the desktop would cover it.
+                zoom.Desktop = null;
+                return;
+            }
+
+            if (elapsed < OverviewMotion.ZoomMs - OverviewMotion.DesktopFadeMs || zoom.Windows.Exists(w => w.StandIn is not null))
+            {
+                return;
+            }
+
+            zoom.DesktopFrom = from = elapsed;
+        }
+
+        double f = OverviewMotion.Fraction(elapsed - from, OverviewMotion.DesktopFadeMs);
+        desktop.Update(zoom.DesktopRect, (byte)Math.Round(255 * f), visible: true);
+        zoom.DesktopShown = f >= 1;
     }
 
     /// <summary>
@@ -366,6 +413,8 @@ internal sealed partial class MonitorOverview
         }
 
         _zoom = null;
+        zoom.Desktop?.Dispose();
+        zoom.Desktop = null;
         foreach (var window in zoom.Windows)
         {
             if (window.Thumbnail is { } thumbnail)
@@ -589,6 +638,18 @@ internal sealed partial class MonitorOverview
 
         /// <summary>Gets or sets the sharp wallpaper fading in over the backdrop.</summary>
         public FrameworkElement? Wallpaper { get; set; }
+
+        /// <summary>Gets or sets the live preview of the real desktop (wallpaper and icons) fading in at the end.</summary>
+        public WindowThumbnail? Desktop { get; set; }
+
+        /// <summary>Gets or sets where it is drawn: the work area, in this window's pixels.</summary>
+        public ScreenRect DesktopRect { get; set; }
+
+        /// <summary>Gets or sets when its fade started, in milliseconds into the zoom; <see langword="null"/> before.</summary>
+        public double? DesktopFrom { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether it is fully shown.</summary>
+        public bool DesktopShown { get; set; }
     }
 
     /// <summary>One window of the chosen desktop growing from its spot in the card to its real place.</summary>

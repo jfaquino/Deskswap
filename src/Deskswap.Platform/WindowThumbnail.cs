@@ -107,6 +107,34 @@ public sealed class WindowThumbnail : IDisposable
         }
     }
 
+    /// <summary>
+    /// Registers a live preview of part of the desktop itself: the shell's window behind all others, with the wallpaper
+    /// and the desktop icons, exactly as Windows draws them. It always shows that part of the screen (<see cref="Refresh"/>
+    /// isn't needed).
+    /// </summary>
+    /// <param name="destination">The window to draw it in.</param>
+    /// <param name="area">The part of the screen to show, in screen pixels.</param>
+    /// <returns>The preview, or <see langword="null"/> if there is no desktop window or the compositor refused.</returns>
+    public static WindowThumbnail? TryCreateForDesktop(nint destination, ScreenRect area)
+    {
+        var shell = PInvoke.FindWindowEx(HWND.Null, HWND.Null, "Progman", null);
+        if (shell == HWND.Null || !PInvoke.GetWindowRect(shell, out var bounds))
+        {
+            return null;
+        }
+
+        if (PInvoke.DwmRegisterThumbnail(new HWND(destination), shell, out nint thumbnail).Failed)
+        {
+            return null;
+        }
+
+        return new WindowThumbnail(thumbnail, (nint)shell)
+        {
+            HasContent = true,
+            _sourceArea = new RECT(area.Left - bounds.left, area.Top - bounds.top, area.Right - bounds.left, area.Bottom - bounds.top),
+        };
+    }
+
     /// <summary>Places the thumbnail, or hides it.</summary>
     /// <param name="destination">Where to draw it, in the destination window's client pixels.</param>
     /// <param name="opacity">0 (transparent) to 255 (opaque).</param>
