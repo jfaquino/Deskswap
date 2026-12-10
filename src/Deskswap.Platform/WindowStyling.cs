@@ -84,6 +84,19 @@ public static class WindowStyling
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
                 | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
 
+    /// <summary>
+    /// Makes a window a tool window: left out of Alt+Tab and, what matters for the overview, not counted as covering the
+    /// windows under it by apps that stop drawing windows they think are hidden behind others (Chrome and other Chromium
+    /// browsers), whose live previews would otherwise go grey under a full-screen window of Deskswap's.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    public static void MakeToolWindow(nint window)
+    {
+        var hwnd = new HWND(window);
+        var style = (WINDOW_EX_STYLE)PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+        _ = PInvoke.SetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(style | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW));
+    }
+
     /// <summary>Makes a window ignore the mouse and never take focus, e.g. the drag preview.</summary>
     /// <param name="window">The window handle.</param>
     public static void MakeClickThrough(nint window)

@@ -53,12 +53,12 @@ internal sealed partial class MonitorOverview
         bool added = false;
         foreach (var tile in _tiles.Values)
         {
-            // A live tile's frame is empty under its preview: a child there is a picture already.
+            // A live tile's frame is empty under its preview: a child there is a picture already. Without a picture of
+            // its own, its icon, as it shows once the preview is gone.
             if (tile.Thumbnail is not null && tile.Frame.Child is null
-                && (hiding?.Contains(tile.Model.Id) ?? !tile.Model.IsMinimized)
-                && tile.Model.Image is { } picture)
+                && (hiding?.Contains(tile.Model.Id) ?? !tile.Model.IsMinimized))
             {
-                tile.Frame.Child = PictureView(picture);
+                tile.Frame.Child = Placeholder(tile);
                 added = true;
             }
         }

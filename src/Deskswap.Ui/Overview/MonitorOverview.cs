@@ -197,6 +197,7 @@ internal sealed partial class MonitorOverview : Window
 
         PreviewKeyDown += (_, e) => _host.OnKey(this, e);
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
+        WindowStyling.MakeToolWindow(_hwnd); // Chromium windows under it keep drawing, so their previews stay live.
         HwndSource.FromHwnd(_hwnd)?.AddHook(OnMessage);
         System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this);
         Place();
@@ -1047,22 +1048,20 @@ internal sealed partial class MonitorOverview : Window
     private void UpdatePlaceholder(Tile tile)
     {
         bool needsPlaceholder = tile.Thumbnail is null || !tile.Revealed || tile.RevealFading;
-        if (needsPlaceholder && tile.Model.Image is { } picture)
+        tile.Frame.Opacity = needsPlaceholder && tile.Model.Image is not null ? 1 : tile.Model.IsMinimized ? 0.75 : 1;
+        tile.Frame.Child = needsPlaceholder ? Placeholder(tile) : null;
+    }
+
+    /// <summary>What a tile shows without a live preview: the window's last picture, or its icon and title.</summary>
+    private UIElement Placeholder(Tile tile)
+    {
+        if (tile.Model.Image is { } picture)
         {
             // No live preview (hidden desktop, or a minimized window the compositor kept nothing of): show the last
             // picture Deskswap took of the window.
             // Fill and crop (from the top left, where title bars are), never stretch: the window may have changed shape
             // since its picture was taken.
-            tile.Frame.Child = PictureView(picture);
-            tile.Frame.Opacity = 1;
-            return;
-        }
-
-        tile.Frame.Opacity = tile.Model.IsMinimized ? 0.75 : 1;
-        if (!needsPlaceholder)
-        {
-            tile.Frame.Child = null;
-            return;
+            return PictureView(picture);
         }
 
         var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -1081,7 +1080,7 @@ internal sealed partial class MonitorOverview : Window
             TextAlignment = TextAlignment.Center,
             Margin = new Thickness(8, 6, 8, 0),
         });
-        tile.Frame.Child = content;
+        return content;
     }
 
     private void RemoveTile(WindowId id)

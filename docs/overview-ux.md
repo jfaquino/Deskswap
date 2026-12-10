@@ -352,7 +352,12 @@ All durations halve to fades if Windows "Animation effects" is off.
   instead (`PrintWindow`, skipped for windows not responding): a cut from the screen holds whatever covered it,
   hidden under the same windows on its old card but plain on the card it goes to. Where the window draws nothing
   (some games, protected video) its last picture stays. Pictures are kept in memory only, dropped when their
-  window closes, and never written to disk.
+  window closes, and never written to disk. A picture cut from the screen while other windows covered more than a
+  sliver of the window shows those windows: fine on a desktop's card, which draws its windows over each other the
+  same way, but a window's own tile (a hidden desktop's, or one sliding in or out) shows its icon instead.
+- **Chromium windows stay live:** the overview windows are tool windows (`WS_EX_TOOLWINDOW`). Chrome and other
+  Chromium browsers stop drawing a window they think is covered by others, and they don't count tool windows; a
+  full-screen overview otherwise left a browser shown under it (by a switch) grey in its live preview.
 - **Memory stays flat:** when the overview closes, its windows drop every image, card and state they held, and
   window pictures are kept at card size (at most 360 px wide). Two seconds after closing, Deskswap runs one
   compacting garbage collection (large object heap included) and logs the result ("Memory after overview"),
