@@ -88,12 +88,6 @@ public sealed class SlideAnimator : IDisposable
     /// </summary>
     private const int FramesToCover = 3;
 
-    /// <summary>
-    /// While a window the switch showed still looks undrawn in the new desktop's picture (only its background, or its
-    /// title bar, where it had content before it was hidden), the picture is taken again, until this long after the
-    /// switch; then it slides as it is, and the window's content fades in at the end.
-    /// </summary>
-    private const double MaxDrawWaitMs = 300;
 
     /// <summary>How long the new desktop's picture takes to dissolve into the real desktop once it is in place.</summary>
     private const double SettleMs = 100;
@@ -994,7 +988,7 @@ public sealed class SlideAnimator : IDisposable
         }
 
         double sinceSwitch = Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds;
-        if (undrawn.Count > 0 && mayRetake && sinceSwitch < MaxDrawWaitMs)
+        if (undrawn.Count > 0 && mayRetake && sinceSwitch < PaintWait.MaxDrawWaitMs)
         {
             foreach (var image in images)
             {

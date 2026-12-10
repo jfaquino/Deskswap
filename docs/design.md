@@ -271,7 +271,8 @@ low-level keyboard hook.
     are one flat color now. Parts that were empty, content that changed (a video) and windows over it look alike
     either way, so a drawn window is not waited for. On the owner's saved pictures this flagged every slide whose
     windows were caught undrawn and none of the rest. The log line says "Taken n times, … until the windows in it had
-    drawn", or names those still not drawn when it gave up. It couldn't be reproduced with windows of our own: an Edge app window and
+    drawn", or names those still not drawn when it gave up. The overview's zoom and cross-slide wait for their live
+    previews the same way (one rule, `PaintGate`, overview-ux.md §9), with each window's picture drawn on request. It couldn't be reproduced with windows of our own: an Edge app window and
     a WebView2 page in a WinForms window, hidden 1 s to 10 min as a switch hides them and shown again with the fade
     off, both drew on their first frame on screen, 22–41 ms after the show, well before the slide captures (about
     75 ms; `tools/Deskswap.CaptureBench unhide`). The slide's log line names any window the switch showed that is
@@ -555,7 +556,8 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 - [ ] Full-screen apps and games. Don't break exclusive full screen.
 - [ ] A slide whose thread is held up never shows the desktop between its pictures (`CaptureBench seams`).
 - [ ] A window that hasn't drawn yet (WhatsApp white, Chrome, Explorer, Claude dark, after their desktop was away a
-  while) doesn't slide in blank: the slide waits for it, at most 300 ms after the switch (§6.2).
+  while) doesn't slide in blank: the slide waits for it, at most 300 ms after the switch (§6.2); neither does its live
+  preview in the overview's zoom or cross-slide.
 - [ ] Switching after the screen sat still for a while never flashes the wallpaper before the slide (`CaptureBench
   coverup`).
 - [ ] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).

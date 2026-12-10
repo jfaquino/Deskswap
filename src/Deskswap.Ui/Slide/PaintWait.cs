@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Deskswap.Core;
 using Deskswap.Platform;
 
@@ -30,6 +31,13 @@ internal static class PaintWait
     /// </summary>
     public const double MaxAwaitingMs = 150;
 
+    /// <summary>
+    /// While a window the switch showed still looks undrawn (only its background, or its title bar, where it had content
+    /// before it was hidden, <see cref="WindowDetail"/>), the wait goes on until this long after the switch; then the
+    /// window is shown as it is.
+    /// </summary>
+    public const double MaxDrawWaitMs = 300;
+
     /// <summary>Gets a value indicating whether the wait for a switch to land is over.</summary>
     /// <param name="landing">What the switch changed; <see langword="null"/> when nothing is known (taken as landed).</param>
     /// <param name="startedAt">When the switch was made, as a <see cref="Stopwatch"/> timestamp.</param>
@@ -56,8 +64,13 @@ internal static class PaintWait
 /// </summary>
 /// <param name="landing">What the switch changed.</param>
 /// <param name="startedAt">When the switch was made, as a <see cref="Stopwatch"/> timestamp.</param>
-internal sealed class PaintGate(SwitchLanding landing, long startedAt)
+/// <param name="drawnBefore">
+/// The shown windows that had content in their pictures from before they were hidden, and where: the gate also waits,
+/// up to <see cref="PaintWait.MaxDrawWaitMs"/>, until none of them looks undrawn (<see cref="DrawWatch"/>).
+/// </param>
+internal sealed class PaintGate(SwitchLanding landing, long startedAt, IReadOnlyList<(WindowId Window, WindowDetail Before)>? drawnBefore = null)
 {
+    private DrawWatch? _watch;
     private long _landedAt;
     private int _framesWaited;
     private long _lastFrame;
@@ -80,6 +93,13 @@ internal sealed class PaintGate(SwitchLanding landing, long startedAt)
         }
 
         _open = PaintWait.HasPainted(startedAt, _landedAt, _framesWaited, now);
+        if (_open && drawnBefore is { Count: > 0 })
+        {
+            // Only now: before the switch has landed a window may not be on screen yet, and isn't drawn for that.
+            _watch ??= new DrawWatch(drawnBefore, startedAt);
+            _open = _watch.IsOver;
+        }
+
         if (_landedAt != 0)
         {
             _framesWaited++;
@@ -87,6 +107,90 @@ internal sealed class PaintGate(SwitchLanding landing, long startedAt)
 
         return _open;
     }
+
+    /// <summary>Gets what the wait for windows to draw came to, for the log; empty if there was none.</summary>
+    public string DrawNote => _watch?.Note ?? string.Empty;
+}
+
+/// <summary>
+/// Watches windows a switch showed until none looks undrawn any more (<see cref="WindowDetail"/>), on a thread of its
+/// own: each window draws its picture on request (<see cref="ScreenCapture.CaptureWindow"/>), a few milliseconds each,
+/// which the overview's animation can't spare. Gives up <see cref="PaintWait.MaxDrawWaitMs"/> after the switch.
+/// </summary>
+internal sealed class DrawWatch
+{
+    /// <summary>The width the pictures are taken at: about a card's, like the earlier pictures they are compared with.</summary>
+    private const int PictureWidth = 360;
+
+    private volatile bool _over;
+    private volatile string _note = string.Empty;
+
+    /// <summary>Starts watching.</summary>
+    /// <param name="windows">The windows, with their detail before they were hidden.</param>
+    /// <param name="startedAt">When the switch was made, as a <see cref="Stopwatch"/> timestamp.</param>
+    public DrawWatch(IReadOnlyList<(WindowId Window, WindowDetail Before)> windows, long startedAt)
+    {
+        var pending = windows.ToList();
+        _ = Task.Run(() => Watch(pending, startedAt));
+    }
+
+    /// <summary>Gets a value indicating whether the wait is over: every window drew, or it was given up on.</summary>
+    public bool IsOver => _over;
+
+    /// <summary>Gets what it came to, for the log, once it is over.</summary>
+    public string Note => _note;
+
+    private void Watch(List<(WindowId Window, WindowDetail Before)> pending, long startedAt)
+    {
+        int rounds = 0;
+        try
+        {
+            while (true)
+            {
+                pending.RemoveAll(w => !LooksUndrawn(w.Window, w.Before));
+                double elapsed = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+                if (pending.Count == 0 || elapsed >= PaintWait.MaxDrawWaitMs)
+                {
+                    _note = pending.Count > 0
+                        ? string.Create(CultureInfo.InvariantCulture, $" Not drawn yet {elapsed:0} ms after the switch, shown as they were: {string.Join(", ", pending.Select(w => AppName(w.Window)))}.")
+                        : rounds > 0
+                            ? string.Create(CultureInfo.InvariantCulture, $" Waited until {elapsed:0} ms after the switch for windows to draw.")
+                            : string.Empty;
+                    return;
+                }
+
+                rounds++;
+                ScreenCapture.WaitForCompositor();
+            }
+        }
+#pragma warning disable CA1031 // Cosmetic: whatever went wrong, the windows are shown as they are.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            _note = " Could not tell whether the windows had drawn.";
+        }
+        finally
+        {
+            _over = true;
+        }
+    }
+
+    /// <summary>Whether a window still looks undrawn; a window gone, hidden or minimized isn't waited for.</summary>
+    private static bool LooksUndrawn(WindowId window, WindowDetail before)
+    {
+        nint handle = (nint)window.Handle;
+        if (!WindowInspector.IsVisible(handle) || WindowInspector.IsMinimized(handle))
+        {
+            return false;
+        }
+
+        // A window that draws nothing on request (all black) may not have drawn yet either: waited for, up to the limit.
+        var picture = ScreenCapture.CaptureWindow(handle, PictureWidth);
+        return picture is null ? !WindowInspector.IsHung(handle) : WindowDetail.LooksUndrawn(before, picture.Detail());
+    }
+
+    private static string AppName(WindowId window) =>
+        WindowInspector.GetAppPath(window) is { } path ? System.IO.Path.GetFileNameWithoutExtension(path) : WindowInspector.GetClassName((nint)window.Handle);
 }
 
 /// <summary>The windows a switch hid and showed: it has landed when they are all hidden and shown.</summary>

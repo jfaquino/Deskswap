@@ -29,6 +29,9 @@ internal sealed partial class MonitorOverview
     /// <summary>The wait before tiles that arrived with a cross-slide show their live previews.</summary>
     private PaintGate? _revealGate;
 
+    /// <summary>What the last cross-slide's wait for its windows to draw came to, for its log line.</summary>
+    private string _crossSlideDrawNote = string.Empty;
+
     /// <summary>Whether the windows a cross-slide brought have painted: each tile's live preview shows once it has arrived.</summary>
     private bool _revealReady;
 
@@ -104,7 +107,15 @@ internal sealed partial class MonitorOverview
         // Windows that end up on this monitor, bottom-most first: the chosen desktop's (from its card) and pinned ones
         // (from their tiles, as in Close). Minimized windows stay minimized.
         var ending = after.Windows.Where(w => w.Monitor == Monitor.Id && w.IsOnScreen && !w.IsMinimized).ToList();
-        var zoom = new ZoomInto(fade, new PaintGate(landing, switchedAt), _screen.Opacity, Monitor.Wallpaper is not null);
+        // Their card pictures say what each looked like drawn: a live preview waits until its window no longer looks
+        // undrawn (design §6.2), the card picture standing in meanwhile.
+        var drawnBefore = ending
+            .Where(w => !(w.IsPinned && _tiles.ContainsKey(w.Id)))
+            .Select(w => (w.Id, Image: inCard.GetValueOrDefault(w.Id)?.Image ?? w.Image))
+            .Where(w => w.Image is not null)
+            .Select(w => (w.Id, w.Image!.Detail()))
+            .ToList();
+        var zoom = new ZoomInto(fade, new PaintGate(landing, switchedAt, drawnBefore), _screen.Opacity, Monitor.Wallpaper is not null);
         foreach (var tile in _tiles.Values)
         {
             TakeOver(tile, resume: false);
@@ -242,6 +253,7 @@ internal sealed partial class MonitorOverview
         if (_phaseStart != 0 && zoom.Gate is { } gate && gate.IsOpen(now)) // Checked once per frame drawn.
         {
             zoom.Gate = null;
+            zoom.DrawNote = gate.DrawNote;
             foreach (var window in zoom.Windows.Where(w => w.Gated))
             {
                 Reveal(zoom, window, elapsed);
@@ -441,9 +453,12 @@ internal sealed partial class MonitorOverview
     // ------------------------------------------------------------------ cross-slide (overview stays open)
 
     /// <summary>Starts a cross-slide: tiles that arrive with it show their live previews once their windows have painted.</summary>
-    private void BeginCrossSlide(CrossSlide slide)
+    /// <param name="slide">The cross-slide.</param>
+    /// <param name="drawnBefore">Where the arriving windows' pictures held detail: their previews wait until none looks undrawn.</param>
+    private void BeginCrossSlide(CrossSlide slide, IReadOnlyList<(WindowId Window, WindowDetail Before)> drawnBefore)
     {
-        _revealGate = new PaintGate(slide.Landing, Stopwatch.GetTimestamp());
+        _revealGate = new PaintGate(slide.Landing, Stopwatch.GetTimestamp(), drawnBefore);
+        _crossSlideDrawNote = string.Empty;
         _revealReady = false;
         if (_crossSlideTiming is { Frames: > 0 } timing)
         {
@@ -496,6 +511,7 @@ internal sealed partial class MonitorOverview
             {
                 _revealGate = null;
                 _revealReady = true;
+                _crossSlideDrawNote = gate.DrawNote;
             }
         }
 
@@ -570,7 +586,7 @@ internal sealed partial class MonitorOverview
         {
             if (timing.Frames > 0)
             {
-                _host.Report(timing.Report($"Overview cross-slide on {Monitor.Label}, UI thread ({_tiles.Count} windows)"));
+                _host.Report(timing.Report($"Overview cross-slide on {Monitor.Label}, UI thread ({_tiles.Count} windows)") + _crossSlideDrawNote);
             }
 
             _crossSlideTiming = null;
@@ -662,6 +678,9 @@ internal sealed partial class MonitorOverview
 
         /// <summary>Gets or sets the wait for the shown windows to paint; <see langword="null"/> once it is over.</summary>
         public PaintGate? Gate { get; set; } = gate;
+
+        /// <summary>Gets or sets what the wait for the windows to draw came to, for the log.</summary>
+        public string DrawNote { get; set; } = string.Empty;
 
         public double TaskbarFrom { get; } = taskbarFrom;
 

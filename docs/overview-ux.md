@@ -407,9 +407,12 @@ All durations halve to fades if Windows "Animation effects" is off.
   - A window shown moments ago may not have painted yet, as with the slide (design §6.2). Its card picture
     stands in for it (drawn by WPF, moving on the same curve) until its live preview has content, using the slide's
     rule for that wait (one shared rule, `PaintWait`: the switch has landed, then two frames and 30 ms; cut short
-    150 ms after the switch, and the landing given up on after 250 ms). Its preview then joins the motion where it
-    is, on the motion thread, and the picture goes a frame later. A window whose preview still has no content keeps
-    its picture to the end.
+    150 ms after the switch, and the landing given up on after 250 ms). The wait also lasts while a window still looks
+    undrawn: only its background, or its title bar, where its card picture had content (`WindowDetail`, design §6.2;
+    each window draws its picture on request, `PrintWindow`, on a thread of its own so the zoom doesn't stutter), up
+    to 300 ms after the switch. Its preview then joins the motion where it is, on the motion thread, and the picture
+    goes a frame later. A window whose preview still has no content keeps its picture to the end. The cross-slide's
+    arriving tiles wait the same way. The log line says how long it waited, or names the windows it gave up on.
   - Minimized windows aren't part of the zoom (they stay minimized). Pinned windows are on every desktop, so they
     grow back to their real place from their tiles, as in Close.
   - The old desktop's tiles are taken off their live previews (their windows are being hidden) and sink and fade as
@@ -452,7 +455,8 @@ All durations halve to fades if Windows "Animation effects" is off.
   work on the UI thread can't make them stutter. After the switch, that thread waits for it to land (hiding and
   showing are asynchronous: each app does it when it gets to it, so until every hidden window is gone and every shown
   one visible, the screen still mixes the two desktops; at most 250 ms, for apps that aren't responding), then at least
-  two more frames and 30 ms for the new desktop's windows to paint, captures it (the covers are left out of captures
+  two more frames and 30 ms for the new desktop's windows to paint, captures it, again while a window it showed still
+  looks undrawn, up to 300 ms after the switch (design §6.2) (the covers are left out of captures
   for their whole life: changing that mid-slide can make a window blink; the indicators until then), and puts that
   picture beside the old one, just under it, clipped the same way; both then move together, and the new picture then
   fades out over the real desktop (100 ms) so any difference dissolves instead of popping. Windows' own show/hide fade
