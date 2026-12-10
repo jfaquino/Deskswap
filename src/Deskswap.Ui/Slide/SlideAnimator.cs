@@ -24,7 +24,8 @@ public sealed record SlideCover(ScreenImage Image, SlideDirection Direction, Scr
 /// <param name="WorkMs">How long it took there to put the covers on screen, in ms.</param>
 /// <param name="Prepared">How many covers were made ahead, while the pictures were taken (<see cref="SlideAnimator.Prepare"/>).</param>
 /// <param name="Created">How many covers had to be made then.</param>
-public readonly record struct CoverCost(double QueuedMs, double WorkMs, int Prepared, int Created);
+/// <param name="OnScreenMs">How long the caller then waited for the compositor to put them on screen, in ms.</param>
+public readonly record struct CoverCost(double QueuedMs, double WorkMs, int Prepared, int Created, double OnScreenMs = 0);
 
 /// <summary>A cover about to be needed, to get ready while its picture is taken.</summary>
 /// <param name="Area">The area it will cover: the picture's.</param>
@@ -77,6 +78,15 @@ public sealed class SlideAnimator : IDisposable
 
     /// <summary>A cover whose switch hasn't started by then is removed (e.g. the switch failed after covering).</summary>
     private const double MaxCoveredMs = 1000;
+
+    /// <summary>
+    /// How many frames the compositor gets to put the covers on screen before the switch goes on under them. Painted and
+    /// made opaque, a cover can still reach the screen a few frames later, while the windows the switch hides vanish at
+    /// once: the screen showed the wallpaper in between in 33 of 44 switches made at once, 9 of 44 after one frame, 2 of
+    /// 80 after two (both after the screen sat still for seconds), 0 of 60 after three
+    /// (<c>tools/Deskswap.CaptureBench coverup</c>).
+    /// </summary>
+    private const int FramesToCover = 3;
 
     /// <summary>How long the new desktop's picture takes to dissolve into the real desktop once it is in place.</summary>
     private const double SettleMs = 100;
@@ -260,13 +270,24 @@ public sealed class SlideAnimator : IDisposable
             UpdateAwaitingCapture();
             finished = Stopwatch.GetTimestamp();
         });
+        // Not on the slide thread: it moves pictures of slides still running meanwhile.
+        long waited = Stopwatch.GetTimestamp();
+        if (done && shown > 0)
+        {
+            for (int i = 0; i < FramesToCover; i++)
+            {
+                ScreenCapture.WaitForCompositor();
+            }
+        }
+
         LastCoverCost = started == 0 || finished == 0
             ? default
             : new CoverCost(
                 Stopwatch.GetElapsedTime(asked, started).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds,
                 prepared,
-                created);
+                created,
+                Stopwatch.GetElapsedTime(waited).TotalMilliseconds);
         return done ? shown : 0;
     }
 

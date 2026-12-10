@@ -245,7 +245,12 @@ low-level keyboard hook.
   them half drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment
   as the slide passes over them, or show a stale or black picture in it (§13).
   - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
-    taskbar stays put). The switch then happens underneath at full speed, with Windows' own show/hide fade turned
+    taskbar stays put). The switch waits three compositor frames for the covers to reach the screen: painted and made
+    opaque, a cover can show up a few frames late, while the windows the switch hides vanish at once and the ones
+    it shows haven't drawn yet, so the wallpaper flashed in between (the owner saw it; in 33 of 44 test switches made
+    at once, 9 of 44 after one frame, 2 of 80 after two, mostly after the screen sat still for seconds, 0 of 60 after
+    three: `tools/Deskswap.CaptureBench coverup`). The log's "for the
+    screen to show it" is that wait. The switch then happens underneath at full speed, with Windows' own show/hide fade turned
     off for the windows it hides and shows (turned back on right after), or the next step would catch them half
     faded. Once it has landed (every hidden window gone, every shown one visible: apps do this asynchronously) and
     the new desktop's windows have had a couple of frames to paint, it is captured from under the cover and both
@@ -256,18 +261,21 @@ low-level keyboard hook.
     real desktop between the old and the new desktop's pictures (3 slides in 30 with the thread held up 4 ms,
     `tools/Deskswap.CaptureBench seams`); they move last first, so such a frame shows them overlapping by a few pixels
     instead (0 in 30). The slide's log line says in how many frames moving the pictures was held up.
-  - A window that hasn't drawn since it was shown again would be caught blank in the new desktop's picture, slide in
-    blank and then pop. WhatsApp (WinUI 3 hosting WebView2) was seen white in it a few times after its desktop had been
-    away a few minutes. It isn't waited for: it couldn't be reproduced with windows of our own. An Edge app window and
+  - A window that hasn't drawn since it was shown again is caught blank in the new desktop's picture, slides in
+    blank and then fades into its real content. WhatsApp (WinUI 3 hosting WebView2) was seen white in it a few times
+    after its desktop had been away a few minutes; saving the pictures on the owner's machine showed Chrome's page
+    area, Explorer and Claude caught dark, and one window white, often (60–80 ms after the switch, drawn by 400 ms).
+    It isn't waited for yet (open). It couldn't be reproduced with windows of our own: an Edge app window and
     a WebView2 page in a WinForms window, hidden 1 s to 10 min as a switch hides them and shown again with the fade
     off, both drew on their first frame on screen, 22–41 ms after the show, well before the slide captures (about
     75 ms; `tools/Deskswap.CaptureBench unhide`). The slide's log line names any window the switch showed that is
-    one plain color in the new desktop's picture ("Plain in it, maybe not drawn yet: WhatsApp.Root (#FFFFFF)"); if
-    that confirms it, the capture could be taken again a frame or two later while such a window stays plain (input
-    isn't delayed by that, only the slide's start). If the new desktop can't be captured, the old picture slides off on its own, uncovering
+    one plain color in the new desktop's picture ("Plain in it, maybe not drawn yet: WhatsApp.Root (#FFFFFF)"); it
+    misses a window drawn in part (Chrome's toolbar drew before its page). The way to fix it: take the picture again
+    a little later while a window the switch showed still looks unlike its picture from when it was hidden, up to a
+    limit (input isn't delayed by that, only the slide's start). If the new desktop can't be captured, the old picture slides off on its own, uncovering
     it. A swap needs no capture after the switch: its two pictures are the desktops that move. The indicator pill
     appears with the switch, above the slide.
-  - It never delays input, and the switch only by taking that picture (the same capture the overview's desktop cards
+  - It never delays input, and the switch only by taking that picture and the three frames for the covers to show (the same capture the overview's desktop cards
     use, §12). Slides never queue. A shortcut that switches the same monitor the same way again while it slides
     (pressed repeatedly or held) carries it on: the next desktop joins the end of the moving row and the slide
     continues from where it is, at speed, to the new desktop; a desktop passed before its picture was taken is
@@ -543,7 +551,9 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 - [ ] Full-screen apps and games. Don't break exclusive full screen.
 - [ ] A slide whose thread is held up never shows the desktop between its pictures (`CaptureBench seams`).
 - [ ] A WebView2 app (WhatsApp) whose desktop was away for minutes isn't blank in the slide's picture of it (open: seen
-  by the owner, not reproduced with test windows; the slide's log line names windows plain in its picture, §6.2).
+  by the owner, and Chrome, Explorer and Claude caught dark; not reproduced with test windows; §6.2).
+- [ ] Switching after the screen sat still for a while never flashes the wallpaper before the slide (`CaptureBench
+  coverup`).
 - [ ] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
 - [ ] Deskswap killed with windows hidden. The watchdog restores them; so does a restart.
 - [ ] Reboot. Layout restores within the restore period; a new window afterwards stays where it opened.

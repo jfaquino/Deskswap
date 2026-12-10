@@ -105,6 +105,13 @@ internal static class Program
             Console.WriteLine();
         }
 
+        if (mode is "coverup" && OperatingSystem.IsWindowsVersionAtLeast(8))
+        {
+            Console.WriteLine("A switch under its cover: does the screen show the wallpaper before the cover is up?");
+            CoverUpBench.Run(monitors[^1], n);
+            Console.WriteLine();
+        }
+
         if (mode is "unhide")
         {
             Console.WriteLine("A Chromium window hidden for a while, shown again: what its first frames show (ms after the show):");
