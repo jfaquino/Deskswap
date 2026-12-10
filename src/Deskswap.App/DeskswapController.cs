@@ -505,6 +505,7 @@ internal sealed partial class DeskswapController : IDisposable
         }
 
         Apply(changes, slideFrom);
+        LogOwnedChanges(_applier.ReconcileOwned());
         var handles = observed.Select(w => w.Id.Handle).ToHashSet();
         if (IsOverviewOpen && changes == PoolChanges.None && (_overviewStale || !handles.SetEquals(_knownHandles)))
         {
@@ -615,6 +616,24 @@ internal sealed partial class DeskswapController : IDisposable
     }
 
     /// <summary>The windows' titles, for the log: "a | b | c".</summary>
+    private static void LogOwnedChanges(OwnedWindowChanges changes)
+    {
+        if (changes.Hide.Count > 0)
+        {
+            Log.Info($"Owned windows on screen while their owner is hidden; hidden with it: {Titles(changes.Hide)}.");
+        }
+
+        if (changes.Show.Count > 0)
+        {
+            Log.Info($"Owned windows whose owner came back without them; shown: {Titles(changes.Show)}.");
+        }
+
+        if (changes.LeftAlone.Count > 0)
+        {
+            Log.Info($"Owned windows their app keeps showing while their owner is hidden; left on screen: {Titles(changes.LeftAlone)}.");
+        }
+    }
+
     private static string Titles(IEnumerable<WindowId> windows) =>
         string.Join(" | ", windows.Select(w => WindowInspector.GetTitle((nint)w.Handle) is { Length: > 0 } title ? title : $"#{w.Handle:X}"));
 

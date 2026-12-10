@@ -149,7 +149,9 @@ internal sealed partial class DeskswapController
             return;
         }
 
-        foreach (var window in changes.Hide.Concat(changes.Show))
+        // Their dialogs too: they leave and come back with them (design §7).
+        var windows = changes.Hide.Concat(changes.Show).ToList();
+        foreach (var window in windows.Concat(_applier.OwnedWindowsOf(windows)))
         {
             if (WindowOperations.SetTransitionsDisabled(window, disabled: true))
             {
