@@ -1317,6 +1317,16 @@ internal sealed partial class MonitorOverview : Window
         }
 
         tile.Current = current;
+        if (tile.FadingOnMotionThread)
+        {
+            // Its preview was fading in, in place: the UI thread finishes the fade from where it got to.
+            tile.FadingOnMotionThread = false;
+            double faded = Math.Max(0, OverviewMotion.PreviewFadeInMs - remaining);
+            tile.RevealStart = Stopwatch.GetTimestamp() - (long)(faded * Stopwatch.Frequency / 1000);
+            tile.RevealOpacity = OverviewMotion.Decelerate(faded / OverviewMotion.PreviewFadeInMs);
+            EnsureRendering();
+        }
+
         if (resume)
         {
             tile.From = current;
@@ -1365,7 +1375,10 @@ internal sealed partial class MonitorOverview : Window
     }
 
     private static byte PreviewOpacity(Tile tile) =>
-        (byte)Math.Round((tile.Model.IsMinimized ? MinimizedOpacity : 255) * Math.Clamp(tile.RevealOpacity, 0, 1));
+        (byte)Math.Round(FullOpacity(tile) * Math.Clamp(tile.RevealOpacity, 0, 1));
+
+    /// <summary>A tile's preview opacity once it has faded in.</summary>
+    private static byte FullOpacity(Tile tile) => tile.Model.IsMinimized ? MinimizedOpacity : (byte)255;
 
     private void EnsureRendering()
     {
@@ -1712,5 +1725,11 @@ internal sealed partial class MonitorOverview : Window
 
         /// <summary>Gets or sets when its preview started fading in; 0 until the next frame drawn.</summary>
         public long RevealStart { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether its preview fades in on the motion thread (it is <see cref="Moving"/>
+        /// then, in place); taken back, the UI thread finishes the fade.
+        /// </summary>
+        public bool FadingOnMotionThread { get; set; }
     }
 }

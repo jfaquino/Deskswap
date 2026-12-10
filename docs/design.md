@@ -570,6 +570,17 @@ a `schemaVersion`.
   failed, none, or deferred until the windows before it in taskbar order are shown) + forget"). To measure with
   the slide off before the settings window exists, start Deskswap with the environment variable
   `DESKSWAP_SLIDE_ANIMATION=off`.
+- **The overview's animations run at the screen's rate.** WPF raises `CompositionTarget.Rendering` at the screen's
+  rate only while each frame has something for WPF to draw; otherwise on a timer of about 60 Hz, unevenly
+  (`tools/Deskswap.CaptureBench pace`: 15.4 ms on a 120 Hz screen). So the overview moves and fades live previews
+  only on its preview thread, paced by the compositor (overview-ux.md §9). The cross-slide (switching by shortcut
+  with the overview open) logged 20–27 % late frames on every switch, on both the owner's 120 Hz and 59.94 Hz
+  monitors, from two causes: its live previews' fade-in ran from `Rendering` (half rate, gaps up to 30 ms), and the
+  watch for undrawn windows (§6.2) had the compositor draw each new window (`PrintWindow`) about 50 ms in, which cost
+  a frame. Now the fade runs on the preview thread and the watch starts once the slide stops moving (its time limit
+  unchanged): 0 late frames in 30 cross-slides with 2 windows a desktop, 2 in 24 with 6 (`CaptureBench overview`,
+  Deskswap's own overview with test windows, on the owner's machine). The cross-slide's log line now covers its
+  motion only; its fade is a "Preview motion" line.
 - Hook callbacks only enqueue work. All processing happens on the UI thread, except for the show chain's thread
   (§3.3), which only posts a switch's remaining shows and focuses its window; its hook does that and returns.
 
@@ -598,6 +609,8 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
   preview in the overview's zoom or cross-slide.
 - [ ] Switching after the screen sat still for a while never flashes the wallpaper before the slide (`CaptureBench
   coverup`).
+- [ ] Switching by shortcut with the overview open: the cross-slide logs 0–1 late frames, on a 120 Hz and a 60 Hz
+  monitor, and the arriving previews fade in smoothly (`CaptureBench overview`; a "Preview motion" line with 0 late).
 - [ ] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
 - [ ] Deskswap killed with windows hidden. The watchdog restores them; so does a restart.
 - [ ] Reboot. Layout restores within the restore period; a new window afterwards stays where it opened.

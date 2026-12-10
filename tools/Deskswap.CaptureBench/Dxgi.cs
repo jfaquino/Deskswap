@@ -80,6 +80,25 @@ internal sealed unsafe class Duplication : IDisposable
     /// </summary>
     public string LastSplit { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Waits for the next update of the monitor's picture and returns when something was last drawn to it (a
+    /// <see cref="Stopwatch"/> timestamp); 0 on a timeout or an update of the pointer only.
+    /// </summary>
+    public long NextPresent(uint timeoutMs)
+    {
+        try
+        {
+            _duplication.AcquireNextFrame(timeoutMs, out var info, out var resource);
+            Marshal.ReleaseComObject(resource);
+            _duplication.ReleaseFrame();
+            return info.LastPresentTime;
+        }
+        catch (COMException ex) when (ex.HResult == unchecked((int)0x887A0027))
+        {
+            return 0; // DXGI_ERROR_WAIT_TIMEOUT: nothing new on screen.
+        }
+    }
+
     public bool Capture(ScreenRect area, uint* target, uint timeoutMs, out bool newFrame)
     {
         newFrame = false;

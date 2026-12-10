@@ -46,11 +46,14 @@ internal sealed class ThumbnailAnimator : IDisposable
     /// way (it is placed where the motion is now); 0 to start at the next frame.
     /// </param>
     /// <param name="fadeIn">Fade in from transparent over the motion (a crossfade), rather than keep its opacity.</param>
-    public void Start(WindowThumbnail thumbnail, Rect from, Rect to, double durationMs, bool easeIn, byte opacity, Action finished, long startAt = 0, bool fadeIn = false)
+    /// <param name="fadeCurve">
+    /// How the fade-in goes over time (time and result from 0 to 1); <see langword="null"/> for an even fade.
+    /// </param>
+    public void Start(WindowThumbnail thumbnail, Rect from, Rect to, double durationMs, bool easeIn, byte opacity, Action finished, long startAt = 0, bool fadeIn = false, Func<double, double>? fadeCurve = null)
     {
         lock (_gate)
         {
-            _motions[thumbnail] = new Motion(from, to, durationMs, easeIn, opacity, finished) { Current = from, Start = startAt, FadeIn = fadeIn };
+            _motions[thumbnail] = new Motion(from, to, durationMs, easeIn, opacity, finished) { Current = from, Start = startAt, FadeIn = fadeIn, FadeCurve = fadeCurve };
         }
 
         EnsureThread();
@@ -163,7 +166,7 @@ internal sealed class ThumbnailAnimator : IDisposable
                     motion.Current = Lerp(motion.From, motion.To, eased);
                     try
                     {
-                        thumbnail.Update(ToScreenRect(motion.Current), motion.FadeIn ? (byte)Math.Round(motion.Opacity * t) : motion.Opacity);
+                        thumbnail.Update(ToScreenRect(motion.Current), motion.FadeIn ? (byte)Math.Round(motion.Opacity * (motion.FadeCurve?.Invoke(t) ?? t)) : motion.Opacity);
                     }
                     catch (ObjectDisposedException)
                     {
@@ -233,6 +236,8 @@ internal sealed class ThumbnailAnimator : IDisposable
         public long Start { get; set; }
 
         public bool FadeIn { get; init; }
+
+        public Func<double, double>? FadeCurve { get; init; }
     }
 }
 

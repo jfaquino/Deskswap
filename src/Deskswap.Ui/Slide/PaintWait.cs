@@ -78,8 +78,14 @@ internal sealed class PaintGate(SwitchLanding landing, long startedAt, IReadOnly
 
     /// <summary>Checks the wait at a frame; call once per frame drawn (a second call for the same frame counts once).</summary>
     /// <param name="now">The frame's <see cref="Stopwatch"/> timestamp.</param>
+    /// <param name="mayWatch">
+    /// Whether the watch for undrawn windows may start now. Each of its rounds has the compositor draw every window it
+    /// checks (<see cref="DrawWatch"/>), which costs the screen a frame; a caller that can't show the windows before
+    /// some motion ends holds it off until then, so that frame falls where nothing moves. Its time limit still counts
+    /// from the switch.
+    /// </param>
     /// <returns><see langword="true"/> once the new windows have had their time to paint; it stays open from then on.</returns>
-    public bool IsOpen(long now)
+    public bool IsOpen(long now, bool mayWatch = true)
     {
         if (_open || now == _lastFrame)
         {
@@ -96,8 +102,12 @@ internal sealed class PaintGate(SwitchLanding landing, long startedAt, IReadOnly
         if (_open && drawnBefore is { Count: > 0 })
         {
             // Only now: before the switch has landed a window may not be on screen yet, and isn't drawn for that.
-            _watch ??= new DrawWatch(drawnBefore, startedAt);
-            _open = _watch.IsOver;
+            if (_watch is null && mayWatch)
+            {
+                _watch = new DrawWatch(drawnBefore, startedAt);
+            }
+
+            _open = _watch?.IsOver == true;
         }
 
         if (_landedAt != 0)
