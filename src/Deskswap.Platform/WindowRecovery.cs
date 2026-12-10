@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Deskswap.Core;
 
 namespace Deskswap.Platform;
 
@@ -21,8 +22,19 @@ public static class WindowRecovery
             .ToList();
 
         // On top, so the user actually sees them come back. No order was recorded by this process; the current
-        // z-order of hidden windows is the best guess.
-        int restored = WindowOperations.ShowStacked(WindowOperations.TopMostFirst(hidden).Reverse());
+        // z-order of hidden windows is the best guess, with owned windows (dialogs) above their owner (design §7).
+        var ownerOf = new Dictionary<WindowId, WindowId>();
+        foreach (var window in hidden)
+        {
+            nint owner = WindowInspector.RootOwnerOf((nint)window.Handle);
+            if (owner != 0 && WindowInspector.TryGetId(owner, out var id, startTimes))
+            {
+                ownerOf[window] = id;
+            }
+        }
+
+        var bottomMostFirst = OwnedWindows.StackAboveOwners([.. WindowOperations.TopMostFirst(hidden).Reverse()], ownerOf);
+        int restored = WindowOperations.ShowStacked(bottomMostFirst);
         journal.Clear();
         return restored;
     }

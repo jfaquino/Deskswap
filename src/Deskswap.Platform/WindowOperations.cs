@@ -140,9 +140,10 @@ public static class WindowOperations
     {
         var target = new HWND(window);
 
-        // On top without waiting for its app; becoming the foreground window raises it too, but only if allowed.
+        // On top without waiting for its app; becoming the foreground window raises it too, but only if allowed. Its owned
+        // windows (dialogs) and owner come along, so a dialog stays above the window it belongs to (design §7).
         PInvoke.SetWindowPos(target, HWND.Null, 0, 0, 0, 0, SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
-            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+            | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
         // Its return value says whether Windows allowed it. Don't check GetForegroundWindow afterwards: for another
         // process's window it only changes once that app handles the activation, so it would still show the old one.
         if (PInvoke.SetForegroundWindow(target))

@@ -5,6 +5,7 @@
 EnumWindows
 IsWindow
 IsWindowVisible
+IsWindowEnabled
 IsIconic
 IsZoomed
 GetWindow
@@ -139,6 +140,7 @@ StretchDIBits
 RegisterClassEx
 CreateWindowEx
 DestroyWindow
+EnableWindow
 DefWindowProc
 PeekMessage
 TranslateMessage

@@ -37,6 +37,8 @@ public sealed class ShowChain : IDisposable
     private ShowSequence? _sequence;
     private Dictionary<WindowId, nint> _anchors = [];
     private WindowId? _focusAfter;
+    private WindowId? _focusWindow;
+    private Dictionary<WindowId, IReadOnlyList<(WindowId Window, nint InsertAfter)>> _owned = [];
     private FocusResult? _focus;
     private long _startedAt;
     private WindowId? _lastPosted;
@@ -76,10 +78,23 @@ public sealed class ShowChain : IDisposable
     /// A sequence still running is cut short first (see <see cref="Finish"/>).
     /// </summary>
     /// <param name="inTaskbarOrder">The windows, first button first, each with the window to go below (0: the top).</param>
-    /// <param name="focusAfter">The window to focus right after its show is asked for, if any.</param>
+    /// <param name="focusAfter">The window after whose show focus is set, if any.</param>
     /// <param name="limit">The longest wait for one window before the next is asked for.</param>
+    /// <param name="owned">
+    /// The owned windows that come back with each window (design §7), each with the window to go below: asked for right
+    /// after their owner, and not waited for (they have no taskbar button).
+    /// </param>
+    /// <param name="focus">
+    /// The window to focus then: <paramref name="focusAfter"/> itself, or the dialog it has open (a window with a modal
+    /// dialog takes no input). <see langword="null"/> for <paramref name="focusAfter"/>.
+    /// </param>
     /// <returns>How focusing went, if the window to focus was the first; otherwise <see langword="null"/>.</returns>
-    public FocusResult? Start(IReadOnlyList<(WindowId Window, nint InsertAfter)> inTaskbarOrder, WindowId? focusAfter, TimeSpan limit)
+    public FocusResult? Start(
+        IReadOnlyList<(WindowId Window, nint InsertAfter)> inTaskbarOrder,
+        WindowId? focusAfter,
+        TimeSpan limit,
+        IReadOnlyDictionary<WindowId, IReadOnlyList<(WindowId Window, nint InsertAfter)>>? owned = null,
+        WindowId? focus = null)
     {
         ArgumentNullException.ThrowIfNull(inTaskbarOrder);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -91,6 +106,8 @@ public sealed class ShowChain : IDisposable
             _anchors = inTaskbarOrder.ToDictionary(x => x.Window, x => x.InsertAfter);
             _order = [.. inTaskbarOrder.Select(x => x.Window)];
             _focusAfter = focusAfter;
+            _focusWindow = focus ?? focusAfter;
+            _owned = owned is null ? [] : owned.ToDictionary(x => x.Key, x => x.Value);
             _focus = null;
             _startedAt = Stopwatch.GetTimestamp();
             _lastPosted = null;
@@ -102,9 +119,9 @@ public sealed class ShowChain : IDisposable
             focusNow = AdvanceLocked();
         }
 
-        var focus = focusNow is { } window ? WindowOperations.Focus((nint)window.Handle) : (FocusResult?)null;
+        var result = focusNow is { } window ? WindowOperations.Focus((nint)window.Handle) : (FocusResult?)null;
         PInvoke.PostThreadMessage(_threadId, WakeMessage, 0, 0);
-        return focus;
+        return result;
     }
 
     /// <summary>
@@ -112,12 +129,15 @@ public sealed class ShowChain : IDisposable
     /// (those stay hidden). The window to focus, if not focused yet, isn't.
     /// </summary>
     /// <param name="except">The windows not to show.</param>
-    public void Finish(IEnumerable<WindowId> except)
+    /// <returns>
+    /// The owned windows that were to come back with the windows not shown: they stay hidden, with their owner.
+    /// </returns>
+    public IReadOnlyList<OwnedWindow> Finish(IEnumerable<WindowId> except)
     {
         ArgumentNullException.ThrowIfNull(except);
         lock (_lock)
         {
-            FinishLocked(except);
+            return FinishLocked(except);
         }
     }
 
@@ -128,6 +148,7 @@ public sealed class ShowChain : IDisposable
         {
             _sequence = null;
             _focusAfter = null;
+            _owned = [];
         }
     }
 
@@ -276,18 +297,28 @@ public sealed class ShowChain : IDisposable
             if (_focusAfter == next)
             {
                 _focusAfter = null;
-                focusNow = next;
+                focusNow = _focusWindow ?? next;
             }
         }
 
         return focusNow;
     }
 
-    private void FinishLocked(IEnumerable<WindowId> except)
+    private List<OwnedWindow> FinishLocked(IEnumerable<WindowId> except)
     {
         if (_sequence is not { } sequence)
         {
-            return;
+            return [];
+        }
+
+        // A window hidden again before its show was asked for keeps its owned windows hidden too.
+        var dropped = new List<OwnedWindow>();
+        foreach (var owner in except)
+        {
+            if (_owned.Remove(owner, out var owned))
+            {
+                dropped.AddRange(owned.Select(o => new OwnedWindow(o.Window, owner, IsVisible: false)));
+            }
         }
 
         sequence.Remove(except);
@@ -298,6 +329,8 @@ public sealed class ShowChain : IDisposable
 
         _sequence = null;
         _focusAfter = null;
+        _owned = [];
+        return dropped;
     }
 
     private void Post(WindowId window)
@@ -306,6 +339,16 @@ public sealed class ShowChain : IDisposable
         _posted.Add(window);
         _lastPosted = window;
         _lastPostedAt = Stopwatch.GetTimestamp();
+
+        // Its owned windows right after it, each below its own anchor, so they come back above it (design §7).
+        if (_owned.Remove(window, out var owned))
+        {
+            foreach (var (follower, anchor) in owned)
+            {
+                StackingAnchors.Post(follower, anchor);
+                _posted.Add(follower);
+            }
+        }
     }
 
     /// <summary>Whether a window asked for has shown, or never will (gone, or not responding); notes when.</summary>

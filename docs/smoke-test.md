@@ -181,7 +181,7 @@ needs to be away for at least 5 minutes.
 | Window handle reused | pass (unit tests) | (a) |
 | An app shows its own hidden window: activation switches | pass | (a), S1.12, S1.13 |
 | Minimized and maximized survive switches, swaps, travel | pass | S1.7 |
-| Owned dialogs and modal windows follow their owner | **fail** | S1.9, issue 1 |
+| Owned dialogs and modal windows follow their owner | **fail**; **pass** after #32 | S1.9, issue 1 |
 | Elevated windows stay visible, with a one-time tip | pass | S2.8 |
 | No ping-pong | pass | (a), S1.13 |
 | Moving the focused window keeps it focused and on top | pass | (a), S1.8 |
@@ -233,11 +233,23 @@ the right monitor, against 4–5 in §12. Worth a look when issue 4 is worked on
 - **The busy cursor over Chrome during a slide:** not visible to a script (the cursor isn't in captures).
 - **A window sliding in white:** 8 slides slid in a window the slide found undrawn (issue 5, log lines there).
 
+## Re-runs after the M3 fixes
+
+The three blocking issues were filed as #32 (issue 1), #33 (issue 2) and #34 (issue 3) and fixed one PR each. Each
+fix re-ran its lines here, on the same machine, from a Release build of its branch, driven by script as above, with
+the owner's real keys where focus matters.
+
+| Line | Issue | Result | Note |
+|---|---|---|---|
+| S1.9 | #32 | **pass** | 2026-12-10, owned-windows branch. Notepad on the left monitor with **File → Open**; `Win+Ctrl+→`: Notepad and the dialog hidden 300 ms later ("hide … (6 and 1 owned)"); `Win+Ctrl+←`: both back, the dialog above Notepad, "focus … deferred, its dialog". With the owner's real keys the dialog was the foreground window 120 ms after the switch ("focus direct") and `Esc` closed it. With injected keys Windows refuses the focus (as before) but the dialog still lands above Notepad. A dialog an app opens for a window on a hidden desktop was hidden about 40 ms later ("Owned windows on screen while their owner is hidden; hidden with it: …") and came back above its owner. The switch's own cost for the owned windows: 0.1–0.3 ms ("owned" in the switch line; 4.6 ms on the first switch after start). Unit tests: `OwnedWindowsTests` (15), `ChangeApplierOwnedTests` (6). |
+
 ## Issues found
 
 Drafts, not filed. Severity: **blocks closing M3**, **fix soon**, or **polish**.
 
 ### Issue 1: Owned dialogs stay on screen when their owner's desktop is hidden
+
+Filed as #32; fixed (see "Re-runs after the M3 fixes").
 
 Severity: **blocks closing M3** (§13 "Owned dialogs and modal windows follow their owner").
 

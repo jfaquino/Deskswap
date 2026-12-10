@@ -64,6 +64,71 @@ public sealed class WindowInspector
     /// <returns><see langword="true"/> if the window has the visible style.</returns>
     public static bool IsVisible(nint window) => PInvoke.IsWindowVisible(new HWND(window));
 
+    /// <summary>
+    /// Gets a value indicating whether a window accepts input. A window with a modal dialog open is disabled until the
+    /// dialog closes.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns><see langword="true"/> if the window is enabled.</returns>
+    public static bool IsEnabled(nint window) => PInvoke.IsWindowEnabled(new HWND(window));
+
+    /// <summary>Gets a value indicating whether a window is owned by another (a dialog, a tool palette, a bubble).</summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns><see langword="true"/> if it has an owner.</returns>
+    public static bool IsOwned(nint window) => PInvoke.GetWindow(new HWND(window), GET_WINDOW_CMD.GW_OWNER) != HWND.Null;
+
+    /// <summary>Gets the window at the top of a window's owner chain: the one Deskswap would manage.</summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns>The top-most owner; 0 if the window has no owner.</returns>
+    public static nint RootOwnerOf(nint window)
+    {
+        var owner = PInvoke.GetWindow(new HWND(window), GET_WINDOW_CMD.GW_OWNER);
+        for (int i = 0; i < 32 && owner != HWND.Null; i++)
+        {
+            var next = PInvoke.GetWindow(owner, GET_WINDOW_CMD.GW_OWNER);
+            if (next == HWND.Null)
+            {
+                break;
+            }
+
+            owner = next;
+        }
+
+        return ToNint(owner);
+    }
+
+    /// <summary>
+    /// Lists the owned top-level windows on screen (visible, not cloaked), with the window at the
+    /// top of each one's owner chain (design §7: owned windows follow their owner).
+    /// </summary>
+    /// <param name="owners">The owners of interest, by handle; others' owned windows are left out.</param>
+    /// <returns>Each owned window and its top-most owner, top-most first.</returns>
+    public static IReadOnlyList<(nint Window, nint Owner)> OwnedWindowsOnScreen(IReadOnlySet<nint> owners)
+    {
+        ArgumentNullException.ThrowIfNull(owners);
+        var result = new List<(nint, nint)>();
+        if (owners.Count == 0)
+        {
+            return result;
+        }
+
+        foreach (nint window in EnumerateTopLevel())
+        {
+            if (!IsVisible(window) || !IsOwned(window))
+            {
+                continue;
+            }
+
+            nint owner = RootOwnerOf(window);
+            if (owners.Contains(owner) && !IsCloaked(new HWND(window)))
+            {
+                result.Add((window, owner));
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>Gets a value indicating whether a window's app has stopped responding.</summary>
     /// <param name="window">The window handle.</param>
     /// <returns><see langword="true"/> if Windows considers the window hung.</returns>
@@ -260,7 +325,8 @@ public sealed class WindowInspector
 
         foreach (var id in hiddenByDeskswap)
         {
-            if (seen.Contains(id) || !IsAlive(id, startTimes))
+            // Owned windows hidden with their owner (design §7) aren't the pool's.
+            if (seen.Contains(id) || !IsAlive(id, startTimes) || IsOwned((nint)id.Handle))
             {
                 continue;
             }

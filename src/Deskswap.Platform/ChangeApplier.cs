@@ -42,6 +42,9 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <summary>Windows brought to the front while hidden (<see cref="Summon"/>) that haven't been shown yet.</summary>
     private readonly HashSet<WindowId> _summoned = [];
 
+    /// <summary>The owned windows Deskswap hid with their owner (design §7).</summary>
+    private readonly OwnedWindows _owned = new();
+
     /// <summary>How long a hide or show may take to land (both are asynchronous).</summary>
     private static readonly TimeSpan HideGracePeriod = TimeSpan.FromSeconds(1.5);
 
@@ -87,7 +90,9 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// </returns>
     public bool Summon(WindowId window)
     {
-        if (IsShowPending(window) || !_journal.Windows.Contains(window) || WindowInspector.IsVisible((nint)window.Handle))
+        // An owned window hidden with its owner has no taskbar button: it comes back with its owner, not on its own.
+        if (IsShowPending(window) || !_journal.Windows.Contains(window) || WindowInspector.IsVisible((nint)window.Handle)
+            || _owned.Contains(window) || WindowInspector.IsOwned((nint)window.Handle))
         {
             return false;
         }
@@ -202,35 +207,52 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         List<WindowId>? shown = null;
 
         // The last switch's shows not asked for yet are asked for now, all at once, below the anchors placed for them,
-        // except for the windows this switch hides again: those were never shown.
-        _chain.Finish(changes.Hide);
+        // except for the windows this switch hides again: those were never shown, nor were their owned windows.
+        _owned.Return(_chain.Finish(changes.Hide));
         _journal.Forget(_chain.TakePosted(), save: false);
+
+        // Owned windows (dialogs, bubbles) leave and come back with their owner (design §7): Windows doesn't hide them.
+        var comingOwned = _owned.TakeForShow(changes.Show);
+        var ownerOf = comingOwned.ToDictionary(o => o.Window, o => o.Owner);
         if (changes.Hide.Count > 0)
         {
+            var leavingOwned = _owned.HideWith(changes.Hide.ToHashSet(), OwnedOnScreen(changes.Hide));
+            var hiding = leavingOwned.Count == 0 ? changes.Hide : [.. changes.Hide, .. leavingOwned];
+            cost.OwnedHidden = leavingOwned.Count;
+            cost.OwnedMs = Lap(ref mark);
+
             // Write-ahead: the journal is on disk before any window disappears.
-            var entries = changes.Hide.Select(w => JournalEntry.For(w, WindowInspector.GetTitle((nint)w.Handle))).ToList();
+            var entries = hiding.Select(w => JournalEntry.For(w, WindowInspector.GetTitle((nint)w.Handle))).ToList();
             cost.TitlesMs = Lap(ref mark);
             _journal.Record(entries);
             cost.RecordMs = Lap(ref mark);
 
             // Record the stack, then hide bottom-most first so only the last (top-most) hide moves activation.
-            var bottomMostFirst = WindowOperations.TopMostFirst(changes.Hide).Reverse().ToList();
+            var bottomMostFirst = WindowOperations.TopMostFirst(hiding).Reverse().ToList();
             cost.OrderMs = Lap(ref mark);
 
             // An app with windows on both desktops keeps its button if one of its incoming windows shows first.
             shownFirst = ShowBeforeHides(changes);
             if (shownFirst.Count > 0)
             {
-                shown = InRecordedOrder(changes.Show);
+                shown = Stacked(changes.Show, comingOwned, ownerOf);
                 _anchors.Place(shown);
                 long at = Stopwatch.GetTimestamp();
+                var posted = new List<WindowId>();
                 foreach (var window in shownFirst)
                 {
                     _anchors.Post(window);
                     _shownAt[window] = at;
+                    posted.Add(window);
+                    foreach (var owned in comingOwned.Where(o => o.Owner == window))
+                    {
+                        _anchors.Post(owned.Window);
+                        _shownAt[owned.Window] = at;
+                        posted.Add(owned.Window);
+                    }
                 }
 
-                _journal.Forget(shownFirst, save: false); // Asked for: it lands even if Deskswap dies.
+                _journal.Forget(posted, save: false); // Asked for: it lands even if Deskswap dies.
                 cost.ShownFirstMs = Lap(ref mark);
             }
 
@@ -251,6 +273,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 
         // In taskbar order: each moved window gets a button at the end of the other monitor's taskbar.
         var taskbarOrder = _taskbar.Order(changes.Relocations.Select(r => r.Window));
+        var movingOwned = changes.Relocations.Count == 0 ? [] : OwnedOf(changes.Relocations.Select(r => r.Window), comingOwned);
         foreach (var relocation in changes.Relocations.OrderBy(r => IndexOf(taskbarOrder, r.Window)))
         {
             if (!layout.TryGet(relocation.To, out var to))
@@ -268,6 +291,16 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
                 cost.Relocated++;
             }
 
+            // Its owned windows go along, from wherever they are.
+            foreach (var owned in movingOwned.Where(o => o.Owner == relocation.Window).Select(o => o.Window))
+            {
+                var ownedFrom = relocation.From is not null ? from : layout.MonitorOf((nint)owned.Handle);
+                if (ownedFrom is not null && ownedFrom != to)
+                {
+                    WindowOperations.Relocate(owned, ownedFrom, to, layout.Primary);
+                }
+            }
+
             _taskbar.Moved(relocation.Window, relocation.To);
         }
 
@@ -280,7 +313,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             // waited for.
             if (shown is null)
             {
-                shown = InRecordedOrder(changes.Show);
+                shown = Stacked(changes.Show, comingOwned, ownerOf);
                 _anchors.Place(shown);
             }
 
@@ -290,31 +323,39 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
                 _shownAt[window] = now;
             }
 
-            _taskbar.SetVisible(shown, visible: true);
+            // The owned windows aren't asked for on their own: each comes right after its owner.
+            var owners = ownerOf.Count == 0 ? shown : [.. shown.Where(w => !ownerOf.ContainsKey(w))];
+            _taskbar.SetVisible(owners, visible: true);
 
             // The window in front is focused right after its show is asked for, as it would be with all at once.
             // A window brought to the front through its taskbar button comes back as a click on a button does: restored
             // if it was minimized, and focused.
-            var summoned = LastSummoned(shown);
+            var summoned = LastSummoned(owners);
             if (summoned is { } restore && WindowInspector.IsMinimized((nint)restore.Handle))
             {
                 WindowOperations.Restore((nint)restore.Handle);
             }
 
-            var focusAfter = changes.Focus is null ? null : summoned ?? TopMostNotMinimized(shown);
-            var chained = _taskbar.Order(shown.Except(shownFirst));
+            var focusAfter = changes.Focus is null ? null : summoned ?? TopMostNotMinimized(owners);
+            var focusWindow = focusAfter is { } focused ? FocusTargetOf(focused, shown, ownerOf) : (WindowId?)null;
+            cost.FocusedOwned = focusWindow != focusAfter;
+            var chained = _taskbar.Order(owners.Except(shownFirst));
             if (focusAfter is { } front && shownFirst.Contains(front))
             {
-                cost.Focus = WindowOperations.Focus((nint)front.Handle);
+                cost.Focus = WindowOperations.Focus((nint)focusWindow!.Value.Handle);
                 focusAfter = null;
             }
 
-            cost.Focus = _chain.Start([.. chained.Select(w => (w, _anchors.AnchorOf(w)))], focusAfter, ShowStepLimit) ?? cost.Focus;
+            var ownedPosts = comingOwned
+                .Where(o => !shownFirst.Contains(o.Owner))
+                .GroupBy(o => o.Owner)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<(WindowId, nint)>)[.. g.Select(o => (o.Window, _anchors.AnchorOf(o.Window)))]);
+            cost.Focus = _chain.Start([.. chained.Select(w => (w, _anchors.AnchorOf(w)))], focusAfter, ShowStepLimit, ownedPosts, focusWindow) ?? cost.Focus;
             cost.FocusDeferred = focusAfter is not null && cost.Focus is null;
             cost.ShownFirst = shownFirst;
             _journal.Forget(_chain.TakePosted(), save: false); // The file catches up in SaveJournal, after the switch.
             cost.ShowsMs = Lap(ref mark);
-            ForgetRanks(changes.Show);
+            ForgetRanks(shown);
             cost.ForgetMs = Lap(ref mark);
         }
 
@@ -350,7 +391,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         var hidden = _journal.Windows
             .Where(w => WindowInspector.IsAlive(w, startTimes) && !WindowInspector.IsVisible((nint)w.Handle))
             .ToList();
-        var bottomMostFirst = InRecordedOrder(hidden);
+        var bottomMostFirst = OwnedWindows.StackAboveOwners(InRecordedOrder(hidden), OwnersOf(hidden, startTimes));
         int shown = WindowOperations.ShowStacked(bottomMostFirst);
         _taskbar.Appended(bottomMostFirst); // Shown one by one, bottom-most first: their buttons came back in that order.
         _journal.Clear();
@@ -358,6 +399,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         _hiddenAt.Clear();
         _shownAt.Clear();
         _summoned.Clear();
+        _owned.Clear();
         return shown;
     }
 
@@ -423,6 +465,174 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         return result;
 
         TaskbarWindow Describe(WindowId window) => new(window, _appIds.Of(window), string.Empty);
+    }
+
+    /// <summary>
+    /// Keeps owned windows with their owner between switches (design §7): hides an owned window that appeared while its
+    /// owner is hidden (a dialog or toast opened late, or left on screen by its app), shows one whose owner came back
+    /// without it, and forgets those that closed. Call after every observation; nothing waits for another app.
+    /// </summary>
+    /// <returns>What was done, for the log.</returns>
+    public OwnedWindowChanges ReconcileOwned()
+    {
+        var startTimes = new Dictionary<uint, long>();
+        // Hidden by Deskswap and not coming back yet. A window its app showed again (design §5.4) is in the journal until
+        // its desktop is shown, but it is on screen: its owned windows stay with it.
+        var hiddenOwners = _journal.Windows
+            .Where(w => !_owned.Contains(w) && !IsShowPending(w) && (IsHidePending(w) || !WindowInspector.IsVisible((nint)w.Handle)))
+            .ToHashSet();
+        var observed = new List<OwnedWindow>();
+        if (hiddenOwners.Count > 0)
+        {
+            foreach (var window in OwnedOnScreen(hiddenOwners, startTimes))
+            {
+                observed.Add(window with { IsVisible = !IsHidePending(window.Window) });
+            }
+        }
+
+        foreach (var (window, owner) in _owned.Hidden)
+        {
+            if (WindowInspector.IsAlive(window, startTimes))
+            {
+                bool visible = WindowInspector.IsVisible((nint)window.Handle) && !IsHidePending(window);
+                observed.Add(new OwnedWindow(window, owner, visible));
+            }
+        }
+
+        var changes = _owned.Reconcile(observed, hiddenOwners);
+        if (changes.IsEmpty)
+        {
+            return changes;
+        }
+
+        if (changes.Hide.Count > 0)
+        {
+            // Write-ahead, as for any window Deskswap hides (design §8).
+            _journal.Record(changes.Hide.Select(w => JournalEntry.For(w, WindowInspector.GetTitle((nint)w.Handle))));
+            long now = Stopwatch.GetTimestamp();
+            foreach (var window in WindowOperations.TopMostFirst(changes.Hide).Reverse())
+            {
+                _stackRank[window] = ++_nextRank;
+                _hiddenAt[window] = now;
+                _shownAt.Remove(window);
+                WindowOperations.Hide(window);
+            }
+        }
+
+        if (changes.Show.Count > 0)
+        {
+            // Its owner is on screen already: on top, where a window its app shows would go.
+            long now = Stopwatch.GetTimestamp();
+            foreach (var window in InRecordedOrder(changes.Show))
+            {
+                StackingAnchors.Post(window, 0);
+                _shownAt[window] = now;
+            }
+        }
+
+        var shownOrGone = changes.Show.Concat(changes.Forget).Concat(changes.LeftAlone).ToList();
+        ForgetRanks(shownOrGone);
+        _journal.Forget(shownOrGone); // Written now: nothing else will write it soon.
+        return changes;
+    }
+
+    /// <summary>Gets the owned windows on screen of some windows, with their owner (design §7).</summary>
+    private static List<OwnedWindow> OwnedOnScreen(IEnumerable<WindowId> owners, Dictionary<uint, long>? startTimes = null)
+    {
+        var byHandle = new Dictionary<nint, WindowId>();
+        foreach (var owner in owners)
+        {
+            byHandle[(nint)owner.Handle] = owner;
+        }
+
+        startTimes ??= [];
+        var result = new List<OwnedWindow>();
+        foreach (var (window, owner) in WindowInspector.OwnedWindowsOnScreen(byHandle.Keys.ToHashSet()))
+        {
+            if (WindowInspector.TryGetId(window, out var id, startTimes))
+            {
+                result.Add(new OwnedWindow(id, byHandle[owner], IsVisible: true));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Gets the owned windows of some windows (design §7): those coming back with them, those still hidden with them, and
+    /// those on screen.
+    /// </summary>
+    /// <param name="owners">The windows.</param>
+    /// <param name="coming">The owned windows coming back with a switch's windows, taken already.</param>
+    /// <returns>Each owned window, with its owner.</returns>
+    private List<OwnedWindow> OwnedOf(IEnumerable<WindowId> owners, IReadOnlyList<OwnedWindow> coming)
+    {
+        var set = owners.ToHashSet();
+        return [.. coming.Where(o => set.Contains(o.Owner))
+            .Concat(_owned.Hidden.Where(pair => set.Contains(pair.Value)).Select(pair => new OwnedWindow(pair.Key, pair.Value, IsVisible: false)))
+            .Concat(OwnedOnScreen(set))
+            .DistinctBy(o => o.Window)];
+    }
+
+    /// <summary>
+    /// Gets the owned windows that leave or come back with some windows (design §7): those on screen, and those Deskswap
+    /// hid with them. For turning off Windows' fade along with theirs.
+    /// </summary>
+    /// <param name="owners">The windows.</param>
+    /// <returns>The owned windows.</returns>
+    public IReadOnlyList<WindowId> OwnedWindowsOf(IEnumerable<WindowId> owners)
+    {
+        ArgumentNullException.ThrowIfNull(owners);
+        return [.. OwnedOf(owners, []).Select(o => o.Window)];
+    }
+
+    /// <summary>
+    /// Gets the order to stack windows in when they are shown, bottom-most first, their owned windows coming back with
+    /// them each above its owner.
+    /// </summary>
+    private List<WindowId> Stacked(IReadOnlyList<WindowId> windows, IReadOnlyList<OwnedWindow> owned, IReadOnlyDictionary<WindowId, WindowId> ownerOf) =>
+        owned.Count == 0
+            ? InRecordedOrder(windows)
+            : [.. OwnedWindows.StackAboveOwners(InRecordedOrder(windows.Concat(owned.Select(o => o.Window))), ownerOf)];
+
+    /// <summary>
+    /// Gets the window to focus for a window coming back: the window itself, or, if it has a modal dialog open (it takes
+    /// no input then), the top-most of its owned windows coming back with it that takes input. Otherwise keys such as
+    /// <c>Esc</c> would go nowhere.
+    /// </summary>
+    private static WindowId FocusTargetOf(WindowId window, List<WindowId> bottomMostFirst, Dictionary<WindowId, WindowId> ownerOf)
+    {
+        if (ownerOf.Count == 0 || WindowInspector.IsEnabled((nint)window.Handle))
+        {
+            return window;
+        }
+
+        for (int i = bottomMostFirst.Count - 1; i >= 0; i--)
+        {
+            var candidate = bottomMostFirst[i];
+            if (ownerOf.TryGetValue(candidate, out var owner) && owner == window && WindowInspector.IsEnabled((nint)candidate.Handle))
+            {
+                return candidate;
+            }
+        }
+
+        return window;
+    }
+
+    /// <summary>Gets the owner of each owned window among some windows, from the windows themselves.</summary>
+    private static Dictionary<WindowId, WindowId> OwnersOf(IEnumerable<WindowId> windows, Dictionary<uint, long> startTimes)
+    {
+        var result = new Dictionary<WindowId, WindowId>();
+        foreach (var window in windows)
+        {
+            nint owner = WindowInspector.RootOwnerOf((nint)window.Handle);
+            if (owner != 0 && WindowInspector.TryGetId(owner, out var id, startTimes))
+            {
+                result[window] = id;
+            }
+        }
+
+        return result;
     }
 
     private void ForgetRanks(IEnumerable<WindowId> windows)
@@ -526,6 +736,18 @@ public sealed class ApplyCost
 
     /// <summary>Gets or sets the windows shown before the hides, so their apps' buttons stayed in place (design §9).</summary>
     public IReadOnlyList<WindowId> ShownFirst { get; set; } = [];
+
+    /// <summary>Gets or sets the time spent finding the owned windows to hide with their owner (design §7).</summary>
+    public double OwnedMs { get; set; }
+
+    /// <summary>Gets or sets how many owned windows were hidden with their owner (design §7).</summary>
+    public int OwnedHidden { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the window focused was a dialog of the desktop's top-most window, which
+    /// has it open (design §7).
+    /// </summary>
+    public bool FocusedOwned { get; set; }
 
     /// <summary>Gets or sets the time spent focusing the desktop's top-most window.</summary>
     public double FocusMs { get; set; }

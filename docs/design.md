@@ -60,7 +60,7 @@ leaves the others alone. Deskswap keeps **one shared pool of desktops**, and eac
 | **Swap** | Each monitor shows the other's desktop. Windows travel with their desktop (§3.5). |
 
 On every switch the incoming desktop's windows come back **in the stacking order they had**, and its top-most
-window gets focus. That is the window that was active when the desktop was left, so no separate "last active"
+window gets focus (or the dialog it has open, §7). That is the window that was active when the desktop was left, so no separate "last active"
 tracking is needed.
 
 A switch never waits for another app. Showing or moving another process's window synchronously waits until
@@ -356,7 +356,24 @@ Deskswap manages a window only if **all** of these hold:
   already excludes them. The documented `IVirtualDesktopManager.IsWindowOnCurrentVirtualDesktop` is a fallback,
   used only if testing shows gaps. Users should keep a single Windows desktop.
 
-Owned windows (dialogs, tool palettes) follow their owner automatically when the owner is hidden or shown.
+**Owned windows** (dialogs, modal or not, tool palettes, a browser's bubbles and toasts) aren't managed on their own:
+they belong to whatever desktop their owner (the window at the top of their owner chain) is on. Windows doesn't take
+them along: hiding a window leaves the windows it owns on screen (only minimizing hides them), so Deskswap does it
+(`OwnedWindows`):
+
+- **Leaving:** when a switch hides a window, its owned windows on screen are hidden with it, journaled first like any
+  window Deskswap hides (§8), and their stacking rank is recorded with the rest.
+- **Coming back:** they are shown with their owner, each right after it and below an anchor of its own (§3.3), so they
+  land above it. Windows keeps an owned window above its owner only when the owner moves, not when the owned window is
+  placed below it, so an owned window that would land below its owner (its owner was brought to the front, §5.4) goes
+  right above it instead. A window with a modal dialog open is disabled and takes no input, so focus goes to the dialog
+  (the top-most of its owned windows that takes input): `Esc` and `Enter` work at once.
+- **Appearing while the owner is hidden** (a dialog or toast opened late, or shown again by its app): hidden too, and
+  it comes back with its owner. One its app shows again more than 3 times while the owner stays hidden is left on
+  screen, so Deskswap and an app never take turns.
+- **The owner came back without a switch** (its app showed it, §5.4): its owned windows are shown on top.
+- Owned windows have no taskbar button, so they are never followed on their own (§5.4) and take no part in the taskbar
+  order (§9). They move with their owner to another monitor (§3.5).
 
 **Store (packaged) apps** such as Calculator and Sticky Notes are managed like any other app. Their window is an
 `ApplicationFrameWindow` of `ApplicationFrameHost.exe`, one host process for all of them. Hiding it works: it
@@ -381,7 +398,7 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
 
 ## 8. Safety: never lose a window
 
-1. **Write-ahead journal:** before hiding a window, record it (handle, pid, process start time, exe
+1. **Write-ahead journal:** before hiding a window (owned windows hidden with their owner included, §7), record it (handle, pid, process start time, exe
    path, title) in `journal.json`. The file is replaced in one step (temp file, then rename), so a reader
    never sees half of it. It is written through the OS file cache, not forced out to the disk: it only has
    to outlive Deskswap's process, and a write in the cache survives the process being killed. A forced flush
@@ -599,7 +616,7 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 - [x] Window handle reused by a new window after the old one closed. Never confuse the two.
 - [x] An app shows its own hidden window. Activation switches the desktop (§5.4).
 - [x] Minimized and maximized windows survive switches, swaps and travel.
-- [ ] Owned dialogs and modal windows follow their owner.
+- [x] Owned dialogs and modal windows follow their owner.
 - [x] Elevated windows stay visible, with a one-time tip.
 - [x] An app that re-shows itself right after being hidden doesn't make two desktops ping-pong.
 - [x] Moving the focused window to the next desktop keeps it focused and on top.
