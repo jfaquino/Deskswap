@@ -1280,6 +1280,11 @@ internal sealed partial class MonitorOverview : Window
 
         tile.Start = 0; // Set on the next frame drawn.
         tile.Animating = true;
+
+        // Drawn where it starts from now on: the next frame may come before this tile's first step (a switch made from
+        // inside a frame's Rendering), and a new tile was then drawn at the canvas's corner at its picture's own size,
+        // a miniature in the top left.
+        Apply(tile);
         EnsureRendering();
     }
 
