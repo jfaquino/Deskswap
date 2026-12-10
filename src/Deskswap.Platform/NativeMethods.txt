@@ -22,6 +22,7 @@ DWMWINDOWATTRIBUTE
 
 // Windows: operations
 ShowWindowAsync
+ShowWindow
 SetWindowPos
 GetWindowPlacement
 SetWindowPlacement

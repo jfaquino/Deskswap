@@ -51,6 +51,9 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <summary>The owned windows Deskswap hid with their owner (design §7).</summary>
     private readonly OwnedWindows _owned = new();
 
+    /// <summary>Where windows on screen were, so a monitor that comes back gets its windows back there (design §4).</summary>
+    private readonly WindowPlacements _placements = new();
+
     /// <summary>How long a hide or show may take to land (both are asynchronous).</summary>
     private static readonly TimeSpan HideGracePeriod = TimeSpan.FromSeconds(1.5);
 
@@ -156,6 +159,41 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <param name="window">The window.</param>
     /// <returns><see langword="true"/> while the summons is pending.</returns>
     public bool IsSummoned(WindowId window) => _summoned.Contains(window) && IsShowPending(window);
+
+    /// <summary>
+    /// Notes where the windows on screen are, so a monitor that is disconnected and comes back gets its windows back
+    /// there (design §4). Call it only while the displays are settled: once Windows starts rearranging them, what it
+    /// does isn't where the user left them.
+    /// </summary>
+    /// <param name="observed">Every window Deskswap knows, on screen or hidden.</param>
+    /// <param name="layout">The monitors.</param>
+    public void NotePlacements(IReadOnlyList<ObservedWindow> observed, MonitorLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(observed);
+        ArgumentNullException.ThrowIfNull(layout);
+        var onScreen = new List<(WindowId, MonitorId, WindowPlacement)>();
+        foreach (var window in observed)
+        {
+            if (window.IsVisible && WindowOperations.ReadPlacement((nint)window.Id.Handle, layout.Primary) is { } placement)
+            {
+                onScreen.Add((window.Id, window.Monitor, placement));
+            }
+        }
+
+        _placements.Observe(onScreen);
+        _placements.KeepOnly(observed.Select(w => w.Id).ToHashSet());
+    }
+
+    /// <summary>
+    /// Keeps where the windows of a monitor that is now gone were, before Windows moves or minimizes them (design §4).
+    /// Call it with the new monitors before applying the pool's changes for them.
+    /// </summary>
+    /// <param name="layout">The monitors now.</param>
+    public void MonitorsChanged(MonitorLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        _placements.MonitorsChanged(layout.Ids);
+    }
 
     /// <summary>
     /// Gets the windows to observe besides the eligible ones: those Deskswap hid, and those it asked to show whose app
@@ -330,10 +368,26 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             var from = relocation.From is { } known && layout.TryGet(known, out var origin)
                 ? origin
                 : layout.MonitorOf((nint)relocation.Window.Handle);
-            if (from is not null && from != to)
+            // Coming back with its monitor: where it was before the monitor went away, not minimized by Windows.
+            var before = relocation.From is null ? _placements.TakeParked(relocation.Window, relocation.To) : null;
+            bool? restored = before is { } placement ? WindowOperations.PutBack(relocation.Window, placement, to, layout) : null;
+            if (restored is { } unminimized)
             {
-                WindowOperations.Relocate(relocation.Window, from, to, layout.Primary);
-                cost.Relocated++;
+                cost.PutBack++;
+                cost.Unminimized += unminimized ? 1 : 0;
+            }
+            else
+            {
+                if (relocation.From is null)
+                {
+                    cost.NotPutBack.Add((relocation.Window, before is null ? "where it was not known" : "visible already"));
+                }
+
+                if (from is not null && from != to)
+                {
+                    WindowOperations.Relocate(relocation.Window, from, to, layout.Primary);
+                    cost.Relocated++;
+                }
             }
 
             // Its owned windows go along, from wherever they are.
@@ -757,6 +811,21 @@ public sealed class ApplyCost
 
     /// <summary>Gets or sets how many windows were moved to another monitor.</summary>
     public int Relocated { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many windows came back with their monitor and were put back where they were before it went
+    /// away (design §4).
+    /// </summary>
+    public int PutBack { get; set; }
+
+    /// <summary>Gets or sets how many of those Windows had minimized when their monitor went away.</summary>
+    public int Unminimized { get; set; }
+
+    /// <summary>
+    /// Gets the windows that came back with their desktop from wherever they were, and moved from there as windows that
+    /// travel are (design §3.5), with why they weren't put back where they were.
+    /// </summary>
+    public List<(WindowId Window, string Why)> NotPutBack { get; } = [];
 
     /// <summary>Gets or sets the time spent reading the titles of the windows to hide, for the journal.</summary>
     public double TitlesMs { get; set; }

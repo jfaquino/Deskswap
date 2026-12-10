@@ -107,8 +107,13 @@ the new monitor:
 - **Order** for "monitor k": left to right by position, then top to bottom.
 - **Disconnect:** Deskswap hides the windows of the desktop that monitor was showing. The desktop
   **stays in the pool** and Deskswap remembers which monitor showed it. Windows moves the windows of a
-  disconnected monitor elsewhere, so their position is treated as unknown: when the desktop is shown again,
-  its windows are moved from wherever they actually are (§3.5).
+  disconnected monitor elsewhere, or minimizes them ("Minimize windows when a monitor is disconnected", on by
+  default in Windows 11) with their restore position moved elsewhere. Either way their position on screen is no
+  longer where the user left them, and Windows doesn't put them back on reconnect: they are hidden by then.
+- **Where windows were:** while the displays are settled (not while they settle, nor in the 3 s hold below),
+  every reconcile notes where each window on screen is and how it is shown (normal, maximized or minimized). It
+  costs about 0.1 ms. When a monitor goes away, what was noted for its windows is kept, and nothing Windows does
+  to them afterwards is noted over it.
 - **Wait for displays to settle, then hold:** Windows changes the display arrangement in several steps
   (a reconnected monitor first appears with a temporary arrangement) and moves windows on its own while it
   does, both on disconnect and, with "remember window locations", on reconnect. Before every pass Deskswap
@@ -119,7 +124,12 @@ the new monitor:
   monitor than its desktop's is moved back instead of being treated as dragged by the user.
 - **Reconnect:** the monitor shows the desktop it showed before, if no other monitor is showing it.
   Otherwise it shows the lowest-numbered desktop not shown anywhere. If there is none, a desktop is
-  added (invariant 3).
+  added (invariant 3). A desktop that comes back on the same monitor gets its windows back **exactly where
+  they were**, as they were: a window Windows minimized is restored (without activation, just ahead of the rest
+  of its desktop), a maximized one is maximized there again, and one that was minimized stays minimized. A window
+  with nothing noted (it appeared while the displays were settling), or a desktop shown on another monitor, is
+  moved from wherever it actually is instead (§3.5). The log says how many were put back and names any that
+  weren't.
 - **Resolution, DPI or arrangement changes:** re-clamp the windows on affected desktops. No change of
   desktop assignment.
 - **Always:** if Deskswap loses track of a monitor, every window ever hidden for it must still be
@@ -615,7 +625,7 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 - [x] Next/previous skip desktops shown elsewhere and stop at the ends.
 - [x] Removing a shown desktop, an unshown one, and the last one allowed by invariant 3.
 - [x] Go to N when N doesn't exist.
-- [ ] Monitor unplugged while its desktop has windows. They stay hidden and recoverable, and come back on reconnect.
+- [x] Monitor unplugged while its desktop has windows. They stay hidden and recoverable, and come back on reconnect.
 - [x] Laptop dock/undock changes the monitor count and every `\\.\DISPLAYn` name.
 - [x] Window handle reused by a new window after the old one closed. Never confuse the two.
 - [x] An app shows its own hidden window. Activation switches the desktop (§5.4).

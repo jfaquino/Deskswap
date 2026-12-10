@@ -183,8 +183,7 @@ public static class WindowOperations
             return false;
         }
 
-        int dx = primary.WorkArea.Left - primary.Bounds.Left;
-        int dy = primary.WorkArea.Top - primary.Bounds.Top;
+        var (dx, dy) = WorkspaceOffset(primary);
         var normal = MonitorLayout.ToScreenRect(placement.rcNormalPosition).Offset(dx, dy);
         var moved = WindowGeometry.Relocate(normal, from.WorkArea, to.WorkArea).Offset(-dx, -dy);
 
@@ -205,6 +204,124 @@ public static class WindowOperations
         // maximized: same overhang around the work area, on the target monitor.
         return !maximized || MoveMaximized(hwnd, from, to);
     }
+
+    /// <summary>Reads where a window is and how it is shown.</summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="primary">The primary monitor (needed to convert placement coordinates).</param>
+    /// <returns>The placement, or <see langword="null"/> if the window is gone.</returns>
+    public static WindowPlacement? ReadPlacement(nint window, DisplayMonitor primary)
+    {
+        ArgumentNullException.ThrowIfNull(primary);
+        var hwnd = new HWND(window);
+        var placement = new WINDOWPLACEMENT { length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<WINDOWPLACEMENT>() };
+        if (!PInvoke.GetWindowPlacement(hwnd, ref placement))
+        {
+            return null;
+        }
+
+        var state = PInvoke.IsIconic(hwnd) ? WindowShowState.Minimized
+            : PInvoke.IsZoomed(hwnd) ? WindowShowState.Maximized
+            : WindowShowState.Normal;
+        ScreenRect bounds;
+        if (state == WindowShowState.Normal)
+        {
+            // Where it is, not its restore position: a snapped window is shown normally somewhere else than that.
+            if (!PInvoke.GetWindowRect(hwnd, out var rect))
+            {
+                return null;
+            }
+
+            bounds = MonitorLayout.ToScreenRect(rect);
+        }
+        else
+        {
+            var (dx, dy) = WorkspaceOffset(primary);
+            bounds = MonitorLayout.ToScreenRect(placement.rcNormalPosition).Offset(dx, dy);
+        }
+
+        return new WindowPlacement(bounds, state, (placement.flags & WINDOWPLACEMENT_FLAGS.WPF_RESTORETOMAXIMIZED) != 0);
+    }
+
+    /// <summary>
+    /// Puts a hidden window back as it was before its monitor was disconnected (design §4): where it was, and restored
+    /// if Windows minimized it when the monitor went away. It stays hidden unless it has to be restored: a minimized
+    /// window can't be restored without being shown, so it is shown now without being activated, ahead of the rest of
+    /// its desktop.
+    /// </summary>
+    /// <param name="window">The window, hidden.</param>
+    /// <param name="before">Where it was.</param>
+    /// <param name="to">The monitor it was on, back now.</param>
+    /// <param name="layout">The monitors now.</param>
+    /// <returns>
+    /// Whether it was restored from minimized, or <see langword="null"/> if it wasn't put back (it's visible or gone):
+    /// move it as any window that travels instead.
+    /// </returns>
+    public static bool? PutBack(WindowId window, WindowPlacement before, DisplayMonitor to, MonitorLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(layout);
+        var hwnd = new HWND((nint)window.Handle);
+        var placement = new WINDOWPLACEMENT { length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<WINDOWPLACEMENT>() };
+        if (PInvoke.IsWindowVisible(hwnd) || !PInvoke.GetWindowPlacement(hwnd, ref placement))
+        {
+            return null;
+        }
+
+        var now = PInvoke.IsIconic(hwnd) ? WindowShowState.Minimized
+            : PInvoke.IsZoomed(hwnd) ? WindowShowState.Maximized
+            : WindowShowState.Normal;
+        var repair = WindowPlacements.Repair(before, now);
+        var movedFrom = repair.MoveMaximized ? layout.MonitorOf(hwnd) : null;
+
+        var (dx, dy) = WorkspaceOffset(layout.Primary);
+        var bounds = before.Bounds.Offset(-dx, -dy);
+        placement.rcNormalPosition = new RECT(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+        placement.flags = before.IsMaximized
+            ? placement.flags | WINDOWPLACEMENT_FLAGS.WPF_RESTORETOMAXIMIZED
+            : placement.flags & ~WINDOWPLACEMENT_FLAGS.WPF_RESTORETOMAXIMIZED;
+        placement.showCmd = SHOW_WINDOW_CMD.SW_HIDE; // A hidden normal window moves there; nothing is shown.
+        if (!PInvoke.SetWindowPlacement(hwnd, in placement))
+        {
+            return null;
+        }
+
+        // Re-applying the restore position doesn't move a maximized window; move it while it stays maximized.
+        if (movedFrom is not null && movedFrom != to)
+        {
+            MoveMaximized(hwnd, movedFrom, to);
+        }
+
+        // Restored where its restore position now says, maximized again if it was.
+        if (repair.Unminimize)
+        {
+            PInvoke.ShowWindowAsync(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+        }
+
+        // A window shown normally is also moved exactly there: Windows nudges a restore position that overhangs the
+        // screen (a window flush with the left edge has its invisible border off it), and an app that keeps its own
+        // restore position (WinForms does) would put it elsewhere. Hidden, it stays hidden.
+        if (before.State == WindowShowState.Normal)
+        {
+            PInvoke.SetWindowPos(
+                hwnd,
+                HWND.Null,
+                before.Bounds.Left,
+                before.Bounds.Top,
+                before.Bounds.Width,
+                before.Bounds.Height,
+                SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER
+                    | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+        }
+
+        return repair.Unminimize;
+    }
+
+    /// <summary>
+    /// Gets the offset of workspace coordinates (used by window placements) from screen coordinates: the primary
+    /// monitor's taskbar, when it is on the top or left.
+    /// </summary>
+    private static (int Dx, int Dy) WorkspaceOffset(DisplayMonitor primary) =>
+        (primary.WorkArea.Left - primary.Bounds.Left, primary.WorkArea.Top - primary.Bounds.Top);
 
     private static bool MoveMaximized(HWND hwnd, DisplayMonitor from, DisplayMonitor to)
     {
