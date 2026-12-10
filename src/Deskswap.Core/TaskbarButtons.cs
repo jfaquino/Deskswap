@@ -31,8 +31,12 @@ public static class TaskbarButtons
     /// </summary>
     /// <param name="leftToRight">The taskbar's buttons, first first.</param>
     /// <param name="windows">The windows that may have a button there, in Deskswap's current order.</param>
+    /// <param name="hiddenApps">
+    /// Apps of windows Deskswap hid. Windows keeps a button for some hidden windows (Store apps' frames); such a button,
+    /// when no window here matches it, is left out rather than taken for an app whose ID can't be read.
+    /// </param>
     /// <returns>The windows in their buttons' order, and those without a button.</returns>
-    public static TaskbarArrangement Arrange(IReadOnlyList<TaskbarButton> leftToRight, IReadOnlyList<TaskbarWindow> windows)
+    public static TaskbarArrangement Arrange(IReadOnlyList<TaskbarButton> leftToRight, IReadOnlyList<TaskbarWindow> windows, IEnumerable<string>? hiddenApps = null)
     {
         ArgumentNullException.ThrowIfNull(leftToRight);
         ArgumentNullException.ThrowIfNull(windows);
@@ -54,6 +58,9 @@ public static class TaskbarButtons
                 byApp[window.AppId] = [window];
             }
         }
+
+        var hidden = new HashSet<string>(hiddenApps ?? [], StringComparer.OrdinalIgnoreCase);
+        leftToRight = [.. leftToRight.Where(b => byApp.ContainsKey(b.AppId) || !hidden.Contains(b.AppId))];
 
         // Some apps' IDs can't be read: one button and one app left over belong together.
         var leftOverButtons = leftToRight.Select(b => b.AppId).Where(id => !byApp.ContainsKey(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

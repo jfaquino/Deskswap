@@ -129,7 +129,8 @@ internal sealed partial class DeskswapController
         var visible = observed.Where(w => w.IsVisible && w.Monitor == monitor.Id).Select(w => w.Id).ToList();
         var inOrder = _applier.TaskbarOrderOf(visible);
         var windows = inOrder.Select(w => new TaskbarWindow(w, _appIds.Of(w), WindowInspector.GetTitle((nint)w.Handle))).ToList();
-        var arranged = TaskbarButtons.Arrange(reading.Buttons, windows);
+        var hiddenApps = observed.Where(w => !w.IsVisible).Select(w => _appIds.Of(w.Id)).OfType<string>();
+        var arranged = TaskbarButtons.Arrange(reading.Buttons, windows, hiddenApps);
         if (!NoteTaskbarFound(reading, visible.Count, monitor))
         {
             return;

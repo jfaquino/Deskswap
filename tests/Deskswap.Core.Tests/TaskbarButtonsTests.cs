@@ -56,6 +56,18 @@ public class TaskbarButtonsTests
     }
 
     [Fact]
+    public void A_button_Windows_kept_for_a_hidden_window_does_not_block_the_elimination()
+    {
+        var result = TaskbarButtons.Arrange(
+            [B("Calculator"), B("Telegram.TelegramDesktop"), B("Chrome")],
+            [T(1, "Chrome"), T(2, "C:\\Telegram\\Telegram.exe")],
+            hiddenApps: ["calculator"]);
+
+        Assert.Equal([W(2), W(1)], result.LeftToRight);
+        Assert.Equal("C:\\Telegram\\Telegram.exe", result.ByElimination);
+    }
+
+    [Fact]
     public void Uncombined_buttons_are_told_apart_by_their_windows_titles()
     {
         var result = TaskbarButtons.Arrange(

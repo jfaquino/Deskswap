@@ -353,7 +353,8 @@ Owned windows (dialogs, tool palettes) follow their owner automatically when the
       its app (`TaskbarButtons`): the window's AppUserModelID, else its package's (a Store app's frame: the hosted
       app's), else its executable's path, which is how the taskbar names apps without an ID (`AppIds`). One button
       and one app left without a match are matched to each other (an app can set an ID for its whole process that
-      no API can read). The matched windows then take, among themselves, the places they had, in the order read
+      no API can read). A button of an app whose windows Deskswap hid doesn't count: Windows keeps a button for a
+      hidden Store app's frame. The matched windows then take, among themselves, the places they had, in the order read
       (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
       Deskswap hid or showed windows); it is tried again, 3 times at most.
     - About 700 ms after a switch's last window has shown, its taskbar is read once more, only to log whether the
