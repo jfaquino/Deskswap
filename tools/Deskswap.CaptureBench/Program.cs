@@ -90,6 +90,13 @@ internal static class Program
             Console.WriteLine();
         }
 
+        if (mode is "taskbar-shared")
+        {
+            Console.WriteLine("An app with windows on both desktops, through Deskswap's ChangeApplier (design §9):");
+            TaskbarBench.RunShared(n);
+            Console.WriteLine();
+        }
+
         if (mode is "taskbar-read")
         {
             Console.WriteLine("Reading the taskbars' buttons through Deskswap's TaskbarReader (read only; touches no window):");

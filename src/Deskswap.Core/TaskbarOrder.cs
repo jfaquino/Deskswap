@@ -165,6 +165,17 @@ public sealed class TaskbarOrder
             .Select(x => x.Window)];
     }
 
+    /// <summary>Gets the monitor whose taskbar shows (or last showed) a window's button.</summary>
+    /// <param name="window">The window.</param>
+    /// <returns>The monitor, or <see langword="null"/> if the window isn't remembered.</returns>
+    public MonitorId? MonitorOf(WindowId window) => _entries.TryGetValue(window, out var entry) ? entry.Monitor : null;
+
+    /// <summary>Gets the windows visible on a monitor, as last seen, in their buttons' order.</summary>
+    /// <param name="monitor">The monitor.</param>
+    /// <returns>The windows, first button first.</returns>
+    public IReadOnlyList<WindowId> VisibleOn(MonitorId monitor) =>
+        [.. _entries.Where(e => e.Value.IsVisible && e.Value.Monitor == monitor).OrderBy(e => e.Value.Rank).Select(e => e.Key)];
+
     /// <summary>A window's place: higher ranks are further right.</summary>
     /// <param name="Rank">The place.</param>
     /// <param name="Monitor">The monitor whose taskbar shows the button (where the window was last seen visible).</param>

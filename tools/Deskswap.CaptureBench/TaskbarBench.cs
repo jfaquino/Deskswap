@@ -573,6 +573,121 @@ internal static unsafe class TaskbarBench
 
     private static string Format(List<int> buttons) => buttons.Count == 0 ? "(none)" : string.Join(' ', buttons);
 
+    /// <summary>
+    /// An app with a window on each of two desktops, and a window never hidden between buttons (design §9): switches
+    /// through Deskswap's own <see cref="ChangeApplier"/>, with and without keeping the shared app's button in place.
+    /// Desktop A: the shared app (button 0) and app 2; desktop B: the shared app and app 3; app 1 is never hidden. Both
+    /// desktops' order is 0 1 x. Without keeping, the shared app's button leaves and comes back after button 1.
+    /// </summary>
+    /// <param name="n">How many switches each way, per setting.</param>
+    public static void RunShared(int n)
+    {
+        ExceptionDispatchInfoHolder holder = new();
+        var thread = new Thread(() => holder.Capture(() => SharedOnSta(n)));
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        holder.Throw();
+    }
+
+    private static void SharedOnSta(int n)
+    {
+        // Apps without an ID of their own, each from its own executable: the IDs Deskswap reads are their paths.
+        Environment.SetEnvironmentVariable("DESKSWAP_BENCH_IMPLICIT", "1");
+        var children = new List<Process>();
+        try
+        {
+            var windows = new List<List<HWND>>();
+            for (int i = 0; i < 4; i++)
+            {
+                var info = new ProcessStartInfo(ChildPath(i))
+                {
+                    ArgumentList = { ChildMode, i.ToString(CultureInfo.InvariantCulture), "1" },
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                };
+                int count = i == 0 ? 2 : 1;
+                info.Environment["DESKSWAP_BENCH_CHILD_WINDOWS"] = count.ToString(CultureInfo.InvariantCulture);
+                var child = Process.Start(info)!;
+                children.Add(child);
+                windows.Add([.. Enumerable.Range(0, count).Select(_ => new HWND(nint.Parse(child.StandardOutput.ReadLine()!, CultureInfo.InvariantCulture)))]);
+                WaitForButtons(i + 1);
+            }
+
+            PInvoke.ShowWindow(windows[0][1], SHOW_WINDOW_CMD.SW_HIDE);
+            PInvoke.ShowWindow(windows[3][0], SHOW_WINDOW_CMD.SW_HIDE);
+            Console.WriteLine($"  Buttons with desktop A shown: {Format(WaitForButtons(3))}");
+            foreach (bool keep in new[] { false, true })
+            {
+                SharedSwitches(n, keep, windows);
+            }
+        }
+        finally
+        {
+            foreach (var child in children)
+            {
+                child.Kill();
+                child.Dispose();
+            }
+        }
+    }
+
+    private static void SharedSwitches(int n, bool keep, List<List<HWND>> windows)
+    {
+        string journalPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"deskswap-bench-journal-{Environment.ProcessId}.json");
+        var layout = MonitorLayout.Capture();
+        WindowId Id(HWND h) => WindowInspector.TryGetId((nint)h.Value, out var id) ? id : throw new InvalidOperationException("A test window is gone.");
+        HWND sharedA = windows[0][0], sharedB = windows[0][1], never = windows[1][0], onlyA = windows[2][0], onlyB = windows[3][0];
+        List<WindowId> a = [Id(sharedA), Id(onlyA)], b = [Id(sharedB), Id(onlyB)];
+        var monitor = layout.MonitorOf((nint)sharedA.Value)!.Id;
+        int wrong = 0;
+        using var done = new ManualResetEventSlim();
+        try
+        {
+            using var applier = new ChangeApplier(new HiddenWindowJournal(journalPath)) { KeepSharedButtons = keep };
+            applier.ShowsCompleted += (_, _) => done.Set();
+            void Observe(bool aShown) => applier.ObserveTaskbar(
+                [new(Id(sharedA), monitor, aShown), new(Id(sharedB), monitor, !aShown), new(Id(never), monitor, true), new(Id(onlyA), monitor, aShown), new(Id(onlyB), monitor, !aShown)]);
+            Observe(aShown: true);
+            bool aShown = true;
+            for (int run = 0; run < 2 * n; run++)
+            {
+                done.Reset();
+                applier.Apply(new PoolChanges(aShown ? a : b, [], aShown ? b : a, null, []), layout);
+                done.Wait(TimeSpan.FromSeconds(3));
+                applier.ForgetShown();
+                aShown = !aShown;
+                Observe(aShown);
+                var buttons = WaitForButtons(3);
+                List<int> expected = [0, 1, aShown ? 2 : 3];
+                if (!buttons.SequenceEqual(expected))
+                {
+                    wrong++;
+                    if (Verbose)
+                    {
+                        Console.WriteLine($"    after switch {run + 1}: {Format(buttons)}");
+                    }
+
+                    // Put the buttons back as both desktops have them: hidden and shown again, one by one.
+                    var visible = new[] { aShown ? sharedA : sharedB, never, aShown ? onlyA : onlyB };
+                    HideAll([.. visible]);
+                    WaitForButtons(0);
+                    for (int i = 0; i < visible.Length; i++)
+                    {
+                        PInvoke.ShowWindow(visible[i], SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+                        WaitForButtons(i + 1);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            System.IO.File.Delete(journalPath);
+        }
+
+        Console.WriteLine($"  {(keep ? "Shared app shown before the hides (stage 2)" : "Hides first (before stage 2)"),-48}: taskbar out of order {wrong}/{2 * n}");
+    }
+
     /// <summary>The child process: one window with a button of its own, slow to agree to being moved.</summary>
     /// <param name="index">Which child (its AppUserModelID and place).</param>
     /// <param name="delayMs">How long it waits in <c>WM_WINDOWPOSCHANGING</c>.</param>
@@ -596,22 +711,26 @@ internal static unsafe class TaskbarBench
                 lpszClassName = name,
             };
             PInvoke.RegisterClassEx(windowClass);
-            var hwnd = PInvoke.CreateWindowEx(
-                0,
-                className,
-                title,
-                WINDOW_STYLE.WS_OVERLAPPEDWINDOW,
-                Origin().X + 60 + (index * 30),
-                Origin().Y + 60 + (index * 30),
-                260,
-                140,
-                HWND.Null,
-                null,
-                null,
-                null);
-            PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
-            Console.Out.WriteLine(((nint)hwnd.Value).ToString(CultureInfo.InvariantCulture));
-            Console.Out.Flush();
+            int count = int.Parse(Environment.GetEnvironmentVariable("DESKSWAP_BENCH_CHILD_WINDOWS") ?? "1", CultureInfo.InvariantCulture);
+            for (int k = 0; k < count; k++)
+            {
+                var hwnd = PInvoke.CreateWindowEx(
+                    0,
+                    className,
+                    k == 0 ? title : $"{title}, window {k + 1}",
+                    WINDOW_STYLE.WS_OVERLAPPEDWINDOW,
+                    Origin().X + 60 + (index * 30) + (k * 280),
+                    Origin().Y + 60 + (index * 30),
+                    260,
+                    140,
+                    HWND.Null,
+                    null,
+                    null,
+                    null);
+                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+                Console.Out.WriteLine(((nint)hwnd.Value).ToString(CultureInfo.InvariantCulture));
+                Console.Out.Flush();
+            }
         }
 
         while (PInvoke.GetMessage(out var message, HWND.Null, 0, 0) > 0)

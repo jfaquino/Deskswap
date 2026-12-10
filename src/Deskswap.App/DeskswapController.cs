@@ -60,7 +60,10 @@ internal sealed partial class DeskswapController : IDisposable
     public DeskswapController()
     {
         _journal = new HiddenWindowJournal(AppPaths.Journal);
-        _applier = new ChangeApplier(_journal);
+        _applier = new ChangeApplier(_journal)
+        {
+            KeepSharedButtons = Environment.GetEnvironmentVariable("DESKSWAP_KEEP_SHARED_BUTTONS") != "off",
+        };
         _layout = MonitorLayout.Capture();
         _pool = DesktopPool.Create(_layout.Ids);
         _eventTimer.Tick += (_, _) =>
@@ -520,6 +523,10 @@ internal sealed partial class DeskswapController : IDisposable
             _switchTiming?.Applying = Stopwatch.GetTimestamp();
             var indicators = _applier.Apply(changes, _layout);
             NoteTaskbarMoving();
+            if (_applier.LastCost.ShownFirst.Count > 0)
+            {
+                Log.Info($"Taskbar order: kept in place, shown before the hides: {Titles(_applier.LastCost.ShownFirst)}.");
+            }
             _switchTiming?.Applied = Stopwatch.GetTimestamp();
             _switchTiming?.Apply = _applier.LastCost;
             StartSlides(changes); // The switch is done underneath; the slide is cosmetic from here on.

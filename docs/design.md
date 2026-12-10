@@ -357,6 +357,14 @@ Owned windows (dialogs, tool palettes) follow their owner automatically when the
       hidden Store app's frame. The matched windows then take, among themselves, the places they had, in the order read
       (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
       Deskswap hid or showed windows); it is tried again, 3 times at most.
+    - **An app with windows on both desktops** of a monitor keeps its button in place: Windows takes an app's button
+      off only when its last window there is hidden, so one of its incoming windows is shown before the switch's
+      hides, and the button never leaves (`SharedButtons`). Walking the incoming desktop's apps from the left, apps
+      are kept while each has windows leaving and coming, in one process (so its show reaches the app before its
+      hide), and comes after the last one kept in today's order; the first app whose button must come back ends the
+      walk, since buttons that come back go after those that stay. Kept windows go below their anchors like the
+      others, so stacking is unchanged; for a moment both of the app's windows may show, under the slide's cover when
+      it slides. The log says "kept in place". `DESKSWAP_KEEP_SHARED_BUTTONS=off` turns it off, for diagnosis.
     - About 700 ms after a switch's last window has shown, its taskbar is read once more, only to log whether the
       buttons came back as intended ("Taskbar order check").
     - A switch then shows its windows one after another in that order, each once the one before has shown.
@@ -369,6 +377,9 @@ Owned windows (dialogs, tool palettes) follow their owner automatically when the
     - `ITaskbarList::DeleteTab`/`AddTab` after the switch still left buttons out of order in 1–3 switches of 10,
       even 1.5 s later, and made them jump.
     - `AddTab` before the windows show does nothing: hidden windows get no button.
+    - An app with a window on each desktop and a window never hidden between buttons (`taskbar-shared`, through
+      `ChangeApplier`): with the hides first, 20 of 20 switches put the app's button after the never-hidden one; with
+      one of its windows shown first, 0 of 20.
     - Reading the taskbar is the only way to learn a drag: Explorer forgets a drag once a button leaves the
       taskbar, a drag raises no UI Automation event, and everyone who keeps the order otherwise injects code into
       `explorer.exe`. UI Automation is documented, but the taskbar's tree under it is not: if a taskbar with windows
@@ -383,9 +394,10 @@ Owned windows (dialogs, tool palettes) follow their owner automatically when the
       the order the apps' processes started in, so the first time that desktop comes back its buttons may move once.
     - An unpinned button dragged in among buttons that never leave the taskbar (pinned apps on the main taskbar,
       windows never hidden) comes back after them: Explorer always appends. Pinning the app keeps it in its slot.
-    - An app with windows on both desktops of a monitor keeps its button through the switch (Windows never takes it
-      off), so the buttons coming back go after it unless it was already left of them. Showing the incoming window
-      before hiding the outgoing one would keep it in place (research §5.4; not built yet).
+    - An app with windows on both desktops whose place today doesn't fit the incoming desktop's order (it comes after
+      an app that must come back, or before another kept app it should follow) is hidden first and comes back at the
+      end of the chain, in its learned place among the buttons that come back. So does one whose windows on the two
+      desktops belong to different processes.
     - Whatever order the taskbar shows when the user presses it is what Deskswap learns, including a button that
       landed at the end because its app was slow to show.
     - "Show all windows", pause and exit show windows in stacking order, and their buttons follow that order.

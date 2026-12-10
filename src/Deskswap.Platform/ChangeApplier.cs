@@ -16,6 +16,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     private readonly HiddenWindowJournal _journal = journal ?? throw new ArgumentNullException(nameof(journal));
     private readonly StackingAnchors _anchors = new();
     private readonly TaskbarOrder _taskbar = new();
+    private readonly AppIds _appIds = new();
 
     private readonly ShowChain _chain = new();
 
@@ -102,6 +103,21 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <returns>The windows that went to the end of the taskbar's order, and why (for the log).</returns>
     public IReadOnlyList<TaskbarMove> ObserveTaskbar(IReadOnlyList<ObservedWindow> windows) => _taskbar.Observe(windows, IsShowPending);
 
+    /// <summary>
+    /// Gets or sets a value indicating whether an app with windows on both desktops of a switch keeps its taskbar button
+    /// in place (design §9). On by default; off only to compare, or to diagnose.
+    /// </summary>
+    public bool KeepSharedButtons { get; set; } = true;
+
+    /// <summary>Gets the app a window's taskbar button stands for (design §9).</summary>
+    /// <param name="window">The window.</param>
+    /// <returns>The AppUserModelID or executable path; <see langword="null"/> if unknown.</returns>
+    public string? AppIdOf(WindowId window) => _appIds.Of(window);
+
+    /// <summary>Forgets the app IDs of windows not in a set (they closed).</summary>
+    /// <param name="windows">The windows still followed.</param>
+    public void RetainAppIds(IReadOnlySet<WindowId> windows) => _appIds.Retain(windows);
+
     /// <summary>Learns the order the user sees on a taskbar, drags included (design §9).</summary>
     /// <param name="leftToRight">The windows of one taskbar, in its buttons' order.</param>
     /// <returns><see langword="true"/> if the order changed.</returns>
@@ -142,6 +158,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 
         var cost = new ApplyCost { Hidden = changes.Hide.Count, Shown = changes.Show.Count };
         long mark = Stopwatch.GetTimestamp();
+        List<WindowId> shownFirst = [];
+        List<WindowId>? shown = null;
 
         // The last switch's shows not asked for yet are asked for now, all at once, below the anchors placed for them,
         // except for the windows this switch hides again: those were never shown.
@@ -158,6 +176,24 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             // Record the stack, then hide bottom-most first so only the last (top-most) hide moves activation.
             var bottomMostFirst = WindowOperations.TopMostFirst(changes.Hide).Reverse().ToList();
             cost.OrderMs = Lap(ref mark);
+
+            // An app with windows on both desktops keeps its button if one of its incoming windows shows first.
+            shownFirst = ShowBeforeHides(changes);
+            if (shownFirst.Count > 0)
+            {
+                shown = InRecordedOrder(changes.Show);
+                _anchors.Place(shown);
+                long at = Stopwatch.GetTimestamp();
+                foreach (var window in shownFirst)
+                {
+                    _anchors.Post(window);
+                    _shownAt[window] = at;
+                }
+
+                _journal.Forget(shownFirst, save: false); // Asked for: it lands even if Deskswap dies.
+                cost.ShownFirstMs = Lap(ref mark);
+            }
+
             long now = Stopwatch.GetTimestamp();
             foreach (var window in bottomMostFirst)
             {
@@ -201,10 +237,14 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             // own anchor, whenever its app gets to it. Asked for in taskbar order, each once the one before has shown,
             // so the buttons come back in order: the first one now, the others from the show chain's thread. No app is
             // waited for.
-            var shown = InRecordedOrder(changes.Show);
-            _anchors.Place(shown);
+            if (shown is null)
+            {
+                shown = InRecordedOrder(changes.Show);
+                _anchors.Place(shown);
+            }
+
             long now = Stopwatch.GetTimestamp();
-            foreach (var window in shown)
+            foreach (var window in shown.Except(shownFirst))
             {
                 _shownAt[window] = now;
             }
@@ -213,8 +253,16 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 
             // The window in front is focused right after its show is asked for, as it would be with all at once.
             var focusAfter = changes.Focus is not null ? TopMostNotMinimized(shown) : null;
-            cost.Focus = _chain.Start([.. _taskbar.Order(shown).Select(w => (w, _anchors.AnchorOf(w)))], focusAfter, ShowStepLimit);
+            var chained = _taskbar.Order(shown.Except(shownFirst));
+            if (focusAfter is { } front && shownFirst.Contains(front))
+            {
+                cost.Focus = WindowOperations.Focus((nint)front.Handle);
+                focusAfter = null;
+            }
+
+            cost.Focus = _chain.Start([.. chained.Select(w => (w, _anchors.AnchorOf(w)))], focusAfter, ShowStepLimit) ?? cost.Focus;
             cost.FocusDeferred = focusAfter is not null && cost.Focus is null;
+            cost.ShownFirst = shownFirst;
             _journal.Forget(_chain.TakePosted(), save: false); // The file catches up in SaveJournal, after the switch.
             cost.ShowsMs = Lap(ref mark);
             ForgetRanks(changes.Show);
@@ -300,6 +348,33 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         return int.MaxValue;
     }
 
+    /// <summary>
+    /// Chooses, per taskbar, the incoming windows to show before the hides (design §9): one per app with windows on both
+    /// desktops whose button can stay where it is (<see cref="SharedButtons"/>). Windows that move to another monitor
+    /// take no part.
+    /// </summary>
+    private List<WindowId> ShowBeforeHides(PoolChanges changes)
+    {
+        var moved = changes.Relocations.Select(r => r.Window).ToHashSet();
+        var coming = changes.Show.Where(w => !moved.Contains(w)).ToList();
+        if (coming.Count == 0 || !KeepSharedButtons)
+        {
+            return [];
+        }
+
+        var leaving = changes.Hide.ToHashSet();
+        var result = new List<WindowId>();
+        foreach (var monitor in coming.Select(_taskbar.MonitorOf).OfType<MonitorId>().Distinct())
+        {
+            var here = _taskbar.Order(coming.Where(w => _taskbar.MonitorOf(w) == monitor));
+            result.AddRange(SharedButtons.ShowFirst([.. _taskbar.VisibleOn(monitor).Select(Describe)], leaving, [.. here.Select(Describe)]));
+        }
+
+        return result;
+
+        TaskbarWindow Describe(WindowId window) => new(window, _appIds.Of(window), string.Empty);
+    }
+
     private void ForgetRanks(IEnumerable<WindowId> windows)
     {
         foreach (var window in windows)
@@ -380,6 +455,12 @@ public sealed class ApplyCost
 
     /// <summary>Gets or sets the time spent taking the shown windows off the journal (in memory).</summary>
     public double ForgetMs { get; set; }
+
+    /// <summary>Gets or sets how long choosing and showing the windows shown before the hides took.</summary>
+    public double ShownFirstMs { get; set; }
+
+    /// <summary>Gets or sets the windows shown before the hides, so their apps' buttons stayed in place (design §9).</summary>
+    public IReadOnlyList<WindowId> ShownFirst { get; set; } = [];
 
     /// <summary>Gets or sets the time spent focusing the desktop's top-most window.</summary>
     public double FocusMs { get; set; }
