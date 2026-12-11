@@ -172,6 +172,50 @@ public static class OverviewMotion
     }
 
     /// <summary>
+    /// Gets a value indicating whether a tile sliding out of the window area has left the screen: its whole width, moved
+    /// this far, lies beyond an edge of the monitor. The cross-slide's curve has the leaving tiles gone well before its
+    /// end; from then on they are nothing to draw, and are let go (a frame with nothing to draw comes on the UI
+    /// framework's idle timer, not at the screen's rate).
+    /// </summary>
+    /// <param name="left">The left edge of everything the tile draws (shadow and caption included) before it moved.</param>
+    /// <param name="right">Its right edge.</param>
+    /// <param name="moved">How far it has moved so far (negative to the left).</param>
+    /// <param name="width">The monitor's width, in the same units; the screen spans 0 to it.</param>
+    /// <returns><see langword="true"/> once nothing of it is on the screen.</returns>
+    public static bool HasLeftScreen(double left, double right, double moved, double width) =>
+        right + moved <= 0 || left + moved >= width;
+
+    /// <summary>
+    /// Gets how far into a cross-slide the first of the arriving tiles reaches the screen: they start a monitor's width
+    /// beside their places, so with nothing leaving (the slide comes from an empty desktop) its first frames would have
+    /// nothing on screen to move. Those frames come on the UI framework's idle timer, not at the screen's rate, and the
+    /// tiles then showed up a step too far in; started this far along, the slide's first frame has a tile entering.
+    /// </summary>
+    /// <param name="spans">Where each arriving tile draws across the screen once in its place (left and right edge).</param>
+    /// <param name="offset">How far beside their places they start, from <see cref="CrossSlideOffset"/> (incoming).</param>
+    /// <param name="width">The monitor's width, in the same units.</param>
+    /// <returns>The time in milliseconds, whole; 0 if one is on screen from the start or there are none.</returns>
+    public static double ArrivalLeadMs(IReadOnlyList<(double Left, double Right)> spans, double offset, double width)
+    {
+        ArgumentNullException.ThrowIfNull(spans);
+        if (spans.Count == 0)
+        {
+            return 0;
+        }
+
+        for (int ms = 0; ms < CrossSlideMs; ms++)
+        {
+            double away = offset * (1 - Decelerate(ms / CrossSlideMs));
+            if (spans.Any(s => !HasLeftScreen(s.Left, s.Right, away, width)))
+            {
+                return ms;
+            }
+        }
+
+        return 0; // Never on screen, even in place: nothing to gain.
+    }
+
+    /// <summary>
     /// The "decelerate" ease the overview's motions use (overview-ux.md §7): starts at speed and slows into place.
     /// </summary>
     /// <param name="t">Time, from 0 to 1 (clamped).</param>

@@ -147,6 +147,48 @@ public class OverviewMotionTests
         Assert.Equal(-1920, OverviewMotion.CrossSlideOffset(SlideDirection.Right, 1920, incoming: true));
     }
 
+    [Theory]
+    [InlineData(100, 900, -899, false)] // One pixel still on the left edge.
+    [InlineData(100, 900, -900, true)]
+    [InlineData(100, 900, 1819, false)] // One pixel still on the right edge.
+    [InlineData(100, 900, 1820, true)]
+    [InlineData(100, 900, 0, false)]
+    [InlineData(-50, 900, -950, true)] // Its shadow already past the edge before it moved.
+    public void A_leaving_tile_has_left_once_nothing_of_it_is_on_the_screen(double left, double right, double moved, bool gone) =>
+        Assert.Equal(gone, OverviewMotion.HasLeftScreen(left, right, moved, 1920));
+
+    [Fact]
+    public void Leaving_tiles_are_gone_well_before_the_cross_slide_ends()
+    {
+        // A tile across the middle of a 1920-wide screen, leaving to the left over the whole width: on the decelerate
+        // curve it is gone after about a third of the slide; the rest would be frames with nothing to draw.
+        double at = Enumerable.Range(0, 301)
+            .First(ms => OverviewMotion.HasLeftScreen(480, 1440, -1920 * OverviewMotion.Decelerate(ms / OverviewMotion.CrossSlideMs), 1920));
+        Assert.InRange(at, 80, 160);
+    }
+
+    [Fact]
+    public void Arriving_tiles_start_where_the_first_of_them_reaches_the_screen()
+    {
+        // From the right (the content moves left): the leftmost tile, at 600, is on screen once less than 1320 px away.
+        double lead = OverviewMotion.ArrivalLeadMs([(600, 1200), (1300, 1800)], 1920, 1920);
+        Assert.False(OverviewMotion.HasLeftScreen(600, 1200, 1920 * (1 - OverviewMotion.Decelerate(lead / OverviewMotion.CrossSlideMs)), 1920));
+        Assert.True(OverviewMotion.HasLeftScreen(600, 1200, 1920 * (1 - OverviewMotion.Decelerate((lead - 1) / OverviewMotion.CrossSlideMs)), 1920));
+        Assert.InRange(lead, 1, 50);
+
+        // From the left: the rightmost tile's right edge leads.
+        double fromLeft = OverviewMotion.ArrivalLeadMs([(100, 700), (1300, 1800)], -1920, 1920);
+        Assert.Equal(OverviewMotion.ArrivalLeadMs([(120, 620)], 1920, 1920), fromLeft);
+    }
+
+    [Fact]
+    public void Arriving_tiles_already_on_screen_or_none_start_at_once()
+    {
+        Assert.Equal(0, OverviewMotion.ArrivalLeadMs([], 1920, 1920));
+        Assert.Equal(0, OverviewMotion.ArrivalLeadMs([(-10, 1930)], 1920, 1920)); // Wider than the screen: its shadow is on it.
+        Assert.Equal(0, OverviewMotion.ArrivalLeadMs([(100, 900)], 0, 1920)); // Not moving.
+    }
+
     [Fact]
     public void Rounding_places_a_preview_on_whole_pixels_never_empty()
     {

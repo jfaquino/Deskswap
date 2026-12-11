@@ -500,7 +500,24 @@ internal sealed partial class MonitorOverview
         tile.Layer.IsHitTestVisible = false;
         bool fade = !SystemParameters.ClientAreaAnimation;
         double offset = fade ? 0 : OverviewMotion.CrossSlideOffset(slide.Direction, Monitor.Bounds.Width, incoming: false);
-        _leaving.Add(new LeavingTile(tile.Layer, offset, fade));
+        _leaving.Add(new LeavingTile(tile.Layer, offset, fade, DrawnSpan(tile.Layer)));
+    }
+
+    /// <summary>
+    /// Where a tile's layer draws across the screen (shadow, ring and caption included), in this window's pixels: once
+    /// all of it has slid past an edge, the tile is let go.
+    /// </summary>
+    private (double Left, double Right) DrawnSpan(Canvas layer)
+    {
+        // As last laid out: it was on screen where it is (no layout pass forced here, in the switch's path).
+        var bounds = VisualTreeHelper.GetDescendantBounds(layer);
+        if (bounds.IsEmpty)
+        {
+            return (0, Monitor.Bounds.Width); // Never laid out: taken as spanning the screen, so it goes when the slide ends.
+        }
+
+        bounds = layer.TransformToAncestor(_root).TransformBounds(bounds);
+        return (bounds.Left * _scale, bounds.Right * _scale);
     }
 
     /// <summary>Takes the cross-slide's leaving tiles one frame along, and shows arrived previews once they have painted.</summary>
@@ -573,16 +590,22 @@ internal sealed partial class MonitorOverview
 
             double elapsed = Stopwatch.GetElapsedTime(leaving.Start, now).TotalMilliseconds;
             double t = OverviewMotion.Fraction(elapsed, leaving.Fade ? OverviewMotion.CrossFadeOutMs : OverviewMotion.CrossSlideMs);
+            bool gone = t >= 1;
             if (leaving.Fade)
             {
                 leaving.Layer.Opacity = 1 - t;
             }
             else
             {
-                leaving.Layer.RenderTransform = new TranslateTransform(leaving.Offset * OverviewMotion.Decelerate(t) / s, 0);
+                double moved = leaving.Offset * OverviewMotion.Decelerate(t);
+                leaving.Layer.RenderTransform = new TranslateTransform(moved / s, 0);
+
+                // Past the edge it is nothing to draw: kept to the end, the slide to an empty desktop ran its last
+                // 100–200 ms with nothing on screen moving, on frames that then come on WPF's idle timer (#35).
+                gone |= OverviewMotion.HasLeftScreen(leaving.Span.Left, leaving.Span.Right, moved, Monitor.Bounds.Width);
             }
 
-            if (t >= 1)
+            if (gone)
             {
                 _canvas.Children.Remove(leaving.Layer);
                 _leaving.RemoveAt(i);
@@ -592,8 +615,9 @@ internal sealed partial class MonitorOverview
         busy |= _leaving.Count > 0;
 
         // Its frame times are those of the motion WPF draws: once that ends, frames with nothing for WPF to draw come on
-        // a timer of about 60 Hz, not at the screen's rate, and the wait for the windows to draw is no motion.
-        if (_crossSlideTiming is { } timing && !IsCrossSliding())
+        // a timer of about 60 Hz, not at the screen's rate, and the wait for the windows to draw is no motion. Previews
+        // gliding on the motion thread (windows that stay) have their own line, and needn't keep this loop going.
+        if (_crossSlideTiming is { } timing && !IsCrossSlidingInWpf())
         {
             _crossSlideTiming = null;
             _crossSlideTimed = timing;
@@ -609,7 +633,10 @@ internal sealed partial class MonitorOverview
 
     /// <summary>Gets a value indicating whether anything of the cross-slide still moves: leaving or arriving tiles, gliding pinned ones.</summary>
     private bool IsCrossSliding() =>
-        _leaving.Count > 0 || _tiles.Values.Any(t => t.Animating || (t.Moving && !t.FadingOnMotionThread));
+        IsCrossSlidingInWpf() || _tiles.Values.Any(t => t.Moving && !t.FadingOnMotionThread);
+
+    /// <summary>Gets a value indicating whether anything of the cross-slide that WPF draws still moves: leaving or arriving tiles.</summary>
+    private bool IsCrossSlidingInWpf() => _leaving.Count > 0 || _tiles.Values.Any(t => t.Animating);
 
     /// <summary>Logs a cross-slide's frame times, with what the wait for its windows to draw came to.</summary>
     private void ReportCrossSlide(FrameTiming timing, bool cutShort)
@@ -722,7 +749,7 @@ internal sealed partial class MonitorOverview
     internal sealed record CrossSlide(SlideDirection Direction, SwitchLanding Landing);
 
     /// <summary>A tile of the desktop being left, sliding out of the window area.</summary>
-    private sealed class LeavingTile(Canvas layer, double offset, bool fade)
+    private sealed class LeavingTile(Canvas layer, double offset, bool fade, (double Left, double Right) span)
     {
         public Canvas Layer { get; } = layer;
 
@@ -731,6 +758,9 @@ internal sealed partial class MonitorOverview
 
         /// <summary>Gets a value indicating whether it fades in place instead (animation effects off).</summary>
         public bool Fade { get; } = fade;
+
+        /// <summary>Gets where it draws across the screen before it moves, in pixels.</summary>
+        public (double Left, double Right) Span { get; } = span;
 
         public long Start { get; set; }
     }
