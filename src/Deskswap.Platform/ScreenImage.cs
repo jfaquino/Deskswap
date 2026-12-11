@@ -238,7 +238,17 @@ public sealed unsafe class ScreenImage : IDisposable
     /// <summary>Measures where a part of the picture holds detail, as a window's picture is compared with an earlier one.</summary>
     /// <param name="part">The part, in screen pixels; only what is inside the picture counts.</param>
     /// <returns>Its detail; or <see langword="null"/> if none of it is in the picture.</returns>
-    public WindowDetail? DetailOf(ScreenRect part)
+    public WindowDetail? DetailOf(ScreenRect part) => DetailOf(part, int.MaxValue, int.MaxValue);
+
+    /// <summary>
+    /// Measures where a part of the picture holds detail as if it were scaled to an earlier picture's size, to compare
+    /// the two (<see cref="WindowDetail.Measure(ReadOnlySpan{uint}, int, ScreenRect, int, int)"/>).
+    /// </summary>
+    /// <param name="part">The part, in screen pixels; only what is inside the picture counts.</param>
+    /// <param name="scaledWidth">The earlier picture's width.</param>
+    /// <param name="scaledHeight">The earlier picture's height.</param>
+    /// <returns>Its detail; or <see langword="null"/> if none of it is in the picture.</returns>
+    public WindowDetail? DetailOf(ScreenRect part, int scaledWidth, int scaledHeight)
     {
         if (part.Intersect(Source) is not { } inside)
         {
@@ -246,7 +256,7 @@ public sealed unsafe class ScreenImage : IDisposable
         }
 
         var pixels = new ReadOnlySpan<uint>(_buffer.Bits, _buffer.Width * _buffer.Height);
-        return WindowDetail.Measure(pixels, _buffer.Width, inside.Offset(_x - Source.Left, _y - Source.Top));
+        return WindowDetail.Measure(pixels, _buffer.Width, inside.Offset(_x - Source.Left, _y - Source.Top), scaledWidth, scaledHeight);
     }
 
     /// <summary>

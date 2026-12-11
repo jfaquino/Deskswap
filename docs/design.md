@@ -284,10 +284,15 @@ low-level keyboard hook.
     So the new desktop's picture is taken again, each frame or so, while a window the switch showed looks undrawn in
     it, until 300 ms after the switch; then it slides as it is. Undrawn is told from the window's picture from before
     it was hidden (the one its card shows): on an 8 by 8 grid, at least 4 cells, and 40% of those that held anything,
-    are one flat color now. Parts that were empty, content that changed (a video) and windows over it look alike
-    either way, so a drawn window is not waited for. On the owner's saved pictures this flagged every slide whose
+    are one flat color now. The new picture is measured at the size of the earlier one, as if shrunk to it: at full
+    size, thin text on a plain page (Notepad's, a small Store app's, a chat list) fell between the points measured
+    while the card picture blurs it into gray detail, so a drawn window looked undrawn and was waited for up to the
+    limit (#36; `tools/Deskswap.CaptureBench undrawn` checks the windows on screen). Parts that were empty, content
+    that changed (a video) and windows over it look alike either way, so a drawn window is not waited for. On the owner's saved pictures this flagged every slide whose
     windows were caught undrawn and none of the rest. The log line says "Taken n times, … until the windows in it had
-    drawn", or names those still not drawn when it gave up. The overview's zoom and cross-slide wait for their live
+    drawn", or names those still not drawn when it gave up, each with its grid before and now ("detail
+    00FF3C3C00000000 before, 0000000000000000 now", one bit a cell holding anything). It also names drawn windows the
+    check measured at full size would have taken for undrawn. The overview's zoom and cross-slide wait for their live
     previews the same way (one rule, `PaintGate`, overview-ux.md §9), with each window's picture drawn on request. It couldn't be reproduced with windows of our own: an Edge app window and
     a WebView2 page in a WinForms window, hidden 1 s to 10 min as a switch hides them and shown again with the fade
     off, both drew on their first frame on screen, 22–41 ms after the show, well before the slide captures (about

@@ -196,7 +196,7 @@ internal sealed class DrawWatch
 
         // A window that draws nothing on request (all black) may not have drawn yet either: waited for, up to the limit.
         var picture = ScreenCapture.CaptureWindow(handle, PictureWidth);
-        return picture is null ? !WindowInspector.IsHung(handle) : WindowDetail.LooksUndrawn(before, picture.Detail());
+        return picture is null ? !WindowInspector.IsHung(handle) : WindowDetail.LooksUndrawn(before, picture.Detail(like: before));
     }
 
     private static string AppName(WindowId window) =>

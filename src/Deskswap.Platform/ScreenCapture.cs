@@ -19,6 +19,12 @@ public sealed record PixelImage(int Width, int Height, byte[] Pixels)
     public WindowDetail Detail() =>
         WindowDetail.Measure(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(Pixels), Width, new ScreenRect(0, 0, Width, Height));
 
+    /// <summary>Measures where the image holds detail as if it were scaled to an earlier picture's size, to compare the two.</summary>
+    /// <param name="like">The earlier picture's detail: its size is used.</param>
+    /// <returns>Its detail.</returns>
+    public WindowDetail Detail(WindowDetail like) =>
+        WindowDetail.Measure(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(Pixels), Width, new ScreenRect(0, 0, Width, Height), like.Width, like.Height);
+
     /// <summary>Copies a rectangle out of the image (clipped to the image).</summary>
     /// <param name="area">The rectangle, in this image's pixels.</param>
     /// <returns>The copy, or <see langword="null"/> if the rectangle is outside the image.</returns>
