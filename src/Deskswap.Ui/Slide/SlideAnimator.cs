@@ -980,7 +980,7 @@ public sealed class SlideAnimator : IDisposable
     {
         long from = Stopwatch.GetTimestamp();
         var images = waiting.ConvertAll(a => ScreenImage.Capture(a.IncomingArea ?? a.Area));
-        var undrawn = new List<string>();
+        var undrawn = new List<Undrawn>();
         for (int i = 0; i < waiting.Count; i++)
         {
             if (images[i] is { } image)
@@ -1007,10 +1007,16 @@ public sealed class SlideAnimator : IDisposable
 
         string taskbar = string.Empty;
         var plain = new List<string>();
+        var fullSizeOnly = new List<string>();
         for (int i = 0; i < waiting.Count; i++)
         {
             var active = waiting[i];
             active.AwaitingCapture = false;
+            if (images[i] is { } taken)
+            {
+                fullSizeOnly.AddRange(UndrawnAtFullSizeOnly(taken, active));
+            }
+
             if (WindowInspector.IsTaskbarCovered(active.IncomingArea ?? active.Area) is { } covered)
             {
                 taskbar = covered ? " (taskbar hidden in it)" : " (taskbar showing in it)"; // For the log.
@@ -1054,7 +1060,7 @@ public sealed class SlideAnimator : IDisposable
 
         _captureNote = string.Create(
             CultureInfo.InvariantCulture,
-            $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop{taskbar} captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.{(plain.Count == 0 ? string.Empty : $" Plain in it, maybe not drawn yet: {string.Join(", ", plain)}.")}{DrawWaitNote(waiting[0].Retakes, undrawn, sinceSwitch)}");
+            $"Switch landed after {Stopwatch.GetElapsedTime(waiting[0].StartedAt, waiting[0].LandedAt).TotalMilliseconds:0} ms; new desktop{taskbar} captured {Stopwatch.GetElapsedTime(waiting[0].StartedAt, from).TotalMilliseconds:0} ms after the switch, in {Stopwatch.GetElapsedTime(from).TotalMilliseconds:0.0} ms{(waiting.TrueForAll(a => !a.Uncovering) ? string.Empty : " (some failed: uncovered instead)")}.{(plain.Count == 0 ? string.Empty : $" Plain in it, maybe not drawn yet: {string.Join(", ", plain)}.")}{DrawWaitNote(waiting[0].Retakes, undrawn, sinceSwitch)}{(fullSizeOnly.Count == 0 ? string.Empty : $" Drawn, though measured at full size (as before #36) it looked undrawn: {string.Join(", ", fullSizeOnly)}.")}");
         if (notify)
         {
             UpdateAwaitingCapture();
@@ -1063,10 +1069,14 @@ public sealed class SlideAnimator : IDisposable
         return true;
     }
 
-    /// <summary>For the log: how often the new desktop was taken again while a window in it hadn't drawn.</summary>
-    private static string DrawWaitNote(int retakes, List<string> undrawn, double sinceSwitch) =>
+    /// <summary>
+    /// For the log: how often the new desktop was taken again while a window in it hadn't drawn. A window slid in
+    /// undrawn has where its pictures held detail, before and now (one bit per cell of <see cref="WindowDetail"/>): a
+    /// window that drew nothing has none now, or only its top row.
+    /// </summary>
+    private static string DrawWaitNote(int retakes, List<Undrawn> undrawn, double sinceSwitch) =>
         undrawn.Count > 0
-            ? string.Create(CultureInfo.InvariantCulture, $" Not drawn yet in it{(retakes > 0 ? $" after {retakes} retakes" : string.Empty)}, slid in as it was: {string.Join(", ", undrawn)}.")
+            ? string.Create(CultureInfo.InvariantCulture, $" Not drawn yet in it{(retakes > 0 ? $" after {retakes} retakes" : string.Empty)}, slid in as it was: {string.Join(", ", undrawn.Select(u => $"{u.Name} (detail {u.Before.Cells:X16} before, {u.Now.Cells:X16} now)"))}.")
             : retakes > 0
                 ? string.Create(CultureInfo.InvariantCulture, $" Taken {retakes + 1} times, {sinceSwitch:0} ms after the switch, until the windows in it had drawn.")
                 : string.Empty;
@@ -1075,7 +1085,12 @@ public sealed class SlideAnimator : IDisposable
     /// The windows a switch showed that look as if they haven't drawn since in the new desktop's picture: much of what
     /// held detail in their pictures from before they were hidden is one flat color in it (design §6.2).
     /// </summary>
-    private static IEnumerable<string> UndrawnWindows(ScreenImage image, Active active)
+    /// <remarks>
+    /// The new desktop's picture is measured at the size of each window's earlier picture, card-sized and smooth: at
+    /// full size, thin text on a plain page (a terminal, an editor, a chat list) fell between the points measured, and a
+    /// window that had drawn looked undrawn until the wait ran out (#36).
+    /// </remarks>
+    private static IEnumerable<Undrawn> UndrawnWindows(ScreenImage image, Active active)
     {
         foreach (var window in active.Shown)
         {
@@ -1083,7 +1098,27 @@ public sealed class SlideAnimator : IDisposable
             if (active.DrawnBefore.TryGetValue(window, out var before)
                 && WindowInspector.IsVisible(handle) && !WindowInspector.IsMinimized(handle)
                 && WindowInspector.TryGetFrame(handle, out var frame, out _)
-                && image.DetailOf(frame) is { } now && WindowDetail.LooksUndrawn(before, now))
+                && image.DetailOf(frame, before.Width, before.Height) is { } now && WindowDetail.LooksUndrawn(before, now))
+            {
+                yield return new Undrawn(AppName(window, handle), before, now);
+            }
+        }
+    }
+
+    /// <summary>
+    /// For the log, to compare with the check before #36: the windows that look drawn measured at their earlier
+    /// picture's size, but undrawn measured at full size, as the check did then (it waited for them to the limit).
+    /// </summary>
+    private static IEnumerable<string> UndrawnAtFullSizeOnly(ScreenImage image, Active active)
+    {
+        foreach (var window in active.Shown)
+        {
+            nint handle = (nint)window.Handle;
+            if (active.DrawnBefore.TryGetValue(window, out var before)
+                && WindowInspector.IsVisible(handle) && !WindowInspector.IsMinimized(handle)
+                && WindowInspector.TryGetFrame(handle, out var frame, out _)
+                && image.DetailOf(frame) is { } fullSize && WindowDetail.LooksUndrawn(before, fullSize)
+                && image.DetailOf(frame, before.Width, before.Height) is { } scaled && !WindowDetail.LooksUndrawn(before, scaled))
             {
                 yield return AppName(window, handle);
             }
@@ -1194,6 +1229,12 @@ public sealed class SlideAnimator : IDisposable
         /// <summary>A slide or fade moved one frame.</summary>
         Moved,
     }
+
+    /// <summary>A window the switch showed that looks undrawn in the new desktop's picture, for the log.</summary>
+    /// <param name="Name">Its app.</param>
+    /// <param name="Before">Where its earlier picture held detail.</param>
+    /// <param name="Now">Where it holds detail now, measured at that picture's size.</param>
+    private sealed record Undrawn(string Name, WindowDetail Before, WindowDetail Now);
 
     /// <summary>One monitor's slide: its row of pictures (or a swap's or a fade's single picture) and where it is.</summary>
     private sealed class Active(ScreenCover first, SlideDirection direction, bool fade, long coveredAt) : IDisposable

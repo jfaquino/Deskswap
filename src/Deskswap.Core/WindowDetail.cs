@@ -33,27 +33,45 @@ public readonly record struct WindowDetail(ulong Cells, int Width, int Height)
     /// <param name="stride">Pixels per row of <paramref name="pixels"/>.</param>
     /// <param name="area">The area, in the picture's pixels; it must lie inside the picture.</param>
     /// <returns>Its detail; no cell has any if it is too small to tell.</returns>
-    public static WindowDetail Measure(ReadOnlySpan<uint> pixels, int stride, ScreenRect area)
+    public static WindowDetail Measure(ReadOnlySpan<uint> pixels, int stride, ScreenRect area) =>
+        Measure(pixels, stride, area, area.Width, area.Height);
+
+    /// <summary>
+    /// Measures an area of a picture as if it were scaled to another size first, smoothly (each point the average of
+    /// the pixels it stands for), the way a window's card picture is: to compare it with an earlier picture of that
+    /// size. Measured at its own size, a screen picture's points fall far apart, on whatever is under them; thin
+    /// text on a plain page falls between them, where the smaller picture's blur has it in every point, and a window
+    /// that had drawn looked undrawn (#36).
+    /// </summary>
+    /// <param name="pixels">The picture's pixels, 0xAARRGGBB, top row first.</param>
+    /// <param name="stride">Pixels per row of <paramref name="pixels"/>.</param>
+    /// <param name="area">The area, in the picture's pixels; it must lie inside the picture.</param>
+    /// <param name="scaledWidth">The width to measure it at, as the earlier picture's (<see cref="Width"/>).</param>
+    /// <param name="scaledHeight">The height to measure it at.</param>
+    /// <returns>Its detail, with the area's own size; no cell has any if it is too small to tell at that size.</returns>
+    public static WindowDetail Measure(ReadOnlySpan<uint> pixels, int stride, ScreenRect area, int scaledWidth, int scaledHeight)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(area.Left);
         ArgumentOutOfRangeException.ThrowIfNegative(area.Top);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(area.Right, stride);
         ArgumentOutOfRangeException.ThrowIfGreaterThan((long)(area.Bottom - 1) * stride + area.Right, pixels.Length);
-        if (area.Width < Side * Samples || area.Height < Side * Samples)
+        if (area.Width < Side * Samples || area.Height < Side * Samples || scaledWidth < Side * Samples || scaledHeight < Side * Samples)
         {
             return new WindowDetail(0, Math.Max(0, area.Width), Math.Max(0, area.Height));
         }
 
+        // Never finer than the picture itself: a point is at least one of its pixels.
+        var scaled = new Scaled(area, Math.Min(scaledWidth, area.Width), Math.Min(scaledHeight, area.Height));
         ulong cells = 0;
         for (int row = 0; row < Side; row++)
         {
-            int top = area.Top + (row * area.Height / Side);
-            int height = area.Top + ((row + 1) * area.Height / Side) - top;
+            int top = row * scaled.Height / Side;
+            int height = ((row + 1) * scaled.Height / Side) - top;
             for (int column = 0; column < Side; column++)
             {
-                int left = area.Left + (column * area.Width / Side);
-                int width = area.Left + ((column + 1) * area.Width / Side) - left;
-                if (HasDetail(pixels, stride, left, top, width, height))
+                int left = column * scaled.Width / Side;
+                int width = ((column + 1) * scaled.Width / Side) - left;
+                if (HasDetail(pixels, stride, scaled, left, top, width, height))
                 {
                     cells |= 1UL << ((row * Side) + column);
                 }
@@ -87,15 +105,16 @@ public readonly record struct WindowDetail(ulong Cells, int Width, int Height)
         return vanished >= MinVanished && vanished * 10 >= before.Count * 4;
     }
 
-    private static bool HasDetail(ReadOnlySpan<uint> pixels, int stride, int left, int top, int width, int height)
+    /// <summary>Whether a cell, in the scaled picture's pixels, isn't one flat color at its sample points.</summary>
+    private static bool HasDetail(ReadOnlySpan<uint> pixels, int stride, Scaled scaled, int left, int top, int width, int height)
     {
-        uint first = pixels[(top * stride) + left];
+        uint first = scaled.Point(pixels, stride, left, top);
         for (int i = 0; i < Samples; i++)
         {
             int y = top + (i * (height - 1) / (Samples - 1));
             for (int j = 0; j < Samples; j++)
             {
-                uint pixel = pixels[(y * stride) + left + (j * (width - 1) / (Samples - 1))];
+                uint pixel = scaled.Point(pixels, stride, left + (j * (width - 1) / (Samples - 1)), y);
                 if (Math.Abs((int)((pixel >> 16) & 0xFF) - (int)((first >> 16) & 0xFF)) > Tolerance
                     || Math.Abs((int)((pixel >> 8) & 0xFF) - (int)((first >> 8) & 0xFF)) > Tolerance
                     || Math.Abs((int)(pixel & 0xFF) - (int)(first & 0xFF)) > Tolerance)
@@ -106,5 +125,39 @@ public readonly record struct WindowDetail(ulong Cells, int Width, int Height)
         }
 
         return false;
+    }
+
+    /// <summary>An area of a picture seen at another size: each of its pixels the average of those it covers.</summary>
+    /// <param name="Area">The area, in the picture's pixels.</param>
+    /// <param name="Width">The width it is seen at, at most the area's.</param>
+    /// <param name="Height">The height it is seen at, at most the area's.</param>
+    private readonly record struct Scaled(ScreenRect Area, int Width, int Height)
+    {
+        /// <summary>Gets one pixel of the scaled area: the picture's own pixel at full size, else the average of its block.</summary>
+        public uint Point(ReadOnlySpan<uint> pixels, int stride, int x, int y)
+        {
+            int left = Area.Left + (int)((long)x * Area.Width / Width);
+            int right = Math.Max(left + 1, Area.Left + (int)((long)(x + 1) * Area.Width / Width));
+            int top = Area.Top + (int)((long)y * Area.Height / Height);
+            int bottom = Math.Max(top + 1, Area.Top + (int)((long)(y + 1) * Area.Height / Height));
+            if (right - left == 1 && bottom - top == 1)
+            {
+                return pixels[(top * stride) + left];
+            }
+
+            int r = 0, g = 0, b = 0;
+            for (int row = top; row < bottom; row++)
+            {
+                foreach (uint pixel in pixels.Slice((row * stride) + left, right - left))
+                {
+                    r += (int)((pixel >> 16) & 0xFF);
+                    g += (int)((pixel >> 8) & 0xFF);
+                    b += (int)(pixel & 0xFF);
+                }
+            }
+
+            int count = (right - left) * (bottom - top);
+            return 0xFF000000u | ((uint)(r / count) << 16) | ((uint)(g / count) << 8) | (uint)(b / count);
+        }
     }
 }
