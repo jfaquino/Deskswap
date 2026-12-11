@@ -432,8 +432,8 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
    - **Why mapped:** up to version 1 the journal was `journal.json`, replaced through a temp file and a rename
      on every switch that hid windows (about 3 ms). While another app wrote a lot (a game download, a build, a
      backup), Windows' file cache made writers wait: the write into the new temp file and the rename each stalled
-     for up to 1.2 s (§12). Overwriting a file in place didn't stall in these tests, but a write that is cut short
-     would then corrupt the only copy. The mapped A/B file has neither problem. Two other designs were rejected:
+     for up to 1.2 s (§12). Overwriting a file in place stalled less often (5–8 of 1000 writes), and a write cut
+     short would then corrupt the only copy. The mapped A/B file has neither problem. Two other designs were rejected:
      - *Hand the record to the watchdog* over shared memory or a pipe, and let it write the file later. That costs
        about as much as the mapped write, but if Deskswap and the watchdog die together before the watchdog
        writes, the record is lost, so the next start (step 3) can't show the windows.
@@ -546,6 +546,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 | `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
 
 - Writes are atomic: write a temp file, then replace. The journal is written to whichever of its two slots isn't in use instead (§8.1).
+- No file is written on the UI thread: the log and `layout.json` are written by a thread of their own (§12), and the journal through its mapped view (§8.1).
 - A corrupt file is renamed `*.corrupt-<timestamp>` and defaults are used, with a tray notice.
 - New settings keys get defaults. Existing values, including shortcut bindings, are never reset by an upgrade.
 
@@ -674,8 +675,17 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
   allocated without it (the faults are the garbage collector's fresh pages). In the app, with a separate process
   writing 4 GB files meanwhile, the journal took 0.0–0.1 ms in each of 10 switches that hid 3 windows and an owned one,
   and those switches took 25–36 ms from key to switch (8 of 10). The other two waited 207 and 764 ms for the UI thread
-  before the switch began (the key's "queue" time), not in the journal. The log is still appended on the UI thread
-  through the file cache (smoke-test P10).
+  before the switch began (the key's "queue" time), not in the journal: the log and `layout.json`, below.
+- **No file call on the UI thread** (smoke-test P10). Under the same load (1000 runs), appending a log line took up to
+  209–491 ms and saving `layout.json` (4 KB, temp file and rename) up to 1.3–2.4 s, so a line logged after a switch
+  could hold up the next key. The log and the layout are now handed to a thread of their own
+  (`BackgroundFileWriter`, through `AppFiles.Writer`). The caller only queues: 0.0 ms median and 0.2 ms at worst,
+  idle or loaded, and the thread caught up 6 ms after the last request. Lines are stamped when logged and appended
+  in order, several in one write. A layout save waiting behind another keeps only the newest content. Exiting
+  (and the watchdog) waits up to 5 s for what is queued. A crash loses what is still queued, at most a few lines.
+  Past about 2 MB waiting, lines are left out and a note says how many. In the app, with 4 GB files written
+  meanwhile, 40 switches waited 0.2–0.5 ms in the queue (once 1.8) and took 22–39 ms from key to switch (the first
+  two, 112 and 78 ms, prepared the slide).
 - **The overview's animations run at the screen's rate.** WPF raises `CompositionTarget.Rendering` at the screen's
   rate only while each frame has something for WPF to draw; otherwise on a timer of about 60 Hz, unevenly
   (`tools/Deskswap.CaptureBench pace`: 15.4 ms on a 120 Hz screen). So the overview moves and fades live previews

@@ -32,7 +32,7 @@ internal sealed partial class DeskswapController : IDisposable
     private readonly HiddenWindowJournal _journal;
     private readonly ChangeApplier _applier;
     private readonly WindowInspector _inspector = new();
-    private readonly LayoutStore _layoutStore = new(AppPaths.Layout);
+    private readonly LayoutStore _layoutStore = new(AppPaths.Layout, AppFiles.Writer);
     private readonly IndicatorPresenter _indicators = new();
     private readonly WindowEventHook _windowEvents = new();
     private readonly System.Windows.Forms.Timer _eventTimer = new() { Interval = EventSettleMs };
@@ -236,22 +236,8 @@ internal sealed partial class DeskswapController : IDisposable
         }
     }
 
-    /// <summary>Saves the layout if it changed since the last save.</summary>
-    public void SaveLayout()
-    {
-        try
-        {
-            _layoutStore.SaveIfChanged(_pool.ToSnapshot());
-        }
-        catch (IOException ex)
-        {
-            Log.Error("Could not save the layout.", ex);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            Log.Error("Could not save the layout.", ex);
-        }
-    }
+    /// <summary>Saves the layout if it changed since the last save, on the file writer's thread (failures are logged there).</summary>
+    public void SaveLayout() => _layoutStore.SaveIfChanged(_pool.ToSnapshot());
 
     /// <summary>
     /// Reacts to monitors being connected, disconnected or rearranged (design §4): a disconnected monitor's desktop

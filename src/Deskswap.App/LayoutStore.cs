@@ -2,15 +2,18 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Deskswap.Core;
+using Deskswap.Platform;
 
 namespace Deskswap.App;
 
 /// <summary>
 /// Saves and loads the desktop layout (design §5.3, §10): atomic writes, no write when nothing changed, and a
-/// corrupt file is kept as a backup rather than overwritten.
+/// corrupt file is kept as a backup rather than overwritten. Saves are written by <paramref name="writer"/>'s thread,
+/// never on the caller's (smoke-test P10).
 /// </summary>
 /// <param name="path">The layout file.</param>
-internal sealed class LayoutStore(string path)
+/// <param name="writer">Writes the file.</param>
+internal sealed class LayoutStore(string path, BackgroundFileWriter writer)
 {
     /// <summary>The current file format version.</summary>
     public const int SchemaVersion = 1;
@@ -45,21 +48,25 @@ internal sealed class LayoutStore(string path)
         }
     }
 
-    /// <summary>Saves the layout unless it is identical to what is already on disk.</summary>
+    /// <summary>
+    /// Saves the layout unless it is identical to the last one saved. Returns at once: the file is written on the
+    /// writer's thread, and a failed write is logged and tried again at the next save.
+    /// </summary>
     /// <param name="snapshot">The layout to save.</param>
     public void SaveIfChanged(PoolSnapshot snapshot)
     {
         string json = JsonSerializer.Serialize(new LayoutFile(SchemaVersion, snapshot), AppJsonContext.Default.LayoutFile);
-        if (json == _lastWritten)
+        if (json == Volatile.Read(ref _lastWritten))
         {
             return;
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temp = path + ".tmp";
-        File.WriteAllText(temp, json);
-        File.Move(temp, path, overwrite: true);
-        _lastWritten = json;
+        Volatile.Write(ref _lastWritten, json);
+        writer.Replace(path, json, ex =>
+        {
+            Interlocked.CompareExchange(ref _lastWritten, null, json); // Not on disk after all: the next save writes it.
+            Log.Error("Could not save the layout.", ex);
+        });
     }
 }
 
