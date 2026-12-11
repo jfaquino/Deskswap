@@ -92,6 +92,9 @@ A window left hidden after a crash is the worst bug this app can have.
 
 - Data lives under `%LOCALAPPDATA%\Deskswap\` (`ProductInfo.DataFolderName`).
 - Use `System.Text.Json` with source generation and versioned schemas (`"schemaVersion": n`).
+- Never call into the file system on the UI thread or in a switch: a write can wait hundreds of ms while another
+  app writes a lot. Log lines and saved files go through `BackgroundFileWriter` (`AppFiles.Writer` in App); the
+  journal goes through its mapped view (design §8.1, §12).
 - Write atomically: write a temp file, then replace. If a file is corrupt, back it up as
   `*.corrupt-<timestamp>` and fall back to defaults. Never silently overwrite user data.
 - Settings changes merge field by field. Adding a new shortcut command must not reset existing bindings.

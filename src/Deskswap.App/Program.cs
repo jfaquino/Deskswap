@@ -22,6 +22,7 @@ internal static class Program
                 Log.Info($"Watchdog restored {restored} hidden windows.");
             }
 
+            AppFiles.Flush();
             return 0;
         }
 
@@ -60,6 +61,7 @@ internal static class Program
             Application.Run(context);
         }
 
+        AppFiles.Flush(); // The last lines and the layout saved on exit.
         return 0;
     }
 

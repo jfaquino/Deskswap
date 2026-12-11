@@ -108,6 +108,8 @@ internal static class JournalBench
                 stalls.Add(Stalls(size, "overwrite in place", overwrite));
             }
 
+            OtherFiles(n, row, stalls, folder, load);
+
             Console.WriteLine();
             foreach (string line in stalls)
             {
@@ -124,6 +126,52 @@ internal static class JournalBench
             writer?.Dispose();
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// Deskswap's other files written from the UI thread (smoke-test P10): a log line appended as <c>Log</c> did (a
+    /// length check, then <c>File.AppendAllText</c>), and <c>layout.json</c> saved as <c>LayoutStore</c> did (about
+    /// 4 KB through a temp file and a rename).
+    /// </summary>
+    private static void OtherFiles(int n, Action<string, string, List<double>> row, List<string> stalls, string folder, bool load)
+    {
+        string area = load ? "log, layout, loaded" : "log, layout";
+        string line = $"2026-12-11 09:43:26.945 INFO Desktop slide: 54 frames in 458 ms, typical 8.4 ms, worst 14.5 ms, 3 late; {new string('x', 300)}{Environment.NewLine}";
+        string log = Path.Combine(folder, "deskswap.log");
+        var append = Measure(n, () =>
+        {
+            var file = new FileInfo(log);
+            if (file.Exists && file.Length > 1024 * 1024)
+            {
+                File.Move(log, log + ".old", overwrite: true);
+            }
+
+            File.AppendAllText(log, line);
+        });
+        row(area, "log line appended (Log before)", append);
+        stalls.Add(Stalls(area, "log line appended", append));
+
+        byte[] layout = Encoding.UTF8.GetBytes(new string('l', 4186));
+        string layoutPath = Path.Combine(folder, "layout.json");
+        var steps = new double[4];
+        var save = Measure(n, () => Replace(layoutPath, layout, FileOptions.None, flush: false, steps));
+        row(area, "layout saved, temp + replace (before)", save);
+        stalls.Add(Stalls(area, "layout saved", save));
+
+        // Since P10: the caller only queues; the writer's thread does the same file calls.
+        using var writer = new BackgroundFileWriter("Journal bench writer");
+        string queuedLog = Path.Combine(folder, "queued.log");
+        var queuedAppend = Measure(n, () => writer.Append(queuedLog, line, 1024 * 1024));
+        row(area, "log line queued (BackgroundFileWriter)", queuedAppend);
+        stalls.Add(Stalls(area, "log line queued", queuedAppend));
+        string layoutText = Encoding.UTF8.GetString(layout);
+        string queuedLayout = Path.Combine(folder, "queued-layout.json");
+        var queuedSave = Measure(n, () => writer.Replace(queuedLayout, layoutText));
+        row(area, "layout save queued (BackgroundFileWriter)", queuedSave);
+        stalls.Add(Stalls(area, "layout save queued", queuedSave));
+        long start = Stopwatch.GetTimestamp();
+        bool flushed = writer.Flush(TimeSpan.FromSeconds(30));
+        stalls.Add(string.Create(CultureInfo.InvariantCulture, $"{area}: the writer's thread caught up {Stopwatch.GetElapsedTime(start).TotalMilliseconds:0} ms after the last request{(flushed ? string.Empty : " (not within 30 s)")}"));
     }
 
     private static string Stalls(string size, string path, List<double> times) => string.Create(
