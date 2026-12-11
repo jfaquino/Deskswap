@@ -21,6 +21,9 @@ internal enum TestWindowKind
 
     /// <summary>A per-pixel layered window (<c>UpdateLayeredWindow</c>, like WPF windows with transparency).</summary>
     LayeredPerPixel,
+
+    /// <summary>A layered window shown with nothing yet: invisible until <see cref="TestWindow.ShowPerPixel"/>.</summary>
+    LayeredPending,
 }
 
 /// <summary>A small solid-colored topmost window, to see whether a capture includes it.</summary>
@@ -111,6 +114,9 @@ internal sealed unsafe class TestWindow : IDisposable
         PInvoke.DeleteObject(brush);
         _ = PInvoke.ReleaseDC(_hwnd, dc);
     }
+
+    /// <summary>Gives a <see cref="TestWindowKind.LayeredPending"/> window its content, opaque, in one <c>UpdateLayeredWindow</c>.</summary>
+    public void ShowPerPixel(ScreenRect bounds, uint rgb) => UpdateLayered(bounds, 0xFF000000 | rgb);
 
     /// <summary>Leaves the window out of captures, or lets them see it again.</summary>
     public void SetHiddenFromCapture(bool hidden) =>

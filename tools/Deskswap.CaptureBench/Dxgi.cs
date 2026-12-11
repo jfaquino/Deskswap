@@ -99,6 +99,9 @@ internal sealed unsafe class Duplication : IDisposable
         }
     }
 
+    /// <summary>Gets when the frame <see cref="Capture"/> last got was presented (a <see cref="Stopwatch"/> timestamp), or 0.</summary>
+    public long LastPresent { get; private set; }
+
     public bool Capture(ScreenRect area, uint* target, uint timeoutMs, out bool newFrame)
     {
         newFrame = false;
@@ -121,6 +124,7 @@ internal sealed unsafe class Duplication : IDisposable
 
                 _context.CopyResource(_latest, texture);
                 newFrame = true;
+                LastPresent = info.LastPresentTime;
                 Marshal.ReleaseComObject(resource);
             }
             finally

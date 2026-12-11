@@ -80,13 +80,15 @@ public sealed class SlideAnimator : IDisposable
     private const double MaxCoveredMs = 1000;
 
     /// <summary>
-    /// How many frames the compositor gets to put the covers on screen before the switch goes on under them. Painted and
-    /// made opaque, a cover can still reach the screen a few frames later, while the windows the switch hides vanish at
-    /// once: the screen showed the wallpaper in between in 33 of 44 switches made at once, 9 of 44 after one frame, 2 of
-    /// 80 after two (both after the screen sat still for seconds), 0 of 60 after three
+    /// How many frames the compositor gets to put the covers on screen before the switch goes on under them. A cover
+    /// painted with GDI and made opaque reached the screen a few frames late, while the windows the switch hid vanished
+    /// at once: the wallpaper showed in between in 33 of 44 switches made at once, 0 of 60 after three frames, which
+    /// cost about 20 ms before every switch. A cover handed over in one <c>UpdateLayeredWindow</c> call
+    /// (<see cref="ScreenCover"/>) is never on screen later than a hide asked for after it: 0 of 120 switches made at
+    /// once, 60 on each of the owner's monitors (120 and 59.94 Hz), after the screen sat still 0.2 to 15 s
     /// (<c>tools/Deskswap.CaptureBench coverup</c>).
     /// </summary>
-    private const int FramesToCover = 3;
+    private const int FramesToCover = 0;
 
 
     /// <summary>How long the new desktop's picture takes to dissolve into the real desktop once it is in place.</summary>

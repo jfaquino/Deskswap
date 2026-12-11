@@ -3,6 +3,7 @@ using Deskswap.Core;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Deskswap.Platform;
 
@@ -309,7 +310,52 @@ public sealed unsafe class ScreenImage : IDisposable
     /// <returns>The picture.</returns>
     internal static ScreenImage FromBuffer(ScreenRect source, PixelBuffer buffer, int x, int y) => new(source, buffer.Retain(), x, y);
 
-    /// <summary>Draws part of the picture one pixel per pixel. The caller holds a reference.</summary>
+    /// <summary>
+    /// Hands the whole picture to a layered window as its content, in one call (<c>UpdateLayeredWindow</c>, which copies
+    /// it), with one opacity for all of it. The caller holds a reference.
+    /// </summary>
+    /// <param name="window">The layered window, of the picture's size.</param>
+    /// <param name="alpha">0 (invisible) to 255 (opaque).</param>
+    /// <returns><see langword="true"/> if Windows took it.</returns>
+    internal bool PutOn(HWND window, byte alpha)
+    {
+        var memory = PInvoke.CreateCompatibleDC(HDC.Null);
+        if (memory.IsNull)
+        {
+            return false;
+        }
+
+        try
+        {
+            // A bitmap can be selected into one device context at a time; two pictures cut from one read share it.
+            lock (_buffer.SelectGate)
+            {
+                var previous = PInvoke.SelectObject(memory, _buffer.Bitmap);
+                if (previous.IsNull)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    var size = new SIZE(Source.Width, Source.Height);
+                    var origin = new System.Drawing.Point(_x, _y);
+                    var blend = ScreenCover.Blend(alpha);
+                    return PInvoke.UpdateLayeredWindow(window, HDC.Null, null, &size, memory, &origin, default, &blend, UPDATE_LAYERED_WINDOW_FLAGS.ULW_ALPHA);
+                }
+                finally
+                {
+                    PInvoke.SelectObject(memory, previous);
+                }
+            }
+        }
+        finally
+        {
+            PInvoke.DeleteDC(memory);
+        }
+    }
+
+    /// <summary>Draws part of the picture one pixel per pixel (for tests). The caller holds a reference.</summary>
     /// <param name="target">The device context to draw into.</param>
     /// <param name="x">The left edge in <paramref name="target"/>.</param>
     /// <param name="y">The top edge in <paramref name="target"/>.</param>

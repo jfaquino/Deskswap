@@ -247,6 +247,8 @@ the owner's real keys where focus matters.
 | — | #33 | **pass** | The same race without the view: a window in front, `Win+Ctrl+→` four times, the monitor stayed on the desktop switched to each time (switch 4.3–5.8 ms). Unit test: `ChangeApplierSummonTests.A_window_in_front_before_its_hide_landed_is_not_summoned`. |
 | S2.12 | #34 | **pass** | 2026-12-10, monitor-return branch (stacked on #33's). Left (non-primary) monitor's desktop 1 with its 6 windows (Claude, Vivaldi, Chrome, WhatsApp, a Qt app) plus two test Notepads, one normal and one maximized; `DisplaySwitch.exe /internal`, 10 s, `/extend`, 12 s; each window's state and rectangle compared before and after. **Windows' "Minimize windows when a monitor is disconnected" on:** Windows minimized 5 of them and moved the maximized Notepad and WhatsApp to the right monitor; all 8 came back on the left exactly as they were, none minimized. Log: "Back with their monitor, where they were before it went away: 7 windows (5 minimized by Windows, restored)." The 7 are all of desktop 1's windows; the 8th window, WhatsApp's second, isn't one Deskswap manages and came back with its app. A first run showed two windows flush with the left edge coming back 7 px in (Windows nudges a restore position that overhangs the screen); they are now also moved to their exact rectangle. **Setting off:** Windows moved all of them, visible, to the right monitor; all came back exactly as they were ("7 windows (0 minimized by Windows, restored)"). Not fixed: in the first setting-off run, on the same build, the Claude app's window came back 7 px shorter (1039 → 1032 tall, the work area's height: its invisible bottom border had overhung the taskbar). It was put back, so the app or Windows trimmed it when shown again; the rerun can't tell, since the window started at 1032. Minor, left as a polish item. Noting the places costs about 0.1 ms a reconcile (33 windows: 0.08 ms). Unit tests: `WindowPlacementsTests` (13), `WindowPutBackTests` (5), and `DesktopPoolMonitorTests.Windows_minimized_by_Windows_after_a_disconnect_*`, `Windows_moved_by_Windows_after_a_disconnect_come_back_*`. |
 
+| P8, P2 | #37 | **pass** | 2026-12-11, switch-speed branch. Each case 8 times by script (injected `Win+Ctrl+→`/`←` on the right monitor, `Win+Ctrl+1`/`3` there for swaps), right desktop 3 windows (Chrome, Sticky Notes, Steam), left 4, so a swap moves 7. `main` (60e7a48) and the branch, each with the slide on and off, one after the other; key to switch applied, median, switch itself in brackets. Slide on, back to the windows: 47 (3.2) → **30 ms** (4.7). Away from them: 57 (8.2) → 124 (72), but 48 → **31 ms** leaving out the journal write. Slide on, swap: 114 (41) → **53 ms (1.2)**. Slide off, swap: 67 (64) → **3.4 ms (1.4)**. Slide off, back: 7 → 6 ms. Slide off, away: 71 → 165, but 29 → 31 ms leaving out the journal write. Key to covered with the slide: 44–47 → 26–28 ms; "for the screen to show it" 20–21 → 0 ms. The swap's 7 windows were moved after the switch, the last 79–134 ms after it ("Moved after the switch: 7 windows in taskbar order, the last 134 ms after the switch (each took 11, 4, 20, 10, 20, 9, 56 ms; slowest WhatsApp)"). No failed or dropped moves. Journal writes of 70–200 ms in about half the switches that hid windows, on `main` too (P9). Benches: `coverup` 0 of 60 switches made at once showed the wallpaper on each monitor (120 and 59.94 Hz); `seams` 0 of 30 last picture first, held up or not; `overview` 2 and 5 late frames in about 1160 (`main` the same run: 2 and 7); `slide` one monitor 26–28 ms, swap 44–47 ms. Not checked by eye: the swap of a maximized window and the taskbar order after a swap (in the PR's checklist). |
+
 ## Issues found
 
 Drafts, not filed. Severity: **blocks closing M3**, **fix soon**, or **polish**.
@@ -408,7 +410,8 @@ plain WhatsApp side panel) rather than real blank windows: worth checking `Windo
 - **P1. Seams bench: edge frames when held up.** 3 of 60 held-up slides showed the desktop for a frame at an edge
   (0 of 30 in the README's run).
 - **P2. A swap's switch can take over 50 ms.** 62.6 and 65.8 ms in 2 of 4 swaps (key to switch 129 and 140 ms), from
-  the synchronous relocations. A known follow-up from #18.
+  the synchronous relocations. A known follow-up from #18. **Fixed (#37):** the swap's windows move after the
+  switch; switch itself 1.2–1.4 ms (see the re-runs above).
 - **P3. The taskbar check expects a moved, pinned or merged window at the end.** A window moved with
   `Win+Ctrl+Shift+→`, a pinned one, or windows merged from a removed desktop are never hidden, so their button stays
   in place. The check then logs a mismatch (15:21:32.824, 15:28:50.566, 15:42:38.611).
@@ -422,4 +425,9 @@ plain WhatsApp side panel) rather than real blank windows: worth checking `Windo
 - **P7. Design §6.2 says a shortcut "pressed repeatedly or held"**, but holding it switches once (the matcher
   swallows auto-repeat by design). Fix the wording.
 - **P8. Key to switch with the slide is about 47 ms against §12's 28–31.** It's mostly the wait for the cover to
-  reach the screen. Either §12 should count that wait or the wait should get shorter.
+  reach the screen. Either §12 should count that wait or the wait should get shorter. **Fixed (#37):** the covers
+  get their picture in one `UpdateLayeredWindow` call and the switch doesn't wait for them; 30 ms (see the re-runs
+  above).
+- **P9. The journal write sometimes takes 70–200 ms** (11 December 2026, `main` and the switch-speed branch alike):
+  it is written before the hides (design §8), so a switch away from windows took 124–165 ms where it would take
+  31 ms. `CaptureBench journal` showed single 180–204 ms writes too. Not looked into.

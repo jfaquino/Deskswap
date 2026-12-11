@@ -151,6 +151,8 @@ EndPaint
 SetWindowRgn
 CreateRectRgn
 SetLayeredWindowAttributes
+UpdateLayeredWindow
+AC_SRC_OVER
 UpdateWindow
 GdiFlush
 WM_PAINT

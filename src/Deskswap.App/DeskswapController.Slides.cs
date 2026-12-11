@@ -352,7 +352,7 @@ internal sealed partial class DeskswapController
         {
             _slideCost = _switchTiming?.Format(_coveredMonitors);
         }
-        else if (_switchTiming is { } timing && (changes.Hide.Count > 0 || changes.Show.Count > 0))
+        else if (_switchTiming is { } timing && changes.HasWindowChanges)
         {
             Log.Info(timing.FormatUncovered(carriedOn: _slideAnimator?.IsActive == true));
         }

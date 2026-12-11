@@ -8,7 +8,9 @@ namespace Deskswap.Platform;
 /// hide, relocate, show, focus, forget. Nothing here waits for another app (design §12): hides and shows are requests
 /// each app carries out when it gets to them, and the journal is written to disk only before a hide. Shows are asked
 /// for one after another, in taskbar order, so the windows' buttons come back where they were (design §9): the first
-/// during <see cref="Apply"/>, the others from a thread of their own (<see cref="ShowChain"/>).
+/// during <see cref="Apply"/>, the others from a thread of their own (<see cref="ShowChain"/>). Windows that stay on
+/// screen while they move to another monitor (a swap's) are moved after the switch, also one after another in
+/// taskbar order, from a thread of their own too (<see cref="MoveChain"/>).
 /// </summary>
 /// <param name="journal">The write-ahead journal of hidden windows.</param>
 public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
@@ -19,6 +21,13 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     private readonly AppIds _appIds = new();
 
     private readonly ShowChain _chain = new();
+    private readonly MoveChain _moves = new();
+
+    /// <summary>
+    /// The longest a switch that moves a window itself waits for an earlier switch's moves of it still queued, so they
+    /// land in the order asked for. Only a switch right after a swap, with an app slow to move, ever waits.
+    /// </summary>
+    private static readonly TimeSpan MoveWaitLimit = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
     /// The longest wait for one window to show before the next is asked for. An app this slow, or not responding,
@@ -172,9 +181,10 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         ArgumentNullException.ThrowIfNull(observed);
         ArgumentNullException.ThrowIfNull(layout);
         var onScreen = new List<(WindowId, MonitorId, WindowPlacement)>();
+        var inFlight = _moves.InFlight; // Still where it was: noted once its move has landed.
         foreach (var window in observed)
         {
-            if (window.IsVisible && WindowOperations.ReadPlacement((nint)window.Id.Handle, layout.Primary) is { } placement)
+            if (window.IsVisible && !inFlight.ContainsKey(window.Id) && WindowOperations.ReadPlacement((nint)window.Id.Handle, layout.Primary) is { } placement)
             {
                 onScreen.Add((window.Id, window.Monitor, placement));
             }
@@ -192,6 +202,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     public void MonitorsChanged(MonitorLayout layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        _moves.Cancel(); // Made for the old monitors; the pool puts the windows where they belong again.
         _placements.MonitorsChanged(layout.Ids);
     }
 
@@ -220,8 +231,29 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
         remove => _chain.Completed -= value;
     }
 
-    /// <summary>Gets a value indicating whether a switch's shows are still being asked for.</summary>
-    public bool IsShowing => _chain.IsActive;
+    /// <summary>Gets a value indicating whether a switch's shows are still being asked for, or its moves made.</summary>
+    public bool IsShowing => _chain.IsActive || _moves.IsMoving;
+
+    /// <summary>
+    /// Raised on the move chain's thread once a switch's windows that stay on screen have all been moved to their new
+    /// monitor (design §12).
+    /// </summary>
+    public event EventHandler<MovesResult>? MovesCompleted
+    {
+        add => _moves.Completed += value;
+        remove => _moves.Completed -= value;
+    }
+
+    /// <summary>
+    /// Gets the windows as they will be once the moves still in flight have landed (see <see cref="TravellingWindows.AsLanded"/>).
+    /// </summary>
+    /// <param name="observed">The windows as observed.</param>
+    /// <returns>The windows, each still being moved on the monitor it is going to.</returns>
+    public IReadOnlyList<ObservedWindow> AsLanded(IReadOnlyList<ObservedWindow> observed)
+    {
+        ArgumentNullException.ThrowIfNull(observed);
+        return _moves.IsMoving ? TravellingWindows.AsLanded(observed, _moves.InFlight) : observed;
+    }
 
     /// <summary>
     /// Follows the windows' taskbar buttons (design §9): call with every observation of the windows Deskswap follows.
@@ -354,9 +386,25 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             cost.HidesMs = Lap(ref mark);
         }
 
-        // In taskbar order: each moved window gets a button at the end of the other monitor's taskbar.
+        // In taskbar order: each moved window gets a button at the end of the other monitor's taskbar. Windows that stay
+        // on screen (a swap's) are moved after the switch, on the move chain's thread, still one after another; the
+        // others now, as their hide or show needs them in place (design §12).
         var taskbarOrder = _taskbar.Order(changes.Relocations.Select(r => r.Window));
         var movingOwned = changes.Relocations.Count == 0 ? [] : OwnedOf(changes.Relocations.Select(r => r.Window), comingOwned);
+        var afterSwitch = TravellingWindows.Split(changes).AfterSwitch.ToHashSet();
+        var queued = new List<QueuedMove>();
+        if (changes.Relocations.Count > afterSwitch.Count && _moves.IsMoving)
+        {
+            // A window moved now must not be overtaken by an earlier move of it still queued.
+            var inFlight = _moves.InFlight;
+            if (changes.Relocations.Any(r => !afterSwitch.Contains(r) && inFlight.ContainsKey(r.Window)))
+            {
+                long waitFrom = Stopwatch.GetTimestamp();
+                _moves.WaitIdle(MoveWaitLimit);
+                cost.MoveWaitMs = Stopwatch.GetElapsedTime(waitFrom).TotalMilliseconds;
+            }
+        }
+
         foreach (var relocation in changes.Relocations.OrderBy(r => IndexOf(taskbarOrder, r.Window)))
         {
             if (!layout.TryGet(relocation.To, out var to))
@@ -368,6 +416,14 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             var from = relocation.From is { } known && layout.TryGet(known, out var origin)
                 ? origin
                 : layout.MonitorOf((nint)relocation.Window.Handle);
+            if (afterSwitch.Contains(relocation) && from is not null && from != to)
+            {
+                var owned = movingOwned.Where(o => o.Owner == relocation.Window).Select(o => o.Window).ToList();
+                queued.Add(new QueuedMove(relocation.Window, from, to, layout.Primary, owned));
+                _taskbar.Moved(relocation.Window, relocation.To);
+                continue;
+            }
+
             // Coming back with its monitor: where it was before the monitor went away, not minimized by Windows.
             var before = relocation.From is null ? _placements.TakeParked(relocation.Window, relocation.To) : null;
             bool? restored = before is { } placement ? WindowOperations.PutBack(relocation.Window, placement, to, layout) : null;
@@ -403,6 +459,8 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             _taskbar.Moved(relocation.Window, relocation.To);
         }
 
+        _moves.Post(queued);
+        cost.MovesQueued = queued.Count;
         cost.RelocationsMs = Lap(ref mark);
         if (changes.Show.Count > 0)
         {
@@ -485,6 +543,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     {
         // The windows of a switch's shows not asked for yet are still hidden, and in the journal: shown here.
         _chain.Cancel();
+        _moves.Cancel();
         _chain.TakePosted();
         var startTimes = new Dictionary<uint, long>();
         var hidden = _journal.Windows
@@ -507,6 +566,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     public void Dispose()
     {
         _chain.Dispose(); // Asks for any shows left first.
+        _moves.Dispose();
         _anchors.Dispose();
     }
 
@@ -809,8 +869,16 @@ public sealed class ApplyCost
     /// <summary>Gets or sets how many windows were shown.</summary>
     public int Shown { get; set; }
 
-    /// <summary>Gets or sets how many windows were moved to another monitor.</summary>
+    /// <summary>Gets or sets how many windows were moved to another monitor during the switch.</summary>
     public int Relocated { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many windows that stay on screen were handed to the move chain, to move after the switch.
+    /// </summary>
+    public int MovesQueued { get; set; }
+
+    /// <summary>Gets or sets how long the switch waited for an earlier switch's moves still queued, in ms.</summary>
+    public double MoveWaitMs { get; set; }
 
     /// <summary>
     /// Gets or sets how many windows came back with their monitor and were put back where they were before it went
@@ -839,7 +907,10 @@ public sealed class ApplyCost
     /// <summary>Gets or sets the time spent asking windows to hide.</summary>
     public double HidesMs { get; set; }
 
-    /// <summary>Gets or sets the time spent moving windows to another monitor.</summary>
+    /// <summary>
+    /// Gets or sets the time spent moving windows to another monitor during the switch, and handing the others to the
+    /// move chain.
+    /// </summary>
     public double RelocationsMs { get; set; }
 
     /// <summary>Gets or sets the time spent asking windows to show, in their stacking order.</summary>
