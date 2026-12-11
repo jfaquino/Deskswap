@@ -97,6 +97,13 @@ internal static class Program
             Console.WriteLine();
         }
 
+        if (mode is "undrawn")
+        {
+            Console.WriteLine("Whether the slide's check for undrawn windows takes drawn windows on screen for undrawn ones (read only):");
+            UndrawnBench.Run(n);
+            Console.WriteLine();
+        }
+
         if (mode is "taskbar-read")
         {
             Console.WriteLine("Reading the taskbars' buttons through Deskswap's TaskbarReader (read only; touches no window):");
