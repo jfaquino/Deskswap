@@ -188,7 +188,7 @@ needs to be away for at least 5 minutes.
 | Cloaked, UWP and Store apps; class changes; empty titles | pass for what was on the desktop: Calculator (Store), Sticky Notes, WhatsApp, Steam, Terminal hid and showed in every switch. No window with a changing class or an empty title was seen | S1.11, S1.12, all slides |
 | Full-screen apps and games; don't break exclusive full screen | partial: Chrome `F11` and a borderless game pass; exclusive mode untested (no such game) | S2.5, S2.6 |
 | Held-up slide never shows the desktop between its pictures | pass (P1) | (b) seams |
-| An undrawn window doesn't slide in blank; neither do overview previews | partial: 8 of 121 slides slid in as they were; previews not checked | S2.1, S2.2, issue 5 |
+| An undrawn window doesn't slide in blank; neither do overview previews | partial: 8 of 121 slides slid in as they were; previews not checked; after #36 0 of 26 (a short session) | S2.1, S2.2, issue 5 |
 | No wallpaper flash after the screen sat still | pass | (b) coverup |
 | Cross-slide 0–1 late frames, previews fade in smoothly | **fail** on the real desktop (bench passes); "Preview motion" 0 late | (b), S1.19, issue 4 |
 | A slide cut short says why | pass | S2.4 |
@@ -205,7 +205,7 @@ needs to be away for at least 5 minutes.
 | Zoom (click a card, digit) | pass | S1.18 |
 | Cross-slide (shortcut with the overview open) | fail: late frames (issue 4) | S1.19 |
 | Indicator (pill) | pass: names, dots, "no such desktop", "Each monitor needs a desktop" | S1.2, S1.5, S2.7 |
-| Slide | pass; the wait for undrawn windows partial (issue 5) | S1.2, S1.3, S2.1, S2.4 |
+| Slide | pass; the wait for undrawn windows partial (issue 5); drawn windows no longer waited for after #36 | S1.2, S1.3, S2.1, S2.4 |
 
 ### Timing against § 12
 
@@ -250,6 +250,7 @@ the owner's real keys where focus matters.
 | P10 | — | **pass** | 2026-12-11, P10 branch (log and layout written off the UI thread, stacked on P9's), Release build. A PowerShell process wrote 4 GB files on C: through the file cache meanwhile (73 GB in 100 s). 20 injected `Win+Ctrl+←`/`→` pairs on the monitor with 4 windows: all 40 switches waited 0.2–0.5 ms in the queue (once 1.8), against 207 and 764 ms before. Key to switch 22–39 ms, apart from the first two (112 and 78 ms, the slide's first run). The journal took 0.0–0.1 ms (1.2 on the first switch). Lines keep landing in the log in order. Deskswap killed right after a hiding switch: "Watchdog restored 4 hidden windows." reached the log, written by the watchdog's own writer before it exited. Exited from the tray: "Exited; showed 0 hidden windows." was written, and `layout.json` was last written at its last change, with no `.tmp` left. |
 | P9 | — | **pass** | 2026-12-11, P9 branch (mapped journal), Release build. A PowerShell process wrote 4 GB files on C: through the file cache meanwhile (about 0.8 GB/s). On the right monitor, 10 injected `Win+Ctrl+→`/`←` pairs between desktop 3 (Gmail, Steam, Sticky Notes and one owned window) and the empty desktop 2: "journal 0.0" (once 0.1) in all 10 switches that hid the 4 windows, which took 25–36 ms from key to switch, plus two that waited 207 and 764 ms in the queue (P10). Crash safety: right after a hiding switch, Deskswap's main process was killed and the watchdog logged "Watchdog restored 4 hidden windows." Started again, it hid the 4 again per the saved layout (slot B, sequence 32, carried over from the run before). The watchdog and Deskswap were killed, Gmail and Steam stayed hidden, and the next start logged "Recovered 4 hidden windows at startup." Exited from the tray: "showed 0 hidden windows", `journal.dat` 69,632 bytes (header and two 32 KB slots). The 3 windows were on desktop 3 from the first switch of the run, where the owner remembered them on Main; the log can't tell when they got there. |
 | P8, P2 | #37 | **pass** | 2026-12-11, switch-speed branch. Each case 8 times by script (injected `Win+Ctrl+→`/`←` on the right monitor, `Win+Ctrl+1`/`3` there for swaps), right desktop 3 windows (Chrome, Sticky Notes, Steam), left 4, so a swap moves 7. `main` (60e7a48) and the branch, each with the slide on and off, one after the other; key to switch applied, median, switch itself in brackets. Slide on, back to the windows: 47 (3.2) → **30 ms** (4.7). Away from them: 57 (8.2) → 124 (72), but 48 → **31 ms** leaving out the journal write. Slide on, swap: 114 (41) → **53 ms (1.2)**. Slide off, swap: 67 (64) → **3.4 ms (1.4)**. Slide off, back: 7 → 6 ms. Slide off, away: 71 → 165, but 29 → 31 ms leaving out the journal write. Key to covered with the slide: 44–47 → 26–28 ms; "for the screen to show it" 20–21 → 0 ms. The swap's 7 windows were moved after the switch, the last 79–134 ms after it ("Moved after the switch: 7 windows in taskbar order, the last 134 ms after the switch (each took 11, 4, 20, 10, 20, 9, 56 ms; slowest WhatsApp)"). No failed or dropped moves. Journal writes of 70–200 ms in about half the switches that hid windows, on `main` too (P9). Benches: `coverup` 0 of 60 switches made at once showed the wallpaper on each monitor (120 and 59.94 Hz); `seams` 0 of 30 last picture first, held up or not; `overview` 2 and 5 late frames in about 1160 (`main` the same run: 2 and 7); `slide` one monitor 26–28 ms, swap 44–47 ms. Not checked by eye: the swap of a maximized window and the taskbar order after a swap (in the PR's checklist). |
+| S2.1 | #36 | **pass** for drawn windows | 2026-12-11, slide-undrawn-check branch (merged with #35's for the run), Release build. `CaptureBench undrawn` (new, read only) measures every window on screen as the slide does. A small Store window (ApplicationFrameHost) looked undrawn though drawn in 5 of 5 rounds at full size (35 cells with detail in its card picture, 20 at full size), and in 0 of 5 at the card picture's size. A fresh Notepad and a dark Terminal: 0 of 5 either way. The owner's own use for 4 minutes (11:36–11:40), 26 desktop slides on both monitors: 0 hit the 300 ms limit (8 of 121 at `505c155`), 6 waited for windows to draw, 72–268 ms after the switch (27 of 121). No drawn window that the old check would have taken for undrawn, and none plain. Key to switch 28–30 ms, swaps about 60 ms. Not covered: desktops away for minutes, real blank windows (handled as before), and the overview's previews (S2.2). |
 
 ## Issues found
 
@@ -378,6 +379,14 @@ of 29–30 on the left. One cross-slide (a desktop removed in the overview, 15:4
 Both monitors paced at about 8.3 ms, so the 60 Hz case is still untested.
 
 ### Issue 5: About 1 slide in 15 slides in a window it found undrawn
+
+Filed as #36; the false positives are fixed (see "Re-runs after the M3 fixes"). The cause: the check compared the
+window's card picture (the screen shrunk to 640 px wide with halftone, then to about 360) with the new desktop's
+picture at full size. Thin text on a plain page (Notepad's, a small Store app's, a chat list) blurs into gray detail
+in the card picture, but at full size its 1-px strokes fall between the points the check measures, so those cells
+looked flat and a drawn window was taken for undrawn and waited for up to the 300 ms limit. The new picture is now
+measured at the size of the earlier one. Windows that really haven't drawn are still waited for as before, up to
+the same 300 ms.
 
 Severity: **fix soon** (§13 undrawn windows).
 

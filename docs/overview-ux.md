@@ -415,7 +415,8 @@ All durations halve to fades if Windows "Animation effects" is off.
     stands in for it (drawn by WPF, moving on the same curve) until its live preview has content, using the slide's
     rule for that wait (one shared rule, `PaintWait`: the switch has landed, then two frames and 30 ms; cut short
     150 ms after the switch, and the landing given up on after 250 ms). The wait also lasts while a window still looks
-    undrawn: only its background, or its title bar, where its card picture had content (`WindowDetail`, design §6.2;
+    undrawn: only its background, or its title bar, where its card picture had content (`WindowDetail`, measured at
+    the card picture's size, design §6.2;
     each window draws its picture on request, `PrintWindow`, on a thread of its own so the zoom doesn't stutter), up
     to 300 ms after the switch. Its preview then joins the motion where it is, on the motion thread, and the picture
     goes a frame later. A window whose preview still has no content keeps its picture to the end. The cross-slide's
