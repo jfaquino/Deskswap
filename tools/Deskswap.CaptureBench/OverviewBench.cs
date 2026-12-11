@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows.Threading;
 using Deskswap.Core;
@@ -74,6 +75,9 @@ internal static partial class OverviewBench
 
         private static readonly int Trace = int.TryParse(Environment.GetEnvironmentVariable("DESKSWAP_BENCH_TRACE"), out int t) ? t : 0;
 
+        /// <summary>How many times the shown desktop is removed after the switches (each a cross-slide of its own).</summary>
+        private static readonly int Removals = int.TryParse(Environment.GetEnvironmentVariable("DESKSWAP_BENCH_REMOVALS"), out int r) ? r : 6;
+
         private static readonly uint[] Colors = [0x2060C0, 0x20A060, 0xC06020, 0x8030A0, 0xA0A020, 0x20A0A0, 0xC02060, 0x606060];
 
         private readonly MonitorLayout _layout;
@@ -86,7 +90,16 @@ internal static partial class OverviewBench
         /// </summary>
         private readonly Dispatcher _windowThread = StartWindowThread();
         private readonly Dictionary<MonitorId, Desk> _shown = [];
+        /// <summary>The desktop the monitor under test shows first, and comes back to between the others.</summary>
+        private readonly Desk _home;
+
+        /// <summary>A desktop with as many windows as the others, for the monitor under test.</summary>
         private readonly Desk _spare;
+
+        /// <summary>A desktop with no windows, for the monitor under test: every other trip away goes there.</summary>
+        private readonly Desk _empty;
+
+        private int _trips;
         private readonly IReadOnlyDictionary<MonitorId, Wallpaper> _wallpapers;
         private readonly List<string> _lines = [];
         private readonly List<double> _queues = [];
@@ -105,9 +118,12 @@ internal static partial class OverviewBench
                 _shown[monitor.Id] = desk;
             }
 
-            _spare = new Desk(new DesktopId(Guid.NewGuid()), number, target);
+            _home = _shown[target.Id];
+            _spare = new Desk(new DesktopId(Guid.NewGuid()), number++, target);
             _desks.Add(_spare);
-            foreach (var desk in _desks.Where(d => d.Monitor == target || _shown[d.Monitor.Id] == d))
+            _empty = new Desk(new DesktopId(Guid.NewGuid()), number, target); // No windows: only the leaving tiles move.
+            _desks.Add(_empty);
+            foreach (var desk in _desks.Where(d => d == _spare || _shown[d.Monitor.Id] == d))
             {
                 for (int i = 0; i < perDesktop; i++)
                 {
@@ -179,34 +195,148 @@ internal static partial class OverviewBench
                 }
 
                 await done.Task;
-                var frames = new List<(double At, double RenderingMs)>();
-                long switched = Stopwatch.GetTimestamp();
-                void OnRendering(object? sender, EventArgs e) =>
-                    frames.Add((Stopwatch.GetElapsedTime(switched).TotalMilliseconds, ((System.Windows.Media.RenderingEventArgs)e).RenderingTime.TotalMilliseconds));
-                if (i < Trace)
-                {
-                    System.Windows.Media.CompositionTarget.Rendering += OnRendering;
-                }
-
-                await Task.Delay(900);
-                if (i < Trace)
-                {
-                    System.Windows.Media.CompositionTarget.Rendering -= OnRendering;
-                    Console.WriteLine($"    Frames after switch {i} (ms after the switch / gap / rendering time gap):");
-                    var text = new System.Text.StringBuilder("     ");
-                    for (int k = 1; k < frames.Count; k++)
-                    {
-                        text.Append(CultureInfo.InvariantCulture, $" {frames[k].At:0}/{frames[k].At - frames[k - 1].At:0.0}/{frames[k].RenderingMs - frames[k - 1].RenderingMs:0.0}");
-                    }
-
-                    Console.WriteLine(text);
-                }
+                await Settle(i < Trace ? $"switch {i}" : null);
             }
 
+            var switches = _lines.ToList();
+            var removals = await RemoveAndRestore(host, Removals);
+
+            // Again with the strip expanded, as when its close button is clicked: the removed card closes up, and the
+            // cards may change size.
+            ExpandStrip(host);
+            await Task.Delay(500);
+            var expanded = await RemoveAndRestore(host, Removals);
             host.Close(animate: false);
             await Task.Delay(300);
             host.Dispose();
+            _lines.Clear();
+            _lines.AddRange(switches);
             Report(n);
+            Summarize($"removing the shown desktop, strip collapsed ({Removals} times)", removals);
+            Summarize($"removing the shown desktop, strip expanded ({Removals} times)", expanded);
+        }
+
+        /// <summary>
+        /// Expands the strip of the monitor under test as moving the keyboard to it does (Tab): the bench never moves the
+        /// pointer. Through reflection, the overview's windows being internal to it.
+        /// </summary>
+        private void ExpandStrip(OverviewHost host)
+        {
+            const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+            if (typeof(OverviewHost).GetField("_windows", Private)?.GetValue(host) is System.Collections.IDictionary windows
+                && windows[_target.Id] is { } window)
+            {
+                window.GetType().GetMethod("ToggleStripFocus")?.Invoke(window, null);
+            }
+            else
+            {
+                Console.WriteLine("    Could not expand the strip.");
+            }
+        }
+
+        /// <summary>
+        /// Removes the desktop the monitor under test shows, with the overview open, as its close button does: its windows
+        /// merge into the next desktop, which the monitor shows from then on (a cross-slide with windows that stay on
+        /// screen). Then puts it back and goes to it again, for the next time.
+        /// </summary>
+        /// <returns>The cross-slide lines of the removals.</returns>
+        private async Task<List<string>> RemoveAndRestore(OverviewHost host, int times)
+        {
+            var lines = new List<string>();
+            for (int i = 0; i < times; i++)
+            {
+                if (_shown[_target.Id] != _home)
+                {
+                    SwitchTo(host, _home);
+                    await Settle(null);
+                }
+
+                int index = _desks.IndexOf(_home);
+                var merged = _home.Windows.ToList();
+                var showing = _spare.Windows.Select(w => w.Id).ToList();
+                _lines.Clear();
+                _desks.Remove(_home);
+                Renumber();
+                _spare.Windows.InsertRange(0, merged);
+                foreach (var id in showing)
+                {
+                    _spare.Windows.First(w => w.Id == id).Window.SetVisible(true);
+                }
+
+                _shown[_target.Id] = _spare;
+                host.Update(State(), [], showing);
+                await Settle(i < Trace ? $"removal {i}" : null);
+                lines.AddRange(_lines.Where(l => l.StartsWith("Overview cross-slide", StringComparison.Ordinal)));
+                if (Environment.GetEnvironmentVariable("DESKSWAP_BENCH_VERBOSE") == "1")
+                {
+                    foreach (var line in _lines)
+                    {
+                        Console.WriteLine($"    (removal) {line}");
+                    }
+                }
+
+                // Back as it was: the removed desktop again, its windows on it, the spare one showing.
+                _spare.Windows.RemoveRange(0, merged.Count);
+                _desks.Insert(index, _home);
+                Renumber();
+            }
+
+            return lines;
+        }
+
+        /// <summary>Waits for a switch's motions to end, printing every <c>Rendering</c> gap if asked.</summary>
+        /// <param name="trace">What to call the switch in the trace; <see langword="null"/> for no trace.</param>
+        private static async Task Settle(string? trace)
+        {
+            var frames = new List<(double At, double RenderingMs)>();
+            long switched = Stopwatch.GetTimestamp();
+            void OnRendering(object? sender, EventArgs e) =>
+                frames.Add((Stopwatch.GetElapsedTime(switched).TotalMilliseconds, ((System.Windows.Media.RenderingEventArgs)e).RenderingTime.TotalMilliseconds));
+            if (trace is not null)
+            {
+                System.Windows.Media.CompositionTarget.Rendering += OnRendering;
+            }
+
+            await Task.Delay(900);
+            if (trace is not null)
+            {
+                System.Windows.Media.CompositionTarget.Rendering -= OnRendering;
+                Console.WriteLine($"    Frames after {trace} (ms after the switch / gap / rendering time gap):");
+                var text = new System.Text.StringBuilder("     ");
+                for (int k = 1; k < frames.Count; k++)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $" {frames[k].At:0}/{frames[k].At - frames[k - 1].At:0.0}/{frames[k].RenderingMs - frames[k - 1].RenderingMs:0.0}");
+                }
+
+                Console.WriteLine(text);
+            }
+        }
+
+        private void Renumber()
+        {
+            for (int i = 0; i < _desks.Count; i++)
+            {
+                _desks[i].Number = i + 1;
+            }
+        }
+
+        private void SwitchTo(OverviewHost host, Desk to)
+        {
+            var from = _shown[_target.Id];
+            var hiding = from.Windows.Select(w => w.Id).ToList();
+            host.PrepareForSwitch(hiding);
+            foreach (var (_, window) in from.Windows)
+            {
+                window.SetVisible(false);
+            }
+
+            foreach (var (_, window) in to.Windows)
+            {
+                window.SetVisible(true);
+            }
+
+            _shown[_target.Id] = to;
+            host.Update(State(), hiding, [.. to.Windows.Select(w => w.Id)]);
         }
 
         public void Dispose()
@@ -244,22 +374,7 @@ internal static partial class OverviewBench
         private void SwitchOnce(OverviewHost host)
         {
             var from = _shown[_target.Id];
-            var to = from == _spare ? _desks.First(d => d.Monitor == _target && d != _spare) : _spare;
-            var hiding = from.Windows.Select(w => w.Id).ToList();
-            var showing = to.Windows.Select(w => w.Id).ToList();
-            host.PrepareForSwitch(hiding);
-            foreach (var (_, window) in from.Windows)
-            {
-                window.SetVisible(false);
-            }
-
-            foreach (var (_, window) in to.Windows)
-            {
-                window.SetVisible(true);
-            }
-
-            _shown[_target.Id] = to;
-            host.Update(State(), hiding, showing);
+            SwitchTo(host, from != _home ? _home : _trips++ % 2 == 0 ? _spare : _empty);
         }
 
         private OverviewState State()
@@ -292,8 +407,24 @@ internal static partial class OverviewBench
 
         private void Report(int n)
         {
-            Console.WriteLine($"  Cross-slides on {_target.DeviceName}{(_target.IsPrimary ? " (primary)" : string.Empty)}, {_desks[0].Windows.Count} windows a desktop, {n} switches:");
+            Console.WriteLine($"  Cross-slides on {_target.DeviceName}{(_target.IsPrimary ? " (primary)" : string.Empty)}, {_home.Windows.Count} windows a desktop, {n} switches (every other trip away to an empty desktop):");
             var slides = _lines.Where(l => l.StartsWith("Overview cross-slide", StringComparison.Ordinal)).ToList();
+            if (Environment.GetEnvironmentVariable("DESKSWAP_BENCH_VERBOSE") == "1")
+            {
+                foreach (var line in _lines)
+                {
+                    Console.WriteLine($"    {line}");
+                }
+            }
+
+            // The line names how many windows the desktop arrived at has: none only for the empty one.
+            Summarize("to windows", [.. slides.Where(l => !l.Contains("(0 windows)", StringComparison.Ordinal))]);
+            Summarize("to empty", [.. slides.Where(l => l.Contains("(0 windows)", StringComparison.Ordinal))]);
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    Key to switch {Median(_queues):0.0} ms (median)."));
+        }
+
+        private static void Summarize(string what, List<string> slides)
+        {
             int frames = 0, late = 0;
             var worst = new List<double>();
             var typical = new List<double>();
@@ -308,24 +439,20 @@ internal static partial class OverviewBench
                 }
             }
 
-            if (Environment.GetEnvironmentVariable("DESKSWAP_BENCH_VERBOSE") == "1")
-            {
-                foreach (var line in _lines)
-                {
-                    Console.WriteLine($"    {line}");
-                }
-            }
-
-            static double Median(List<double> values) => values.Count == 0 ? 0 : values.Order().ElementAt(values.Count / 2);
-            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    {slides.Count} cross-slides, {frames} frames, {late} late ({(frames == 0 ? 0 : 100.0 * late / frames):0}%); typical gap {Median(typical):0.0} ms, worst gap median {Median(worst):0.0} ms (max {(worst.Count == 0 ? 0 : worst.Max()):0.0}); key to switch {Median(_queues):0.0} ms (median)."));
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    {what}: {slides.Count} cross-slides, {frames} frames, {late} late ({(frames == 0 ? 0 : 100.0 * late / frames):0}%); typical gap {Median(typical):0.0} ms, worst gap median {Median(worst):0.0} ms (max {(worst.Count == 0 ? 0 : worst.Max()):0.0}); most late in one {(slides.Count == 0 ? 0 : slides.Max(LateIn))}."));
         }
+
+        private static int LateIn(string line) =>
+            TimingLine().Match(line) is { Success: true } match ? int.Parse(match.Groups[5].Value, CultureInfo.InvariantCulture) : 0;
+
+        private static double Median(List<double> values) => values.Count == 0 ? 0 : values.Order().ElementAt(values.Count / 2);
     }
 
     private sealed class Desk(DesktopId id, int number, DisplayMonitor monitor)
     {
         public DesktopId Id { get; } = id;
 
-        public int Number { get; } = number;
+        public int Number { get; set; } = number;
 
         public DisplayMonitor Monitor { get; } = monitor;
 

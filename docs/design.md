@@ -697,6 +697,11 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
   unchanged): 0 late frames in 30 cross-slides with 2 windows a desktop, 2 in 24 with 6 (`CaptureBench overview`,
   Deskswap's own overview with test windows, on the owner's machine). The cross-slide's log line now covers its
   motion only; its fade is a "Preview motion" line.
+  To an empty desktop it still logged 10–12 late frames of about 30 (#35): only the leaving tiles move, and they are
+  off the monitor about 200 ms in, so its last 100 ms had nothing for WPF to draw. A leaving tile now goes once it
+  is off the monitor, and from an empty desktop the arriving tiles start where the first reaches the screen: 0–1
+  late in every case, with the primary monitor at 120 Hz and with both at 60 Hz (`CaptureBench overview`, which now
+  goes to an empty desktop every other time).
 - Hook callbacks only enqueue work. All processing happens on the UI thread, except for the show chain's thread
   (§3.3), which only posts a switch's remaining shows and focuses its window (its hook does that and returns), and
   the move chain's thread, which only moves a swap's windows to their new monitor.
@@ -726,7 +731,7 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
   preview in the overview's zoom or cross-slide.
 - [x] Switching after the screen sat still for a while never flashes the wallpaper before the slide (`CaptureBench
   coverup`).
-- [ ] Switching by shortcut with the overview open: the cross-slide logs 0–1 late frames, on a 120 Hz and a 60 Hz
+- [x] Switching by shortcut with the overview open: the cross-slide logs 0–1 late frames, on a 120 Hz and a 60 Hz
   monitor, and the arriving previews fade in smoothly (`CaptureBench overview`; a "Preview motion" line with 0 late).
 - [x] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
 - [x] Deskswap killed with windows hidden. The watchdog restores them; so does a restart.

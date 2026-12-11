@@ -422,12 +422,14 @@ internal sealed partial class MonitorOverview : Window
         }
 
         _order.RemoveAll(id => !_tiles.ContainsKey(id));
+        var arriving = new List<Tile>();
         foreach (var window in windows)
         {
             var real = ToRect(window.Bounds.Offset(-Monitor.Bounds.Left, -Monitor.Bounds.Top));
             if (!_tiles.TryGetValue(window.Id, out var tile))
             {
                 tile = CreateTile(window, entering: slide);
+                arriving.Add(tile);
                 tile.Current = _host.TakeLanding(window.Id) is { } landing
                     ? ToRect(landing.Offset(-Monitor.Bounds.Left, -Monitor.Bounds.Top))
                     : real;
@@ -462,6 +464,32 @@ internal sealed partial class MonitorOverview : Window
         }
 
         Relayout(animate: true, fromRealPlaces ? OpenMs : MoveMs);
+        if (slide is not null && _leaving.Count == 0)
+        {
+            LeadArrivals(slide, arriving);
+        }
+    }
+
+    /// <summary>
+    /// Starts a cross-slide's arriving tiles where the first of them reaches the screen, when nothing leaves to move
+    /// before them (from an empty desktop): its first frames would show nothing moving, and come late (#35).
+    /// </summary>
+    private void LeadArrivals(CrossSlide slide, List<Tile> arriving)
+    {
+        var sliding = arriving.Where(t => t.Animating && t.Start == 0 && t.Duration > 0).ToList();
+        if (sliding.Count == 0)
+        {
+            return;
+        }
+
+        // Ring and shadow reach a little beyond the tile; the caption is never wider than it.
+        double margin = 5 * _scale;
+        double offset = OverviewMotion.CrossSlideOffset(slide.Direction, Monitor.Bounds.Width, incoming: true);
+        double lead = OverviewMotion.ArrivalLeadMs([.. sliding.Select(t => (t.To.Left - margin, t.To.Right + margin))], offset, Monitor.Bounds.Width);
+        foreach (var tile in sliding)
+        {
+            tile.LeadMs = lead;
+        }
     }
 
     /// <summary>Hides the overview, optionally flying windows back to their places first.</summary>
@@ -1283,6 +1311,7 @@ internal sealed partial class MonitorOverview : Window
         }
 
         tile.Start = 0; // Set on the next frame drawn.
+        tile.LeadMs = 0;
         tile.Animating = true;
 
         // Drawn where it starts from now on: the next frame may come before this tile's first step (a switch made from
@@ -1414,7 +1443,7 @@ internal sealed partial class MonitorOverview : Window
 
             if (tile.Start == 0)
             {
-                tile.Start = now;
+                tile.Start = now - (long)(tile.LeadMs * Stopwatch.Frequency / 1000);
             }
 
             double t = tile.Duration <= 0 ? 1 : Math.Clamp(Stopwatch.GetElapsedTime(tile.Start, now).TotalMilliseconds / tile.Duration, 0, 1);
@@ -1696,6 +1725,9 @@ internal sealed partial class MonitorOverview : Window
         public Rect To { get; set; }
 
         public long Start { get; set; }
+
+        /// <summary>Gets or sets how far along its motion starts, in milliseconds (an arrival with nothing leaving).</summary>
+        public double LeadMs { get; set; }
 
         public double Duration { get; set; }
 
