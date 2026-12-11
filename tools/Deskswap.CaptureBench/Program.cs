@@ -122,7 +122,8 @@ internal static class Program
         if (mode is "coverup" && OperatingSystem.IsWindowsVersionAtLeast(8))
         {
             Console.WriteLine("A switch under its cover: does the screen show the wallpaper before the cover is up?");
-            CoverUpBench.Run(monitors[^1], n);
+            string? coverMonitor = Environment.GetEnvironmentVariable("DESKSWAP_BENCH_MONITOR");
+            CoverUpBench.Run(coverMonitor is null ? monitors[^1] : monitors[int.Parse(coverMonitor, CultureInfo.InvariantCulture)], n);
             Console.WriteLine();
         }
 

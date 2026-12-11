@@ -20,10 +20,14 @@ internal static unsafe class CoverUpBench
     private const uint Blue = 0x0000FF;
     private const uint Magenta = 0xFF00FF;
 
+    private static readonly List<double> s_showMs = [];
+
     public static void Run(DisplayMonitor monitor, int n)
     {
         var work = monitor.WorkArea;
-        var area = new ScreenRect(work.Left + 160, work.Top + 300, work.Right - 160, work.Top + 420);
+        var area = Environment.GetEnvironmentVariable("DESKSWAP_BENCH_FULL") == "1"
+            ? work
+            : new ScreenRect(work.Left + 160, work.Top + 300, work.Right - 160, work.Top + 420);
         using var duplication = Duplication.Create(monitor.Bounds);
         if (duplication is null)
         {
@@ -50,22 +54,32 @@ internal static unsafe class CoverUpBench
             {
                 double idleSeconds = double.Parse(idle, CultureInfo.InvariantCulture);
                 int frames = 0, switches = 0, late = 0;
+                var waited = new List<double>();
+                var onScreen = new List<double>();
                 for (int i = 0; i < n; i++)
                 {
-                    var (wall, firstCover) = Switch(duplication, area, red, window, idleSeconds, flush);
+                    var (wall, firstCover, waitMs, coverMs) = Switch(duplication, area, red, window, idleSeconds, flush);
+                    onScreen.Add(coverMs);
                     frames += wall;
                     switches += wall > 0 ? 1 : 0;
                     late += firstCover;
+                    waited.Add(waitMs);
                 }
+
+                waited.Sort();
+                s_showMs.Sort();
+                double showMedian = s_showMs[s_showMs.Count / 2];
+                s_showMs.Clear();
+                onScreen.Sort();
 
                 Console.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"  {(flush == 0 ? "switch at once" : $"waiting {flush} frames (DwmFlush)"),-28} idle {idleSeconds,5} s: wallpaper in {frames,3} frames, {switches,2} of {n} switches; frames still showing the old window before the cover: {late}"));
+                    $"  {(flush == 0 ? "switch at once" : $"waiting {flush} frames (DwmFlush)"),-28} idle {idleSeconds,5} s: wallpaper in {frames,3} frames, {switches,2} of {n} switches; frames still showing the old window before the cover: {late}; waited {waited[waited.Count / 2]:0.0} ms (min {waited[0]:0.0}, max {waited[^1]:0.0}); showing it took {showMedian:0.0} ms; cover presented {onScreen[onScreen.Count / 2]:0.0} ms after it went up (min {onScreen[0]:0.0}, max {onScreen[^1]:0.0}): {string.Join(' ', onScreen.Select(x => x.ToString("0", CultureInfo.InvariantCulture)))}"));
             }
         }
     }
 
-    private static (int Wallpaper, int OldWindow) Switch(Duplication duplication, ScreenRect area, ScreenImage picture, TestWindow window, double idleSeconds, int flush)
+    private static (int Wallpaper, int OldWindow, double WaitMs, double CoverMs) Switch(Duplication duplication, ScreenRect area, ScreenImage picture, TestWindow window, double idleSeconds, int flush)
     {
         window.SetVisible(true);
         TestWindow.Pump();
@@ -73,43 +87,61 @@ internal static unsafe class CoverUpBench
         Thread.Sleep(TimeSpan.FromSeconds(idleSeconds)); // Nothing changes on screen meanwhile.
 
         // As a switch does: the cover is made ahead, transparent, while the picture is taken (about 20 ms), then shown.
-        var cover = ScreenCover.Prepare(area)!;
+        bool perPixel = Environment.GetEnvironmentVariable("DESKSWAP_BENCH_COVER") == "ulw";
+        var cover = perPixel ? null : ScreenCover.Prepare(area)!;
+        var layered = perPixel ? new TestWindow(area, Red, TestWindowKind.LayeredPending, hiddenFromCapture: false) : null;
         for (int i = 0; i < 20; i++)
         {
             ScreenCover.PumpMessages();
             Thread.Sleep(1);
         }
 
-        var result = (0, 0);
+        var result = (0, 0, 0L);
         using var stop = new ManualResetEventSlim();
         using var filming = new ManualResetEventSlim();
         var film = new Thread(() => result = Film(duplication, area, stop, filming)) { IsBackground = true };
         film.Start();
         filming.Wait();
-        cover.Show(picture);
+        long showing = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (layered is not null)
+        {
+            layered.ShowPerPixel(area, Red);
+        }
+        else
+        {
+            cover!.Show(picture);
+        }
+
+        long shown = System.Diagnostics.Stopwatch.GetTimestamp();
+        s_showMs.Add((shown - showing) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         for (int i = 0; i < flush; i++)
         {
             _ = PInvoke.DwmFlush();
         }
+
+        double waitMs = System.Diagnostics.Stopwatch.GetElapsedTime(shown).TotalMilliseconds;
 
         window.SetVisible(false); // The switch hides the old desktop's window; the new one isn't drawn yet.
         TestWindow.Pump();
         Thread.Sleep(150);
         stop.Set();
         film.Join();
-        cover.Dispose();
+        cover?.Dispose();
+        layered?.Dispose();
         ScreenCover.PumpMessages();
         _ = PInvoke.DwmFlush();
-        return result;
+        double coverMs = result.Item3 == 0 ? -1 : (result.Item3 - showing) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        return (result.Item1, result.Item2, waitMs, coverMs);
     }
 
     /// <summary>Films the middle row until told to stop, from the first frame after it started.</summary>
-    private static (int Wallpaper, int OldWindow) Film(Duplication duplication, ScreenRect area, ManualResetEventSlim stop, ManualResetEventSlim filming)
+    private static (int Wallpaper, int OldWindow, long CoverPresent) Film(Duplication duplication, ScreenRect area, ManualResetEventSlim stop, ManualResetEventSlim filming)
     {
         var row = new ScreenRect(area.Left, area.Top + (area.Height / 2), area.Right, area.Top + (area.Height / 2) + 1);
         uint* pixels = (uint*)NativeMemory.Alloc((nuint)(row.Width * 4));
         int wallpaper = 0, old = 0;
         bool covered = false;
+        long coverPresent = 0;
         try
         {
             // Drain the frames from before (duplication keeps the last one), then start.
@@ -134,6 +166,11 @@ internal static unsafe class CoverUpBench
                     red |= Near(color, Red);
                 }
 
+                if (red && !covered)
+                {
+                    coverPresent = duplication.LastPresent;
+                }
+
                 covered |= red;
                 wallpaper += magenta ? 1 : 0;
                 old += !covered && blue ? 1 : 0;
@@ -144,7 +181,7 @@ internal static unsafe class CoverUpBench
             NativeMemory.Free(pixels);
         }
 
-        return (wallpaper, old);
+        return (wallpaper, old, coverPresent);
     }
 
     private static bool Near(uint color, uint target) =>

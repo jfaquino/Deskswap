@@ -77,6 +77,7 @@ internal sealed partial class DeskswapController : IDisposable
         _windowEvents.WindowChanged += (_, e) => OnWindowEvent(e);
         _settleTimer.Tick += (_, _) => OnSettleTick();
         _applier.ShowsCompleted += (_, result) => _ui?.Post(_ => Guard(() => OnShowsCompleted(result)), null);
+        _applier.MovesCompleted += (_, result) => _ui?.Post(_ => Guard(() => OnMovesCompleted(result)), null);
         _pictureTimer.Tick += (_, _) => Guard(TakeActiveWindowPicture);
     }
 
@@ -499,12 +500,16 @@ internal sealed partial class DeskswapController : IDisposable
         }
 
         // An incomplete observation would make the pool forget the missing windows, so never reconcile with one.
-        var observed = ObserveWindows();
+        IReadOnlyList<ObservedWindow> observed = ObserveWindows();
         if (_inspector.SawUnknownMonitor)
         {
             BeginDisplaySettling();
             return;
         }
+
+        // A swap's windows are moved after the switch: until then each is seen where it is going, or the pool would take
+        // it for the user moving it to the monitor it is leaving (design §12).
+        observed = _applier.AsLanded(observed);
 
         // Shortly after a display change, windows on the "wrong" monitor were moved by Windows, not the user.
         if (DateTime.UtcNow < _holdUntil)
@@ -616,6 +621,16 @@ internal sealed partial class DeskswapController : IDisposable
 
         _applier.SaveJournal(); // The windows shown again come off the file once the switch is done.
         RefreshOverview(changes);
+    }
+
+    /// <summary>A switch's windows that stay on screen have all moved to their new monitor: the log says how (design §12).</summary>
+    private void OnMovesCompleted(MovesResult result)
+    {
+        NoteTaskbarMoving(); // Their buttons arrive on the other taskbar.
+        int slowest = result.EachMs.Count == 0 ? -1 : result.EachMs.Select((ms, i) => (ms, i)).MaxBy(x => x.ms).i;
+        Log.Info(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Moved after the switch: {result.InOrder.Count} windows in taskbar order, the last {result.LandedMs:0} ms after the switch (each took {string.Join(", ", result.EachMs.Select(ms => ms.ToString("0", CultureInfo.InvariantCulture)))} ms{(slowest >= 0 ? $"; slowest {WindowInspector.GetTitle((nint)result.InOrder[slowest].Handle)}" : string.Empty)}){(result.WaitedMs > 0 ? $"; waited {result.WaitedMs:0} ms for earlier moves" : string.Empty)}{(result.Failed > 0 ? $"; {result.Failed} refused" : string.Empty)}{(result.Cancelled > 0 ? $"; {result.Cancelled} dropped (displays changed or paused)" : string.Empty)}."));
     }
 
     /// <summary>

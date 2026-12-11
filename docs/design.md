@@ -259,12 +259,14 @@ low-level keyboard hook.
   them half drawn, and the taskbar coming to the front flickered over the slide. Some games may stutter for a moment
   as the slide passes over them, or show a stale or black picture in it (§13).
   - **How:** right before the switch, each switching monitor's work area is covered with a picture of itself (the
-    taskbar stays put). The switch waits three compositor frames for the covers to reach the screen: painted and made
-    opaque, a cover can show up a few frames late, while the windows the switch hides vanish at once and the ones
-    it shows haven't drawn yet, so the wallpaper flashed in between (the owner saw it; in 33 of 44 test switches made
-    at once, 9 of 44 after one frame, 2 of 80 after two, mostly after the screen sat still for seconds, 0 of 60 after
-    three: `tools/Deskswap.CaptureBench coverup`). The log's "for the
-    screen to show it" is that wait. The switch then happens underneath at full speed, with Windows' own show/hide fade turned
+    taskbar stays put). The cover's picture is handed to the compositor in one call (`UpdateLayeredWindow`), which
+    puts it on screen no later than the hides the switch asks for right after, so the switch doesn't wait for it.
+    Painted with GDI and made opaque instead, a cover showed up a few frames late, while the windows the switch hid
+    vanished at once and the ones it showed hadn't drawn yet, so the wallpaper flashed in between (the owner saw it;
+    in 33 of 44 test switches made at once). Waiting three compositor frames stopped that (0 of 60) but cost about
+    20 ms before every switch; the cover handed over in one call flashed it in 0 of 120 switches made at once, on a
+    120 Hz and a 59.94 Hz monitor, after the screen sat still 0.2 to 15 s (`tools/Deskswap.CaptureBench coverup`).
+    The log's "for the screen to show it" is that wait, now 0. The switch then happens underneath at full speed, with Windows' own show/hide fade turned
     off for the windows it hides and shows (turned back on right after), or the next step would catch them half
     faded. Once it has landed (every hidden window gone, every shown one visible: apps do this asynchronously) and
     the new desktop's windows have had a couple of frames to paint, it is captured from under the cover and both
@@ -294,7 +296,7 @@ low-level keyboard hook.
     covers windows with no earlier picture. Input isn't delayed by the wait, only the slide's start. If the new desktop can't be captured, the old picture slides off on its own, uncovering
     it. A swap needs no capture after the switch: its two pictures are the desktops that move. The indicator pill
     appears with the switch, above the slide.
-  - It never delays input, and the switch only by taking that picture and the three frames for the covers to show (the same capture the overview's desktop cards
+  - It never delays input, and the switch only by taking that picture and putting up the covers (the same capture the overview's desktop cards
     use, §12). Slides never queue. A shortcut that switches the same monitor the same way again while it slides
     (pressed repeatedly or held) carries it on: the next desktop joins the end of the moving row and the slide
     continues from where it is, at speed, to the new desktop; a desktop passed before its picture was taken is
@@ -548,14 +550,15 @@ a `schemaVersion`.
   and again while it slid in was tried: each screen capture stalls the compositor, and the slide dropped from about
   44 frames to 14.)
 - **The slide's cost before the switch** (key pressed to cover up), measured with `tools/Deskswap.CaptureBench` on
-  two 1080p monitors: about 28–30 ms for one monitor (was 35–36) and 48–50 ms for a swap (was 85). Nearly all of it
-  is the screen read: a GDI read waits about 8 ms for the compositor and copies about 16 ms per 1080p monitor, so a
+  two 1080p monitors: about 26–28 ms for one monitor (was 35–36) and 44–47 ms for a swap (was 85). A wait of three
+  frames for the covers to reach the screen (§6.2) made it 42 and 58 ms for a while; the covers handed over in one
+  call need no wait. Nearly all of it is the screen read: a GDI read waits about 8 ms for the compositor and copies about 16 ms per 1080p monitor, so a
   4K monitor costs about 70 ms. To get there:
   - all sliding monitors are read at once (one wait; side-by-side monitors in one read when that reads at most 10%
     more pixels);
   - no wait for a frame first, since a read already reflects a window just hidden, destroyed or left out of captures;
   - the covers' windows are made on the slide thread while the pictures are taken, at alpha 0 (invisible to
-    captures), so only painting them is left (about 3 ms per 1080p monitor);
+    captures), so only handing each its picture is left (about 4–5 ms per 1080p monitor: the call copies it);
   - a swap's black backdrops are prepared the same way, under the pictures, and shown with them (made after the
     switch instead, a new window could reach the screen a frame late and the moved windows showed through).
   Desktop Duplication (DXGI) reads a frame in 3–9 ms, but its frame lags the screen by about 30 ms even after waiting
@@ -563,15 +566,40 @@ a `schemaVersion`.
   device and about 40 MB, so it isn't used. The log line ("Before the switch: covered X ms after the key (…); switch
   applied X ms later, Y ms after the key") breaks this down on every switch.
 - **The switch itself** waits for no app (§3.3). Measured on one monitor with 4 windows (first column) and 5 (the
-  others), Chrome among them, on one desktop and the others empty; key pressed to switch applied, median. "Waits for
-  no app" is the async shows and journal change; "Now" adds the direct focus and the full-size cards picture:
+  next two), Chrome among them, on one desktop and the others empty; key pressed to switch applied, median. "Waits
+  for no app" is the async shows and journal change; "After #19" adds the direct focus and the full-size cards
+  picture. The last two columns were measured on 11 December 2026, 8 switches each, the right monitor's desktop with
+  3 windows (Chrome among them) and the left's with 4, so a swap moves 7: `main` then (60e7a48) and now. "Now" hands
+  the covers their picture in one call (§6.2) and moves a swap's windows after the switch (below). In brackets, the
+  switch itself:
 
-  | | Before | Waits for no app | Now |
-  |---|---|---|---|
-  | Slide on, back to the windows | 72 ms | 33 ms | 28 ms |
-  | Slide on, away from them | 29 ms | 28 ms | 31 ms |
-  | Slide off, back to the windows | 51 ms | 12 ms | 8 ms |
-  | Slide off, away from them | 41 ms | 41 ms | 30 ms |
+  | | Before | Waits for no app | After #19 | 11 Dec, `main` | Now |
+  |---|---|---|---|---|---|
+  | Slide on, back to the windows | 72 ms | 33 ms | 28 ms | 47 ms (3.2) | 30 ms (4.7) |
+  | Slide on, away from them | 29 ms | 28 ms | 31 ms | 57 ms (8.2); 48 without the journal | 124 ms (72); 31 without the journal |
+  | Slide off, back to the windows | 51 ms | 12 ms | 8 ms | 7 ms (5.0) | 6 ms (4.0) |
+  | Slide off, away from them | 41 ms | 41 ms | 30 ms | 71 ms (24); 29 without the journal | 165 ms (145); 31 without the journal |
+  | Slide on, swap | | | | 114 ms (41) | 53 ms (1.2) |
+  | Slide off, swap | | | | 67 ms (64) | 3.4 ms (1.4) |
+
+  With the slide, `main` covered the screen 44–47 ms after the key, 20–21 ms of it waiting three frames for the
+  covers; now 26–28 ms. On 11 December the journal written before the hides (§8), which took 3 ms, took 70–200 ms in
+  about half the switches that hid windows, with `main` as with this change (`main`'s away runs had 50–200 ms writes
+  too, and `CaptureBench journal` in a temporary folder: 3.5 ms median, single writes of 180–204 ms), so the rows
+  away from the windows depend on the disk that day; without the journal they are 29–31 ms. Why the writes stall is
+  open.
+
+  A swap's windows stay on screen while they cross to the other monitor, and moving a window on screen waits for its
+  app (one synchronous call; a maximized window's place can't be changed any other way): 6–56 ms a window, so a
+  swap of 7–10 windows spent 38–140 ms in its switch. They are now moved after the switch, one after another in
+  taskbar order so their buttons arrive on the other taskbar in order (§9), from a thread of their own
+  (`MoveChain`); the 7 windows were all moved 85–134 ms after the switch, the slowest WhatsApp (31–56 ms). The
+  pictures crossing over hide them meanwhile. Until a window has moved, Deskswap sees it on the monitor it is going
+  to: still on the one it left, it would look as if the user had moved it there (§3.4), and change desktop. A window
+  that hides or shows in the same switch moves during it, as before, so it never appears in the wrong place, and a
+  window coming back with its monitor is put back during it (§4); a switch that moves a window itself first waits, at
+  most 250 ms, for an earlier switch's moves of it still queued. A "Moved after the switch:" line logs when the last
+  window moved, how long each took and the slowest.
 
   Before, showing 4 windows took 18–26 ms (one synchronous call per window), focus 20–33 ms (attaching to the
   foreground app's input after a synchronous `BringWindowToTop`) and each journal write 4–9 ms (forced to disk,
@@ -599,7 +627,7 @@ a `schemaVersion`.
   line logs when each window was seen shown, how many shows were asked for on an event or on the timer, how many
   took over 50 ms, and how focus went when it waited for other windows.
   Every switch logs its breakdown: with the slide, at the end of the slide's line; without it, in a "Switch:" line
-  ("switch X = fade off + titles + journal + order + hide (n) + move (n) + show (n) + focus (direct, attached,
+  ("switch X = fade off + titles + journal + order + hide (n) + move (n, and m after the switch) + show (n) + focus (direct, attached,
   failed, none, or deferred until the windows before it in taskbar order are shown) + forget"). To measure with
   the slide off before the settings window exists, start Deskswap with the environment variable
   `DESKSWAP_SLIDE_ANIMATION=off`.
@@ -615,7 +643,8 @@ a `schemaVersion`.
   Deskswap's own overview with test windows, on the owner's machine). The cross-slide's log line now covers its
   motion only; its fade is a "Preview motion" line.
 - Hook callbacks only enqueue work. All processing happens on the UI thread, except for the show chain's thread
-  (§3.3), which only posts a switch's remaining shows and focuses its window; its hook does that and returns.
+  (§3.3), which only posts a switch's remaining shows and focuses its window (its hook does that and returns), and
+  the move chain's thread, which only moves a swap's windows to their new monitor.
 
 ## 13. Edge-case checklist
 

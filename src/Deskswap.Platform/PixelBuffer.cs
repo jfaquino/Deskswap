@@ -48,6 +48,9 @@ internal sealed unsafe class PixelBuffer
     /// <summary>Gets the GDI bitmap, to select into a device context (one at a time).</summary>
     public HBITMAP Bitmap => _bitmap;
 
+    /// <summary>Gets the lock to hold while <see cref="Bitmap"/> is selected into a device context.</summary>
+    public Lock SelectGate { get; } = new();
+
     /// <summary>Gets how many buffers are kept for reuse right now (for tests and the log).</summary>
     internal static int KeptCount
     {

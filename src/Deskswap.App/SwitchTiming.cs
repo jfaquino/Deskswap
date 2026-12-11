@@ -100,7 +100,7 @@ internal sealed class SwitchTiming
         }
 
         text.Append(culture, $" + owned {a.OwnedMs:0.0} + titles {a.TitlesMs:0.0} + journal {a.RecordMs:0.0} + order {a.OrderMs:0.0} + hide {a.HidesMs:0.0} ({a.Hidden}{(a.OwnedHidden > 0 ? $" and {a.OwnedHidden} owned" : string.Empty)})");
-        text.Append(culture, $" + move {a.RelocationsMs:0.0} ({a.Relocated}) + show {a.ShowsMs:0.0} ({a.Shown})");
+        text.Append(culture, $" + move {a.RelocationsMs:0.0} ({a.Relocated}{(a.MovesQueued > 0 ? $", {a.MovesQueued} after the switch" : string.Empty)}{(a.MoveWaitMs > 0 ? $", waited {a.MoveWaitMs:0.0} for earlier moves" : string.Empty)}) + show {a.ShowsMs:0.0} ({a.Shown})");
         text.Append(culture, $" + focus {a.FocusMs:0.0} ({(a.FocusDeferred ? "deferred" : a.Focus?.ToString().ToLowerInvariant() ?? "none")}{(a.FocusedOwned ? ", its dialog" : string.Empty)}) + forget {a.ForgetMs:0.0}");
     }
 }
