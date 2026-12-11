@@ -1,68 +1,171 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using Deskswap.Platform;
+using Windows.Win32;
+using Windows.Win32.System.ProcessStatus;
 
 namespace Deskswap.CaptureBench;
 
 /// <summary>
 /// What writing the hidden-window journal (design §8.1) costs on a switch: Deskswap's own
 /// <see cref="HiddenWindowJournal"/> (a switch records the windows it hides, then forgets the ones it shows), and the
-/// same file written in other ways, to see what forcing it to disk costs. Uses a file in the temp folder (normally the
-/// same drive as the real journal) with made-up entries; it never touches the real journal or any window.
+/// same content written through file calls in other ways, as the journal was written before (a temp file replacing a
+/// JSON file). Uses a file in the temp folder (normally the same drive as the real journal) with made-up entries; it
+/// never touches the real journal or any window.
 /// </summary>
+/// <remarks>
+/// Under load (<c>journal-load</c>), a thread of the bench writes a file through Windows' file cache as fast as it can
+/// meanwhile, as a big download, a build or a backup does, alternating between two files of 2 GB in the same folder
+/// (or in <c>DESKSWAP_BENCH_LOAD_DIR</c>). That fills the cache with pages waiting to be written, which is what
+/// made the journal's file calls stall for tens to hundreds of ms on 11 December 2026 (smoke-test P9).
+/// </remarks>
 internal static class JournalBench
 {
+    /// <summary>A write slower than this counts as a stall.</summary>
+    private const double StallMs = 20;
+
+    private const long LoadFileBytes = 2L << 30;
+
     /// <summary>Runs the measurements.</summary>
     /// <param name="n">Runs per measurement.</param>
     /// <param name="row">Writes one result row.</param>
-    public static void Run(int n, Action<string, string, List<double>> row)
+    /// <param name="load">Whether to write a big file meanwhile.</param>
+    public static void Run(int n, Action<string, string, List<double>> row, bool load)
     {
         string folder = Path.Combine(Path.GetTempPath(), "Deskswap.JournalBench." + Environment.ProcessId);
         Directory.CreateDirectory(folder);
+        using var writer = load ? new LoadWriter(Environment.GetEnvironmentVariable("DESKSWAP_BENCH_LOAD_DIR") ?? folder) : null;
         try
         {
+            if (writer is not null)
+            {
+                Thread.Sleep(5000); // Lets pages waiting to be written pile up first.
+            }
+
+            var stalls = new List<string>();
             foreach (int windows in new[] { 10, 30 })
             {
                 var hide = Entries(windows, offset: 0);
                 var show = Entries(windows, offset: 1000);
-                string size = $"{windows} windows";
+                string size = $"{windows} windows" + (load ? ", loaded" : string.Empty);
 
                 // The product path, as a switch does it: record the hidden, then forget the shown (the journal holds
                 // the other desktops' windows too, so it is never empty).
-                string path = Path.Combine(folder, "journal.json");
-                var journal = new HiddenWindowJournal(path);
-                journal.Record(show);
-                row(size, "HiddenWindowJournal Record + Forget (2 writes)", Measure(n, () =>
+                string path = Path.Combine(folder, "journal.dat");
+                using (var journal = new HiddenWindowJournal(path))
                 {
-                    journal.Record(hide);
-                    journal.Forget(hide.Select(e => e.Window));
-                }));
-                journal.Clear();
+                    journal.Record(show);
+                    long faults = PageFaults();
+                    var times = Measure(n, () =>
+                    {
+                        journal.Record(hide);
+                        journal.Forget(hide.Select(e => e.Window));
+                    });
+                    faults = PageFaults() - faults;
+
+                    // Control: as much allocated as the two writes' JSON, without the journal, to tell the garbage
+                    // collector's fresh pages from faults on the journal's own view.
+                    long control = PageFaults();
+                    Measure(n, () =>
+                    {
+                        _ = Encoding.UTF8.GetBytes(Json(hide.Concat(show)));
+                        _ = Encoding.UTF8.GetBytes(Json(show));
+                    });
+                    control = PageFaults() - control;
+                    row(size, "HiddenWindowJournal Record + Forget (2 writes)", times);
+                    stalls.Add(Stalls(size, "HiddenWindowJournal", times) + string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"; {(double)faults / (n + 3):0.0} page faults a run in the process ({(double)control / (n + 3):0.0} allocating as much without it); pages locked: {journal.PagesLocked}"));
+                    journal.Clear();
+                }
 
                 byte[] content = Encoding.UTF8.GetBytes(Json(hide.Concat(show)));
                 string target = Path.Combine(folder, "plain.json");
-                row(size, "temp + flush to disk + replace", Measure(n, () => Replace(target, content, FileOptions.WriteThrough, flush: true)));
-                row(size, "temp + replace (no flush)", Measure(n, () => Replace(target, content, FileOptions.None, flush: false)));
-                row(size, "overwrite in place (no flush)", Measure(n, () => File.WriteAllBytes(target, content)));
+                var steps = new double[4];
+                var stalledSteps = new double[4];
+                var replace = Measure(n, () =>
+                {
+                    Array.Clear(steps);
+                    Replace(target, content, FileOptions.None, flush: false, steps);
+                    if (steps.Sum() > StallMs)
+                    {
+                        for (int i = 0; i < steps.Length; i++)
+                        {
+                            stalledSteps[i] += steps[i];
+                        }
+                    }
+                });
+                row(size, "temp + replace, no flush (journal before)", replace);
+                stalls.Add(Stalls(size, "temp + replace", replace) + string.Create(
+                    CultureInfo.InvariantCulture, $"; in those: create {stalledSteps[0]:0} ms, write {stalledSteps[1]:0}, close {stalledSteps[2]:0}, rename {stalledSteps[3]:0}"));
+                var flushed = Measure(n, () => Replace(target, content, FileOptions.WriteThrough, flush: true, steps));
+                row(size, "temp + flush to disk + replace", flushed);
+                stalls.Add(Stalls(size, "temp + flush + replace", flushed));
+                var overwrite = Measure(n, () => File.WriteAllBytes(target, content));
+                row(size, "overwrite in place (no flush)", overwrite);
+                stalls.Add(Stalls(size, "overwrite in place", overwrite));
+            }
+
+            Console.WriteLine();
+            foreach (string line in stalls)
+            {
+                Console.WriteLine("  " + line);
+            }
+
+            if (writer is not null)
+            {
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  Meanwhile the load wrote {writer.Bytes / (double)(1 << 30):0.0} GB at {writer.Bytes / writer.Elapsed.TotalSeconds / (1 << 20):0} MB/s."));
             }
         }
         finally
         {
+            writer?.Dispose();
             Directory.Delete(folder, recursive: true);
         }
     }
 
-    private static void Replace(string path, byte[] content, FileOptions options, bool flush)
+    private static string Stalls(string size, string path, List<double> times) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{size}, {path}: {times.Count(t => t > StallMs)} of {times.Count} over {StallMs:0} ms, {times.Sum():0} ms in all");
+
+    /// <summary>A temp file written and renamed over the target; the time of each step goes in <paramref name="steps"/>.</summary>
+    private static void Replace(string path, byte[] content, FileOptions options, bool flush, double[] steps)
     {
         string temp = path + ".tmp";
-        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, options))
+        long mark = Stopwatch.GetTimestamp();
+        var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, options);
+        steps[0] += Lap(ref mark);
+        try
         {
             stream.Write(content);
             stream.Flush(flushToDisk: flush);
+            steps[1] += Lap(ref mark);
+        }
+        finally
+        {
+            stream.Dispose();
+            steps[2] += Lap(ref mark);
         }
 
         File.Move(temp, path, overwrite: true);
+        steps[3] += Lap(ref mark);
+    }
+
+    private static double Lap(ref long mark)
+    {
+        long now = Stopwatch.GetTimestamp();
+        double ms = Stopwatch.GetElapsedTime(mark, now).TotalMilliseconds;
+        mark = now;
+        return ms;
+    }
+
+    private static unsafe long PageFaults()
+    {
+        PROCESS_MEMORY_COUNTERS counters = default;
+        counters.cb = (uint)sizeof(PROCESS_MEMORY_COUNTERS);
+        return PInvoke.GetProcessMemoryInfo(PInvoke.GetCurrentProcess(), &counters, counters.cb) ? counters.PageFaultCount : -1;
     }
 
     private static List<JournalEntry> Entries(int count, int offset) =>
@@ -88,5 +191,59 @@ internal static class JournalBench
         }
 
         return times;
+    }
+
+    /// <summary>Writes big files through the file cache on a thread of its own until disposed.</summary>
+    private sealed class LoadWriter : IDisposable
+    {
+        private readonly string _folder;
+        private readonly Thread _thread;
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private volatile bool _stop;
+        private long _bytes;
+
+        public LoadWriter(string folder)
+        {
+            _folder = folder;
+            Directory.CreateDirectory(folder);
+            _thread = new Thread(Write) { IsBackground = true, Name = "Journal bench load" };
+            _thread.Start();
+        }
+
+        public long Bytes => Interlocked.Read(ref _bytes);
+
+        public TimeSpan Elapsed => _clock.Elapsed;
+
+        public void Dispose()
+        {
+            if (_stop)
+            {
+                return;
+            }
+
+            _stop = true;
+            _thread.Join();
+            for (int i = 0; i < 2; i++)
+            {
+                File.Delete(FilePath(i));
+            }
+        }
+
+        private string FilePath(int i) => Path.Combine(_folder, $"Deskswap.JournalBench.load{i}.bin");
+
+        private void Write()
+        {
+            byte[] buffer = new byte[4 << 20];
+            Random.Shared.NextBytes(buffer);
+            for (int i = 0; !_stop; i++)
+            {
+                using var stream = new FileStream(FilePath(i % 2), FileMode.Create, FileAccess.Write, FileShare.None, 0);
+                for (long written = 0; written < LoadFileBytes && !_stop; written += buffer.Length)
+                {
+                    stream.Write(buffer);
+                    Interlocked.Add(ref _bytes, buffer.Length);
+                }
+            }
+        }
     }
 }

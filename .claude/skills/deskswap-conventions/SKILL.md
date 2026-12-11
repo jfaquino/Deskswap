@@ -58,7 +58,9 @@ or changing behavior, and update it in the same change when a decision changes. 
 
 A window left hidden after a crash is the worst bug this app can have.
 
-- **Write-ahead journal:** record a window in the recovery journal (flushed to disk) *before* hiding it.
+- **Write-ahead journal:** record a window in the recovery journal *before* hiding it. The record must outlive
+  Deskswap's process, not Windows: it is written through a memory-mapped view, never through file calls in a switch
+  (design §8.1).
   Remove it after it is shown again.
 - A separate watchdog process restores everything in the journal if the main process dies.
   On startup, restore any windows left in an orphaned journal.

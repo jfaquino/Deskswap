@@ -6,7 +6,7 @@ namespace Deskswap.Platform;
 /// <summary>
 /// Applies <see cref="PoolChanges"/> to real windows in the order the safety rules require (design §8): journal,
 /// hide, relocate, show, focus, forget. Nothing here waits for another app (design §12): hides and shows are requests
-/// each app carries out when it gets to them, and the journal is written to disk only before a hide. Shows are asked
+/// each app carries out when it gets to them, and the journal file is written only before a hide. Shows are asked
 /// for one after another, in taskbar order, so the windows' buttons come back where they were (design §9): the first
 /// during <see cref="Apply"/>, the others from a thread of their own (<see cref="ShowChain"/>). Windows that stay on
 /// screen while they move to another monitor (a swap's) are moved after the switch, also one after another in
@@ -335,7 +335,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             cost.OwnedHidden = leavingOwned.Count;
             cost.OwnedMs = Lap(ref mark);
 
-            // Write-ahead: the journal is on disk before any window disappears.
+            // Write-ahead: the journal file lists the windows before any of them disappears.
             var entries = hiding.Select(w => JournalEntry.For(w, WindowInspector.GetTitle((nint)w.Handle))).ToList();
             cost.TitlesMs = Lap(ref mark);
             _journal.Record(entries);

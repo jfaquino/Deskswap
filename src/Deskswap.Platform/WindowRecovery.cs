@@ -82,6 +82,7 @@ public static class Watchdog
             // Already gone: recover right away.
         }
 
-        return WindowRecovery.RestoreAll(new HiddenWindowJournal(journalPath));
+        using var journal = new HiddenWindowJournal(journalPath);
+        return WindowRecovery.RestoreAll(journal);
     }
 }

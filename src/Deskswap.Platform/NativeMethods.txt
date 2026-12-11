@@ -190,3 +190,5 @@ GetAncestor
 FindWindowEx
 MonitorFromWindow
 CoTaskMemFree
+// The journal's mapped pages, kept in memory (HiddenWindowJournal).
+VirtualLock

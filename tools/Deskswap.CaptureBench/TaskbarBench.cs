@@ -228,7 +228,7 @@ internal static unsafe class TaskbarBench
     /// </summary>
     private static void Product(List<HWND> windows, int n, Action<string, string, List<double>> row, Random random, ITaskbarList taskbar, int[] remembered, int busyMs)
     {
-        string journalPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"deskswap-bench-journal-{Environment.ProcessId}.json");
+        string journalPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"deskswap-bench-journal-{Environment.ProcessId}.dat");
         var layout = MonitorLayout.Capture();
         var ids = windows.Select(w => WindowInspector.TryGetId((nint)w.Value, out var id) ? id : throw new InvalidOperationException("A test window is gone.")).ToList();
         var monitor = layout.MonitorOf((nint)windows[0].Value)!.Id;
@@ -239,7 +239,8 @@ internal static unsafe class TaskbarBench
         using var done = new ManualResetEventSlim();
         try
         {
-            using var applier = new ChangeApplier(new HiddenWindowJournal(journalPath));
+            using var journal = new HiddenWindowJournal(journalPath);
+            using var applier = new ChangeApplier(journal);
             applier.ShowsCompleted += (_, result) =>
             {
                 completed = result;
@@ -634,7 +635,7 @@ internal static unsafe class TaskbarBench
 
     private static void SharedSwitches(int n, bool keep, List<List<HWND>> windows)
     {
-        string journalPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"deskswap-bench-journal-{Environment.ProcessId}.json");
+        string journalPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"deskswap-bench-journal-{Environment.ProcessId}.dat");
         var layout = MonitorLayout.Capture();
         WindowId Id(HWND h) => WindowInspector.TryGetId((nint)h.Value, out var id) ? id : throw new InvalidOperationException("A test window is gone.");
         HWND sharedA = windows[0][0], sharedB = windows[0][1], never = windows[1][0], onlyA = windows[2][0], onlyB = windows[3][0];
@@ -644,7 +645,8 @@ internal static unsafe class TaskbarBench
         using var done = new ManualResetEventSlim();
         try
         {
-            using var applier = new ChangeApplier(new HiddenWindowJournal(journalPath)) { KeepSharedButtons = keep };
+            using var journal = new HiddenWindowJournal(journalPath);
+            using var applier = new ChangeApplier(journal) { KeepSharedButtons = keep };
             applier.ShowsCompleted += (_, _) => done.Set();
             void Observe(bool aShown) => applier.ObserveTaskbar(
                 [new(Id(sharedA), monitor, aShown), new(Id(sharedB), monitor, !aShown), new(Id(never), monitor, true), new(Id(onlyA), monitor, aShown), new(Id(onlyB), monitor, !aShown)]);

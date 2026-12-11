@@ -148,11 +148,11 @@ internal static class Program
             Console.WriteLine();
         }
 
-        if (mode is "journal")
+        if (mode is "journal" or "journal-load")
         {
-            Console.WriteLine("Writing the hidden-window journal (ms):");
+            Console.WriteLine(mode is "journal" ? "Writing the hidden-window journal (ms):" : "Writing the hidden-window journal while a big file is written through the file cache (ms):");
             Header();
-            JournalBench.Run(n, Row);
+            JournalBench.Run(n, Row, load: mode is "journal-load");
             Console.WriteLine();
         }
 

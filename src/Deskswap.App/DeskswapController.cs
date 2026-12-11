@@ -321,6 +321,7 @@ internal sealed partial class DeskswapController : IDisposable
         _overview?.Dispose();
         _slideAnimator?.Dispose();
         _applier.Dispose();
+        _journal.Dispose();
     }
 
     private void OnWindowEvent(WindowEvent e)
