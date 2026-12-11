@@ -76,3 +76,6 @@ WM_TIMER
 // The pace mode: each monitor's refresh rate.
 EnumDisplaySettings
 DEVMODEW
+// The journal bench: page faults while writing it.
+GetProcessMemoryInfo
+GetCurrentProcess

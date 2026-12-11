@@ -414,13 +414,37 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
 
 ## 8. Safety: never lose a window
 
-1. **Write-ahead journal:** before hiding a window (owned windows hidden with their owner included, §7), record it (handle, pid, process start time, exe
-   path, title) in `journal.json`. The file is replaced in one step (temp file, then rename), so a reader
-   never sees half of it. It is written through the OS file cache, not forced out to the disk: it only has
-   to outlive Deskswap's process, and a write in the cache survives the process being killed. A forced flush
-   would only matter if Windows itself crashed, and then the hidden windows are gone anyway. A window is
-   removed from the journal after it is shown again, once the switch is done. Until then the file can list
-   windows already shown, which recovery skips since they are visible.
+1. **Write-ahead journal:** before hiding a window (owned windows hidden with their owner included, §7), record it
+   (handle, pid, process start time, title) in `journal.dat`. The journal only has to outlive Deskswap's process:
+   if Windows itself crashes or restarts, the hidden windows are gone too. So Deskswap keeps the file open and
+   mapped into memory for its whole life, and a write is a copy into the mapped pages, with no call into the file
+   system. Those pages belong to the file, not to the process: every other process that opens the file sees a
+   write the moment it is made, even if Deskswap is killed right after, and Windows writes them to the disk in its
+   own time. The pages are locked in memory, so a write never waits for one to be read back.
+   - **Format** (`HiddenWindowJournal`, format version 2): a 4 KB header (magic, version, slot size), then two
+     slots, A and B. Each slot has a sequence number, the payload's length and CRC-32C, and the payload: the
+     entries as JSON. A write fills the slot not in use and stores its sequence number last. A write cut short
+     leaves the other slot as it was, and a reader takes the valid slot with the higher sequence number. A file
+     where no slot is valid though one was written is quarantined (§10). The slots start at 32 KB, about 100
+     windows with long titles. Once a write fills more than half a slot, they double after the switch: the latest
+     state is copied to slot A, which stays in place, and then the header moves slot B to the new end of the file,
+     so some slot is readable at every step. Only a single write too big for its slot grows them during a switch.
+   - **Why mapped:** up to version 1 the journal was `journal.json`, replaced through a temp file and a rename
+     on every switch that hid windows (about 3 ms). While another app wrote a lot (a game download, a build, a
+     backup), Windows' file cache made writers wait: the write into the new temp file and the rename each stalled
+     for up to 1.2 s (§12). Overwriting a file in place didn't stall in these tests, but a write that is cut short
+     would then corrupt the only copy. The mapped A/B file has neither problem. Two other designs were rejected:
+     - *Hand the record to the watchdog* over shared memory or a pipe, and let it write the file later. That costs
+       about as much as the mapped write, but if Deskswap and the watchdog die together before the watchdog
+       writes, the record is lost, so the next start (step 3) can't show the windows.
+     - *Journal ahead of time off the UI thread:* keep the windows on screen recorded in advance, so a switch skips
+       the write when its hide set is already recorded. That still writes files, now from a second thread that
+       must be kept in step with the switch. And recovery would show every recorded window, including one its app
+       hid itself (to the tray) since it was recorded.
+   - An old `journal.json` is read once at start into `journal.dat` and then deleted.
+
+   A window is removed from the journal after it is shown again, once the switch is done. Until then the file can
+   list windows already shown, which recovery skips since they are visible.
    A show that was posted (§3.3) stays in the app's own message queue, so it still lands if Deskswap dies
    right after posting it. Until a posted show lands (at most 1.5 s, or longer while the app is hung),
    Deskswap treats the window as shown.
@@ -512,16 +536,16 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
 ## 10. Persistence
 
 All files live in `%LOCALAPPDATA%\Deskswap\` as JSON (System.Text.Json source generation), each with
-a `schemaVersion`.
+a `schemaVersion`. The journal is the exception: a mapped file holding two JSON copies (§8.1).
 
 | File | Contents | Written |
 |---|---|---|
 | `settings.json` | Shortcuts, animation, indicator, language, restore period, start with Windows, minimized windows in the overview (last content or app icon; `DeskswapSettings`) | On change |
 | `rules.json` | User rules (§5.2) | On change |
 | `layout.json` | Pool, monitor mapping, window snapshot (§5.3) | Debounced (≥ 2 s after the last change), and on exit |
-| `journal.json` | Hidden windows (§8) | Before every hide, and after a switch that showed windows |
+| `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
 
-- Writes are atomic: write a temp file, then replace.
+- Writes are atomic: write a temp file, then replace. The journal is written to whichever of its two slots isn't in use instead (§8.1).
 - A corrupt file is renamed `*.corrupt-<timestamp>` and defaults are used, with a tray notice.
 - New settings keys get defaults. Existing values, including shortcut bindings, are never reset by an upgrade.
 
@@ -586,8 +610,8 @@ a `schemaVersion`.
   covers; now 26–28 ms. On 11 December the journal written before the hides (§8), which took 3 ms, took 70–200 ms in
   about half the switches that hid windows, with `main` as with this change (`main`'s away runs had 50–200 ms writes
   too, and `CaptureBench journal` in a temporary folder: 3.5 ms median, single writes of 180–204 ms), so the rows
-  away from the windows depend on the disk that day; without the journal they are 29–31 ms. Why the writes stall is
-  open.
+  away from the windows depend on the disk that day; without the journal they are 29–31 ms. The mapped journal
+  (below) no longer stalls.
 
   A swap's windows stay on screen while they cross to the other monitor, and moving a window on screen waits for its
   app (one synchronous call; a maximized window's place can't be changed any other way): 6–56 ms a window, so a
@@ -605,7 +629,7 @@ a `schemaVersion`.
   foreground app's input after a synchronous `BringWindowToTop`) and each journal write 4–9 ms (forced to disk,
   twice per switch). Now the shows take 2–12 ms to post, focus 3–5 ms (set directly; reading the foreground window
   back right after made every switch fall back to attaching, 6–9 ms, since it only changes once the app handles the
-  activation) and the journal 3 ms, once. The windows land on screen about 20 ms after the switch ("Last switch
+  activation) and the journal 3 ms, once (since the mapped journal, under 0.2 ms; see below). The windows land on screen about 20 ms after the switch ("Last switch
   landed after X ms"). With the slide off, leaving a desktop with windows first takes the overview cards' picture of
   it: 17–23 ms full size, where the card-sized read took about 34. With the slide on, what is left before the switch
   is the slide's own picture (about 20 ms, see above).
@@ -631,6 +655,27 @@ a `schemaVersion`.
   failed, none, or deferred until the windows before it in taskbar order are shown) + forget"). To measure with
   the slide off before the settings window exists, start Deskswap with the environment variable
   `DESKSWAP_SLIDE_ANIMATION=off`.
+- **The journal costs well under a millisecond, even while the disk is busy** (§8.1). The stalls above came from
+  another app writing a lot. `CaptureBench journal-load` reproduces them with a thread writing 2 GB files through the
+  file cache (about 0.9 GB/s), and `journal` measures the same writes with the disk idle. 300 runs each, median / max
+  in ms:
+
+  | | Idle, 10 windows | Idle, 30 | Loaded, 10 | Loaded, 30 |
+  |---|---|---|---|---|
+  | Journal before (temp file + rename, no flush) | 1.5 / 4.6 | 1.5 / 4.3 | 2.1 / **726** | 1.8 / **1243** |
+  | The same with a flush to disk | 2.5 / 3.5 | 2.4 / 9.0 | 7.6 / 243 | 9.3 / 430 |
+  | Overwrite in place, no flush | 0.4 / 0.9 | 0.3 / 1.1 | 0.4 / 1.1 | 0.4 / 0.9 |
+  | `HiddenWindowJournal` record + forget (2 writes, mapped) | 0.0 / 0.2 | 0.1 / 1.8 | 0.0 / 0.1 | 0.1 / 1.4 |
+
+  Of the old path's stalled writes, the time went into writing the new temp file (1027 of 1250 ms with 10 windows) and the
+  rename (1495 of 1591 ms with 30), not into creating or closing it. Writing a new file waits while the file
+  cache holds too many pages not yet written. A rename changes the file system's own records, which wait for its log.
+  The mapped journal makes no file-system call, and it took about one page fault a run, fewer than the same JSON
+  allocated without it (the faults are the garbage collector's fresh pages). In the app, with a separate process
+  writing 4 GB files meanwhile, the journal took 0.0–0.1 ms in each of 10 switches that hid 3 windows and an owned one,
+  and those switches took 25–36 ms from key to switch (8 of 10). The other two waited 207 and 764 ms for the UI thread
+  before the switch began (the key's "queue" time), not in the journal. The log is still appended on the UI thread
+  through the file cache (smoke-test P10).
 - **The overview's animations run at the screen's rate.** WPF raises `CompositionTarget.Rendering` at the screen's
   rate only while each frame has something for WPF to draw; otherwise on a timer of about 60 Hz, unevenly
   (`tools/Deskswap.CaptureBench pace`: 15.4 ms on a 120 Hz screen). So the overview moves and fades live previews

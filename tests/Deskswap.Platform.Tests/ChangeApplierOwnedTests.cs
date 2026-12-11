@@ -19,7 +19,7 @@ public sealed unsafe class ChangeApplierOwnedTests : IDisposable
 
     public ChangeApplierOwnedTests()
     {
-        _journal = new HiddenWindowJournal(Path.Combine(_directory, "journal.json"));
+        _journal = new HiddenWindowJournal(Path.Combine(_directory, "journal.dat"));
         _applier = new ChangeApplier(_journal);
     }
 
@@ -117,6 +117,7 @@ public sealed unsafe class ChangeApplierOwnedTests : IDisposable
     public void Dispose()
     {
         _applier.Dispose();
+        _journal.Dispose();
         foreach (var window in Enumerable.Reverse(_windows))
         {
             PInvoke.DestroyWindow(window);

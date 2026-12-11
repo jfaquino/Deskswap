@@ -63,7 +63,7 @@ cursor.
 
 Hiding windows is the riskiest thing Deskswap does, so losing one is designed out:
 
-- **Write-ahead journal:** every window is recorded on disk *before* it is hidden.
+- **Write-ahead journal:** every window is recorded in a file *before* it is hidden.
 - **Watchdog:** a small helper process shows every journaled window if Deskswap crashes or is killed.
 - **Startup recovery:** anything left hidden by a previous run is shown again on start.
 - **Fail safe:** on any unexpected error Deskswap shows all windows and pauses.
@@ -102,7 +102,7 @@ stores stays in `%LOCALAPPDATA%\Deskswap\`:
 | File | Contents |
 |---|---|
 | `layout.json` | Desktops, which desktop each monitor shows, and window assignments |
-| `journal.json` | Windows currently hidden (exists only while windows are hidden) |
+| `journal.dat` | Windows currently hidden (empty when none are; kept open and written through a memory-mapped view) |
 | `deskswap.log` | A small diagnostic log, rotated at 1 MB |
 
 ## Known limitations
