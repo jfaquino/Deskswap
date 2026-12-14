@@ -1,25 +1,37 @@
 # M4 plan: Settings and restore
 
-Status: proposal (2026-12-11), for the owner's review. No issues are filed yet.
+Status: proposal v2 (2026-12-14), for the owner's review. No issues are filed yet.
+v2: M4 is trimmed to the core. App rules and group by app (#7) move to the features after it (§7), and workspaces
+become the first of those ([workspaces.md](workspaces.md)).
 
-M4's goal (design §14) is **"Reboot and find everything where it was."** Its scope:
+## 0. Core and features
 
-- app rules;
-- auto-remember and restore after a reboot;
+Deskswap's **core** is independent desktops per monitor, and it has to be excellent before anything is added. That
+covers switching, swap, slide, overview, never losing a window, and monitors coming and going (M1–M3). It also covers
+finding your desktops after a restart, settings and shortcuts (M4), and an installer (M5).
+
+**Features** are built on the core and come after it: workspaces, app rules, group by app, per-desktop wallpaper
+(§7, design §14).
+
+M4's goal (design §14) is **"Restart and find your desktops where they were."** Its scope:
+
+- remember the desktops and put each window back on its desktop after a restart (§2.0 says exactly what comes back);
 - a settings window with a shortcut editor, in the same Fluent UI;
 - start with Windows, plus an opt-in "start as administrator";
 - `settings.json` with a corrupt-file backup and defaults;
-- group by app in the overview (#7);
 - desktops in the tray menu, with rename (#8).
+
+Out of M4, now features: app rules (design §5.2) and group by app in the overview (#7, still in the GitHub
+milestone "M4: Settings and restore" until the owner moves it).
 
 This document:
 
 - describes where the code stands today (§1);
 - settles the questions where the design was thin (§2);
-- proposes 14 issue-sized tasks in a recommended order (§3, §4);
-- ends with the decisions only the owner should make (§5).
-
-The design.md changes made alongside this plan are listed in §6.
+- proposes 11 issue-sized tasks in a recommended order (§3, §4);
+- lists the decisions only the owner should make (§5);
+- lists the design.md changes made alongside this plan (§6);
+- says what comes after M4 (§7).
 
 ## 1. Where the code stands
 
@@ -36,6 +48,42 @@ The design.md changes made alongside this plan are listed in §6.
 | **UI** | `Deskswap.Ui` is WPF written in code, with no XAML, and its own Fluent look (`Theme.cs`, Segoe Fluent Icons). It runs on the app's UI thread. Renaming exists (`DesktopPool.Rename`, `DeskswapController.RenameDesktop`). | A settings window and a rename dialog. |
 
 ## 2. Research and decisions
+
+### 2.0 What comes back after a restart (and what macOS does)
+
+**Deskswap never opens apps.** After a restart:
+
+- **The desktops come back at once:** how many there are, their names and order, and which monitor shows which. This
+  already works today (M1); only the windows on them are new in M4.
+- **Windows come back only if something reopens their apps:**
+  - Windows' own "Automatically save my restartable apps and restart them when I sign back in"
+    (Settings → Accounts → Sign-in options);
+  - startup apps;
+  - you, launching them. Many apps then restore their own windows: Chrome and Edge ("continue where you left off"),
+    VS Code, Terminal, Office.
+- **Deskswap's part is only where they land:** each window that reappears goes back to the desktop it was on,
+  instead of all of them piling up on the desktop that happens to be shown.
+- **Nothing reopens what you closed.** An app that doesn't come back leaves its desktop as it is, possibly empty.
+- **It can be turned off:** Settings → General → "Put windows back on their desktops after a restart" (on by default,
+  Q1). Off, the desktops still come back, and every window lands on the desktop shown where it opens, as any new
+  window does.
+
+**macOS works the same way, but is less reliable about the last step:**
+
+- **Spaces survive a restart:** their number and order.
+- **Reopening apps is the operating system's job:** the "Reopen windows when logging back in" checkbox in the
+  restart dialog, or login items. Apps that support Resume then reopen their windows.
+- **Whether a window returns to its own Space depends on the app**, and often it doesn't:
+  - Apple's forums have recurring reports of every window reopening on Desktop 1 after a restart, as recently as a
+    Mac mini M4;
+  - Firefox turned off restoring windows to their Spaces in 2020;
+  - Sublime Text users report the same since macOS Sequoia;
+  - the commonly given reason is that apps have no public API to put a window in a given Space.
+- **The reliable workaround on macOS** is assigning an app to a desktop (Dock › Options), which is what Deskswap's
+  app rules would be (§7).
+
+Deskswap doesn't need each app's help: it recognizes the windows from the outside (§2.1), so it can do this step for
+every app.
 
 ### 2.1 Matching windows after a reboot
 
@@ -69,7 +117,7 @@ Design §5.3 says a new window is matched "one-to-one against unused snapshot en
 
   Re-matching only moves windows that are still provisional, so nothing the user touched moves.
 - **Windows already open when Deskswap starts are new windows too.** When Deskswap starts after the apps (started by hand, or late at logon), they are matched at once, with settled titles: the easiest case.
-- **More windows than entries:** the extra ones go through rules (§5.2), then default placement. **More entries than windows:** the unused entries expire at the end of the restore period.
+- **More windows than entries:** the extra ones get default placement (once app rules exist, §7, rules first). **More entries than windows:** the unused entries expire at the end of the restore period.
 
 #### 2.1.2 How long to keep matching
 
@@ -82,7 +130,7 @@ Design §5.3 says a new window is matched "one-to-one against unused snapshot en
 - **Its saved desktop.** If that desktop is hidden, the window is hidden there, journaled first like any hide. It is on screen for one event pass (about 40 ms), as any new window is today.
 - **Its desktop's monitor.** If the desktop is shown on another monitor than the one the window opened on, the window travels there (§3.5): its saved rectangle if it is the same monitor as saved, otherwise scaled. Deskswap doesn't otherwise set rectangles: apps restore their own (Q3).
 - **Pinned** entries come back pinned on their saved monitor, or on the monitor the window opened on if that monitor is gone.
-- **The user just launched it.** If it is the foreground window and none of its app's restored windows lands on a shown desktop, its monitor switches to its desktop (as a ruled window does, §5.2). Otherwise clicking Chrome after the restore period would seem to do nothing, because its windows went to hidden desktops.
+- **The user just launched it.** If it is the foreground window and none of its app's restored windows lands on a shown desktop, its monitor switches to its desktop, as when a hidden window asks for attention (§5.4). Otherwise clicking Chrome after the restore period would seem to do nothing, because its windows went to hidden desktops.
 - **Log:** "Restored n of m windows (k by title, j by app only); not seen: …" at the end of the restore period.
 
 #### 2.1.4 The monitor set changed
@@ -97,10 +145,12 @@ Restore adds no rule of its own. A window whose desktop is hidden because its mo
 
 A laptop booted undocked therefore keeps its external monitors' windows hidden. That is consistent with §4, but the user may not expect it, so the restore log line says how many windows wait on missing monitors.
 
-### 2.2 What rules mean
+### 2.2 What app rules would mean (a feature after M4, §7)
+
+Rules are no longer in M4. What was settled about them is kept here, and in design §5.2, for when they are built.
 
 - **Rules act when a window appears** (design §5.2: "every new window, at any time"). They don't hold a window in place: a user who moves a ruled window keeps it where it was moved until it closes. Design §5.2 now says so.
-- **Rules versus restore:** §5.2 says rules "take priority over everything else". Followed literally, a rule beats the snapshot even for a window the user had moved off its rule's desktop before rebooting. Q1 asks to confirm that. It is the simple, predictable choice, and it is the recommendation.
+- **Rules versus restore:** §5.2 says rules "take priority over everything else". Followed literally, a rule beats the snapshot even for a window the user had moved off its rule's desktop before rebooting. That is the simple, predictable choice; confirm it when rules are planned.
 - **The "app" in a rule is the app id** (§2.1): the AUMID, so Store apps, Chrome profiles and PWAs can each have their own rule; else the exe path. Rules created from a running window take that window's id. Class and title pattern are optional. The title pattern is a case-insensitive wildcard (`*`, `?`), not a regex.
 - **Order:** the first matching rule wins. The rules page orders them.
 - **Title patterns and late titles:** a rule with a title pattern is checked again when the window's title changes, during the same 10 s provisional period as restore (§2.1.1). Rules without a title decide at once.
@@ -114,7 +164,8 @@ A laptop booted undocked therefore keeps its external monitors' windows hidden. 
 
 - **Format:** `settings.json`, camelCase JSON written with System.Text.Json source generation, with `"schemaVersion": 1`, like `layout.json`.
 - **Contents:**
-  - every setting in design §10, plus group by app (#7) and the restore period;
+  - every setting in design §10, plus the restore period and whether restore is on (later features add theirs,
+    such as group by app);
   - shortcuts as **one entry per command, with all its chords**, in readable text: `{ "command": "goToDesktop", "argument": 3, "keys": ["Win+Ctrl+3"] }`. An empty `keys` means the user unbound it.
 - **Upgrades** (design §10: "existing values … are never reset"):
   - a command missing from the file (new in this version) gets its default chords, unless the user already uses one of them for something else; then it starts unbound, and Settings says so;
@@ -211,9 +262,9 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 
 ### 1. Settings file: `settings.json` with versioning, a last-good backup and defaults (M)
 
-- **Problem:** Deskswap runs with hard-coded defaults. Nothing the settings window, rules or #7 need can persist.
+- **Problem:** Deskswap runs with hard-coded defaults. Nothing the settings window, or any later feature, needs can persist.
 - **Scope:**
-  - Core: `DeskswapSettings` gets every field in §2.3 (slide animation, minimized windows, group by app, language, restore period). Shortcut bindings get a text format (`Win+Ctrl+Left`, parse and print, round-trip tested) and the merge rules of §2.3.
+  - Core: `DeskswapSettings` gets every field in §2.3 (slide animation, minimized windows, language, restore on or off, restore period). Shortcut bindings get a text format (`Win+Ctrl+Left`, parse and print, round-trip tested) and the merge rules of §2.3.
   - App: a `SettingsStore` that:
     - loads at startup;
     - applies field-by-field defaults;
@@ -222,7 +273,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
     - quarantines a corrupt file and falls back to `.bak`, then to defaults, with a tray notice.
 
     The controller and hook take their settings and map from it. `DESKSWAP_SLIDE_ANIMATION=off` stays as an override for measurements.
-  - Out: any UI (issue 4); rules (`rules.json`, issue 9).
+  - Out: any UI (issue 4). Built so a later `rules.json` or `workspaces.json` can use the same store.
 - **Acceptance:**
   - Unit tests:
     - round-trip;
@@ -272,13 +323,14 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 
 - **Problem:** no place for preferences.
 - **Scope:**
-  - A WPF settings window in `Deskswap.Ui`, in the Fluent look (Q5), with navigation for General, Shortcuts, Rules and About. Pages land with their issues.
-  - General: slide animation; minimized windows in the overview; restore period; language (applies after a restart, Q6).
+  - A WPF settings window in `Deskswap.Ui`, in the Fluent look (Q5), with navigation for General, Shortcuts and About. Pages land with their issues; later features add theirs.
+  - General: slide animation; minimized windows in the overview; "Put windows back on their desktops after a restart"
+    (on by default, Q1) and its restore period; language (applies after a restart, Q6).
   - Opened from a new tray item "Settings…" and, later, from the overview.
   - One instance: opening it again brings it to the front. Deskswap's own window, never managed (§7).
   - Changes apply and save at once (no OK/Apply), as Windows 11 Settings does.
   - English and Spanish strings.
-  - Out: shortcuts, rules, startup, group-by-app (their issues add their controls).
+  - Out: shortcuts and startup (their issues add their controls).
 - **Acceptance:**
   - On screen:
     - open from the tray; it looks native in light and dark, at 100% and 150% scale;
@@ -298,7 +350,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
   - A General toggle.
   - Fixing a stale path at startup.
   - A first-run tray tip that offers it (Q4).
-  - Out: the elevated task (issue 11).
+  - Out: the elevated task (issue 9).
 - **Acceptance:**
   - Unit test: the path quoting.
   - On screen:
@@ -338,11 +390,12 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 
 - **Problem:** the milestone's goal.
 - **Scope:**
-  - Start the restore period only when the snapshot is from another boot or session (§2.1.2).
-  - Windows already open at start go through the matcher first. New windows go through it in `Reconcile`'s adoption, before default placement, and after rules (Q1).
+  - Start the restore period only when the snapshot is from another boot or session (§2.1.2), and only when restore
+    is on (Q1).
+  - Windows already open at start go through the matcher first. New windows go through it in `Reconcile`'s adoption, before default placement.
   - Placement per §2.1.3: travel to the desktop's monitor, pins, hidden desktops, and the launched-app switch.
   - The restore log line.
-  - Out: rules (issue 9). Rectangles beyond travel (Q3).
+  - Out: app rules (§7). Rectangles beyond travel (Q3). Opening apps (§2.0).
 - **Acceptance:** on screen (owner):
   1. Set up two monitors:
      - Chrome with 3 windows on desktops 1, 3 and 4;
@@ -357,6 +410,8 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
   3. After the period, a new Chrome window stays where it opened.
   4. Smoke-test §(d) rows 1–2.
   5. Restart Deskswap without rebooting: no restore period is logged, and the windows keep their desktops.
+  6. Turn restore off and reboot: the desktops and their names come back, and every window lands on the desktop
+     shown where it opened.
 - **Design:** §5.3, §4.
 - **Depends on:** 6, 5 (to test at logon), 3 (for a fresh snapshot).
 
@@ -385,49 +440,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §6.1 (updated).
 - **Depends on:** 1, 4.
 
-### 9. Rules: model, `rules.json` and placement of new windows (L)
-
-- **Problem:** design §5.2 has no implementation.
-- **Scope:**
-  - Core `Rule`: match by app id, optional class and title wildcard; action is desktop id, all desktops, or ignore. First match wins. Applied in `Reconcile`'s adoption and re-checked on title changes during the provisional period. Placement per §2.2.
-  - `rules.json` with the same store, backup and corrupt handling as issue 1.
-  - "Ignore" makes windows unmanaged (eligibility).
-  - Rules come before restore (Q1).
-  - Out: UI (issue 10).
-- **Acceptance:**
-  - Unit tests:
-    - each action;
-    - a desktop shown on another monitor, and a hidden one;
-    - the foreground switch;
-    - a rule for a removed desktop does nothing;
-    - first match wins;
-    - a user's manual move of a ruled window sticks;
-    - a title rule that matches only after the title settles;
-    - rule versus restore precedence.
-  - On screen with a hand-written `rules.json`:
-    - "Spotify → desktop 3": launching Spotify on desktop 1 switches that monitor to 3;
-    - "Calculator → ignore": Calculator stays visible on every desktop.
-- **Design:** §5.2 (updated), §7, §10.
-- **Depends on:** 1, 2. Issue 6's provisional mechanism can be shared if it lands first.
-
-### 10. Rules page in Settings, and "Assign to desktop" from the overview (M)
-
-- **Problem:** rules need a UI. overview-ux.md §10 promises macOS's "Assign to" options.
-- **Scope:**
-  - A Rules page:
-    - list, add (pick from running apps, or browse for an exe), edit, delete, reorder;
-    - the desktop picker shows names and numbers;
-    - a removed desktop is flagged.
-  - In the overview, a window's context menu gets "Assign app to → This desktop / All desktops / None", which creates or removes the app's rule (macOS Dock › Options).
-  - Out: rules by monitor.
-- **Acceptance:** on screen:
-  - add a rule from a running Notepad; it shows in the list, and works for the next Notepad window;
-  - assign Spotify to desktop 3 from the overview; the rule appears in Settings;
-  - "None" removes it.
-- **Design:** §5.2; overview-ux.md §3 and §10 (the Rules row).
-- **Depends on:** 4, 9.
-
-### 11. Start with Windows as administrator (M)
+### 9. Start with Windows as administrator (M)
 
 - **Problem:** design §6.4 and §15 promise an opt-in elevated start, so shortcuts work over administrator windows and those windows are managed.
 - **Scope:**
@@ -445,22 +458,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §6.4 (updated), §15.
 - **Depends on:** 5.
 
-### 12. Overview: group windows by app (#7) (M)
-
-#7 can stand as it is. Add to it:
-
-- the setting comes from issue 1 and its toggle goes on General (issue 4);
-- the group header shows the app's display name, which needs the same "Notepad, not Notepad.exe" name as #37 P6 (fix both with one helper).
-
-Acceptance (on screen):
-
-- with Group by app on, Chrome's three windows and Notepad's two sit together under their headers;
-- off, the layout is as today;
-- the zoom and cross-slide still land each window in place.
-
-Design: overview-ux.md §3. Depends on 1 and 4.
-
-### 13. Desktops in the tray menu, with rename (#8) (S–M)
+### 10. Desktops in the tray menu, with rename (#8) (S–M)
 
 #8 needs its scope settled (Q7). Proposed text to add:
 
@@ -477,7 +475,7 @@ Acceptance (on screen):
 
 Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is standalone.
 
-### 14. M4 smoke test (M)
+### 11. M4 smoke test (M)
 
 - Run smoke-test §(d) and each issue's on-screen checks on the owner's two monitors, including one real reboot with the owner's own apps and a monitor missing at boot.
 - Record the results in `docs/smoke-test.md` as for M3.
@@ -495,22 +493,21 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 | 6 | Restore 1: matcher | M | 4, 5, 8 |
 | 7 | Restore 2: apply at startup | M | 8 |
 | 8 | Shortcut editor | L | 6, 7, 9 |
-| 9 | Rules: model and placement | L | 8 |
-| 10 | Rules page and overview "Assign to" | M | 11, 12 |
-| 11 | Start as administrator | M | 10, 12, 13 |
-| 12 | Group by app (#7) | M | 10, 11, 13 |
-| 13 | Tray desktops and rename (#8) | S–M | 10, 11, 12 |
-| 14 | M4 smoke test | M | — |
+| 9 | Start as administrator | M | 8, 10 |
+| 10 | Tray desktops and rename (#8) | S–M | 8, 9 |
+| 11 | M4 smoke test | M | — |
 
 - **Why this order:** plumbing first (1, 2). Then the cheap safety fix (3), the window (4), and start with Windows (5), so the restore work (6, 7) can be checked at a real logon early: restore is the goal and needs the most on-screen rounds.
-- **Then the rest:** shortcuts and rules come next. #7 and #8 are independent polish and can fill gaps.
-- **Parallel work:** "Can run beside" pairs touch different files. Issues 8 and 9 both touch `TrayApplicationContext`/the controller lightly, so run them in separate worktrees and merge one after the other.
-- **Total:** 2 S, 8 M, 2 L and 2 S–M or M with several rounds, about 4–5 weeks of sessions.
+- **Then the rest:** the shortcut editor, the elevated start and #8 are independent and can fill gaps.
+- **Parallel work:** "Can run beside" pairs touch different files. Issues 8 and 9 both touch `TrayApplicationContext` lightly, so run them in separate worktrees and merge one after the other.
+- **Total:** 2 S, 6 M, 1 L, 1 S–M and 1 M with several rounds, about 3–4 weeks of sessions.
 
 ## 5. Open questions for the owner
 
-1. **Rules or restore first?** A window has a rule ("Slack → desktop 3"), but before the reboot the user had moved it to desktop 2. Where does it come back?
-   **Recommend: the rule wins (desktop 3).** That is what §5.2's "priority over everything" says, it is predictable, and the user can remove the rule.
+1. **Putting windows back on their desktops after a restart: on by default?** Deskswap opens no apps (§2.0); this
+   only decides where the windows that apps reopen land.
+   **Recommend: on, with a switch in Settings → General.** Off, every reopened window piles onto the desktop shown
+   where it opens, which is the most common complaint about macOS after a restart.
 2. **Restore an app launched after the 2 minutes?** Opening Chrome at minute 5 restores its session windows, which lived on desktops 3 and 4. With §5.3 as written they all land on the current desktop.
    **Recommend: add a first-launch period.** Within 30 minutes of the restore start, an app's first launch whose windows still have unused entries gets its windows matched for 15 s from its first window. Later launches don't. Together with §2.1.3's launched-app switch, this restores the browser case without bringing back "auto-remember forever".
 3. **Restore window rectangles?**
@@ -522,22 +519,27 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 6. **Language override: live, or after a restart?** Switching every open string (tray, indicator, overview, settings) live is a lot of plumbing for a rare action.
    **Recommend: after a restart.** The page says so, and offers "Restart now".
 7. **Tray desktops (#8): what a click does.**
-   **Recommend: go to the desktop on the monitor the tray is on**, with Rename in each desktop's submenu (§3, issue 13). The alternative, a submenu with only renames, makes the tray list less useful.
-8. **Should Deskswap relaunch apps after a reboot?** macOS reopens apps, but Windows has its own "Restart apps" setting and browsers restore themselves.
-   **Recommend: no.** Deskswap restores where windows go, not which apps run. The help and README say to turn on Windows' "Automatically save my restartable apps" for the full effect.
+   **Recommend: go to the desktop on the monitor the tray is on**, with Rename in each desktop's submenu (§3, issue 10). The alternative, a submenu with only renames, makes the tray list less useful.
+8. **Should Deskswap relaunch apps after a reboot?** On macOS the operating system reopens apps (the "Reopen windows
+   when logging back in" checkbox); Windows has its own "Restart apps" setting, and browsers restore themselves.
+   **Recommend: no.** Deskswap restores where windows go, not which apps run. The help and README say to turn on
+   Windows' "Automatically save my restartable apps" for the full effect. Opening apps on purpose is what workspaces
+   are for (§7).
 9. **The restore period after a Deskswap restart in the same session.**
    **Recommend: none.** Matching by `WindowId` is exact there, and a restart shouldn't send a window the user opens next to an old desktop.
 10. **`settings.json.bak`:** confirm the last-good backup (§2.3) in addition to the `.corrupt-` copy. Design §10 now says so.
 
 ## 6. Changes to design.md in this PR
 
-- **§5.2:**
+- **§1:** core and features: the core comes first, features are built on it.
+- **§5.2:** rules are a feature after M4, and:
   - a rule's app is the app id (AUMID, else exe path), so Store apps, browser profiles and PWAs can be ruled;
   - title patterns are wildcards;
   - the first match wins;
   - rules act when a window appears and don't undo a manual move;
   - a rule whose desktop was removed does nothing.
 - **§5.3:**
+  - Deskswap opens no apps: what comes back after a restart, and the switch that turns it off;
   - what the snapshot records (app id, normalized class);
   - windows already open at start are matched too;
   - matching stays provisional while titles settle;
@@ -552,6 +554,23 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
   - bad values fall back per field;
   - unknown keys are kept;
   - title-only layout changes are saved at most once a minute.
+- **§14:** M4 trimmed to the core; rules and group by app moved to the features; workspaces added (M6).
+- **overview-ux.md:** group by app and "Assign app to desktop" are features after M4; the macOS table gets a row for
+  what comes back after a restart.
+
+## 7. After M4: the features
+
+Built on the core, in this order unless the owner decides otherwise:
+
+| Feature | What it is | Reuses |
+|---|---|---|
+| **Workspaces** (M6) | A saved set of apps, each with its place on screen. Running it opens them together on a desktop: VS Code and Chrome for a programmer, Photoshop and Illustrator for a designer. [workspaces.md](workspaces.md) | Restore's window matching (issue 6) and placement (issue 7), the settings store (issue 1) and window (issue 4) |
+| **App rules** | "This app always opens on desktop N / on every desktop / is ignored" (design §5.2, §2.2 here). macOS's Dock › Options › Assign To. | The same matching and placement |
+| **Group by app** in the overview (#7) | Windows of one app side by side under its name (overview-ux.md §3) | A setting (issue 1) |
+| **Per-desktop wallpaper** | Each desktop its own picture, per monitor (design §14, now after the installer) | — |
+
+Restore (M4) is what makes the later features cheap: recognizing a window an app just opened and putting it in its
+place is the hard part of all of them.
 
 Sources:
 
@@ -561,3 +580,8 @@ Sources:
 - [`RegisterHotKey`](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-registerhotkey)
 - [WPF in .NET 9: Fluent theme (`ThemeMode`, WPF0001)](https://learn.microsoft.com/dotnet/desktop/wpf/whats-new/net90)
 - [Configure startup applications in Windows](https://support.microsoft.com/en-us/help/4558286)
+- [Apple: prevent apps and windows from reopening on Mac](https://support.apple.com/en-us/102318)
+- [Apple Community: Mac mini M4 not restoring Spaces after restart](https://discussions.apple.com/thread/255895986)
+- [Mozilla bug 1642310: session restore and Spaces on macOS](https://bugzilla.mozilla.org/show_bug.cgi?id=1642310)
+- [Sublime Forum: windows no longer restore to their Spaces in macOS Sequoia](https://forum.sublimetext.com/t/sublime-text-windows-no-longer-restore-to-their-original-spaces-on-restart-in-macos-sequioa/74758)
+- [Apple Developer Forums: window reopen behavior in macOS 26](https://developer.apple.com/forums/thread/798325)

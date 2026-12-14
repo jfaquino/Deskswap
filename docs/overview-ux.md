@@ -97,7 +97,7 @@ overview looks, moves and responds. Where they disagree, update both.
   windows are easy to tell apart). The caption ends with a **pin button** (design §3.6): a filled accent pin on pinned windows, always shown; an
   outline pin on other windows while they are pointed at. Clicking it pins or unpins the window. Minimized
   windows are included, slightly dimmed.
-- **Group by app** (setting, off by default, as on macOS; M4, with the settings window): windows of the same app are placed next to each
+- **Group by app** (setting, off by default, as on macOS; a feature after the core, design §14): windows of the same app are placed next to each
   other with the app's icon and name above the group.
 - **Empty desktop:** the window area shows "No windows on this desktop" in secondary text.
 
@@ -533,7 +533,8 @@ How Deskswap compares with macOS Mission Control and Spaces (Apple Support, curr
 | Open Mission Control | `Control+↑`, F3, swipe up, hot corner, drag window to top edge | `Win+Tab`, `Win+Ctrl+↑`, tray click, swipe up. Not the top edge: on Windows it opens Snap layouts |
 | Choose a Space in Mission Control | The chosen Space grows from its thumbnail to fill the display | Same: the card grows into the desktop, its windows growing to their places (§7) |
 | Switch to an app's Space when activated | On by default | Same (design §5.4) |
-| Assign app to desktop | Dock › Options › All Desktops / This Desktop / Desktop on Display / None | Rules (milestone 4) |
+| Assign app to desktop | Dock › Options › All Desktops / This Desktop / Desktop on Display / None | App rules (a feature after the core, design §5.2, §14) |
+| After a restart | Spaces come back; the system reopens apps ("Reopen windows when logging back in"); each app decides where its windows go, and many put them all on the first Space | Desktops come back; apps reopen through Windows or the user; Deskswap puts each window back on its desktop (design §5.3). It opens no apps itself: workspaces do that on purpose |
 | Rearrange by recent use | Option; many users turn it off because numbers shift | Not planned |
 | Full-screen apps as Spaces | Yes | Deferred (not M3) |
 | Limit | 16 desktops | 16 desktops |

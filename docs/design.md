@@ -8,6 +8,11 @@ When a decision changes, update this document in the same change.
 Give Windows 11 multi-monitor users the macOS experience of virtual desktops: switching one screen
 leaves the others alone. Deskswap keeps **one shared pool of desktops**, and each monitor shows one of them.
 
+**Core first, then features.** The core is independent desktops per monitor, and it must be excellent: switching,
+swap, slide, overview, never losing a window, monitors coming and going, finding your desktops after a restart,
+settings and shortcuts (M1–M5). Features are built on it and come after it: workspaces, app rules, group by app in
+the overview, per-desktop wallpaper (§14).
+
 **Non-goals**
 - Changing or patching Windows' own virtual desktops (they always switch every monitor at once).
 - Window tiling or snapping.
@@ -143,6 +148,8 @@ A new eligible window joins **the desktop shown on the monitor where it appears*
 
 ### 5.2 Rules (explicit, user-defined)
 
+A feature after the core (§14), not in M4.
+
 A rule matches windows by **app** and optionally by **window class** or a **title pattern** (case-insensitive,
 with `*` and `?` wildcards). The app is the one the taskbar shows the window under (§9, `AppIds`): the window's
 AppUserModelID, else its Store app's, else its executable path. Every Store app's window belongs to
@@ -160,6 +167,19 @@ first few seconds (a title pattern may only match once the title settles), but i
 window the user moves elsewhere stays there. A rule whose desktop was removed does nothing until it is edited.
 
 ### 5.3 Auto-remember (restore after a reboot)
+
+**Deskswap never opens apps.** After a restart the desktops come back at once (their number, names and order, and
+which monitor shows which). Windows come back only when their apps reopen: through Windows' "Automatically save my
+restartable apps and restart them when I sign back in", startup apps, or the user, and many apps then restore their
+own windows (browsers, editors, Office). Deskswap's part is only to put each of those windows back on the desktop it
+was on, rather than letting them all pile up on the desktop that happens to be shown. An app nobody reopens leaves
+its desktop as it is. Settings → General → "Put windows back on their desktops after a restart" (on by default) turns
+this off; the desktops still come back. Opening apps on purpose is what workspaces are for (§14,
+[workspaces.md](workspaces.md)).
+
+macOS works the same way: Spaces survive a restart, the system reopens apps ("Reopen windows when logging back in"),
+and each app decides where its windows go. Many put every window on the first Space, since apps have no public way to
+choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so it can do it for every app.
 
 - Deskswap saves a **layout snapshot**: pool (order, names), monitor → desktop mapping, and for each
   managed window its app identity (app as in §5.2, exe path, class, title), desktop, monitor and rectangle.
@@ -578,8 +598,8 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 
 | File | Contents | Written |
 |---|---|---|
-| `settings.json` | Shortcuts, animation, indicator, language, restore period, minimized windows in the overview (last content or app icon), group by app (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
-| `rules.json` | User rules (§5.2) | On change; previous good copy as `rules.json.bak` |
+| `settings.json` | Shortcuts, animation, indicator, language, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
+| `rules.json` | User rules (§5.2), once rules exist | On change; previous good copy as `rules.json.bak` |
 | `layout.json` | Pool, monitor mapping, window snapshot (§5.3) | Debounced (≥ 2 s after the last change; at most once a minute when only titles changed), at session end, and on exit |
 | `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
 
@@ -793,8 +813,15 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 | **M1** | Pool model with go to / next / previous / swap / add / remove; show/hide per monitor; eligibility; journal, watchdog and startup recovery; keyboard hook with default shortcuts; indicator; tray menu (Show all windows, Pause, Exit); restore pool and monitor mapping after a Deskswap restart; English and Spanish resources | Replace your current app for daily use |
 | **M2** | Event-driven new-window placement; activation switches desktop; move-window shortcuts; pinning; elevated windows left unmanaged; monitor connect/disconnect; windows travel with their desktop | Work without ever placing windows by hand |
 | **M3** | Overview (`Win+Tab`) with live previews and drag and drop, add/remove/rename/reorder; Fluent UI in WPF; restyled indicator; slide animation ([overview-ux.md](overview-ux.md)) | Manage desktops visually |
-| **M4** | Rules; auto-remember and restore after reboot; settings window with shortcut editor (same Fluent UI); start with Windows; overview group by app (overview-ux.md §3); desktops in the tray menu, with rename (§6.2) | Reboot and find everything where it was |
-| **M5** | Per-desktop wallpaper (per monitor, documented `IDesktopWallpaper`); installer, code signing, auto-update | Share it with others |
+| **M4** | Restore after a restart: desktops, and each reopened window back on its desktop (§5.3); settings window with shortcut editor (same Fluent UI); `settings.json`; start with Windows, and as administrator (§6.4); sign-out and shutdown handled as an exit (§8); desktops in the tray menu, with rename (§6.2). Plan: [m4-plan.md](m4-plan.md) | Restart and find your desktops where they were |
+| **M5** | Installer, code signing, auto-update | Share it with others |
+
+M1–M5 are the core. The features come after it, in this order unless decided otherwise:
+
+| # | Feature | You can… |
+|---|---|---|
+| **M6** | Workspaces: a saved set of apps and their places, opened together on a desktop ([workspaces.md](workspaces.md)) | Start a whole setup in one step |
+| Later | App rules (§5.2); overview group by app (overview-ux.md §3); per-desktop wallpaper (per monitor, documented `IDesktopWallpaper`) | — |
 
 ## 15. Deferred and open questions
 
