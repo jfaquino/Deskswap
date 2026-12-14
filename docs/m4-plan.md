@@ -506,8 +506,9 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 
 1. **Putting windows back on their desktops after a restart: on by default?** Deskswap opens no apps (§2.0); this
    only decides where the windows that apps reopen land.
-   **Recommend: on, with a switch in Settings → General.** Off, every reopened window piles onto the desktop shown
-   where it opens, which is the most common complaint about macOS after a restart.
+   **Decided (owner, 2026-12-14): on, with a switch in Settings → General; behave as macOS does.** Desktops come
+   back, the operating system or the user reopens apps, and Deskswap puts their windows back. Off, every reopened
+   window piles onto the desktop shown where it opens, which is the most common complaint about macOS after a restart.
 2. **Restore an app launched after the 2 minutes?** Opening Chrome at minute 5 restores its session windows, which lived on desktops 3 and 4. With §5.3 as written they all land on the current desktop.
    **Recommend: add a first-launch period.** Within 30 minutes of the restore start, an app's first launch whose windows still have unused entries gets its windows matched for 15 s from its first window. Later launches don't. Together with §2.1.3's launched-app switch, this restores the browser case without bringing back "auto-remember forever".
 3. **Restore window rectangles?**
@@ -522,7 +523,7 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
    **Recommend: go to the desktop on the monitor the tray is on**, with Rename in each desktop's submenu (§3, issue 10). The alternative, a submenu with only renames, makes the tray list less useful.
 8. **Should Deskswap relaunch apps after a reboot?** On macOS the operating system reopens apps (the "Reopen windows
    when logging back in" checkbox); Windows has its own "Restart apps" setting, and browsers restore themselves.
-   **Recommend: no.** Deskswap restores where windows go, not which apps run. The help and README say to turn on
+   **Decided (owner, 2026-12-14): no, as on macOS.** Deskswap restores where windows go, not which apps run. The help and README say to turn on
    Windows' "Automatically save my restartable apps" for the full effect. Opening apps on purpose is what workspaces
    are for (§7).
 9. **The restore period after a Deskswap restart in the same session.**
