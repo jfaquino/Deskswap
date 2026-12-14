@@ -198,8 +198,11 @@ choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so 
   - Titles settle after a window appears (a browser shows "New Tab" until its page loads), so for a few seconds a
     match stays provisional: while the app's windows' titles change they may trade entries. Once the user moves,
     pins or clicks a window, it stays put.
+  - **An app opened later:** within 30 minutes of Deskswap starting, an app's first launch whose windows still have
+    unused entries gets its windows matched for 15 seconds from its first window (opening Chrome at minute 5 puts
+    its restored windows back on desktops 3 and 4). Later launches of the same app don't.
   - Plan and details: [m4-plan.md](m4-plan.md) §2.1.
-- **Outside the restore period, auto-remember is off.** A new Chrome window you open on desktop 1 stays
+- **Outside these periods, auto-remember is off.** A new Chrome window you open on desktop 1 stays
   on desktop 1, even though Chrome "lived" on desktop 3 before. Only explicit rules move new windows.
 
 ### 5.4 Activation (macOS "switch to a Space with open windows")
@@ -598,7 +601,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 
 | File | Contents | Written |
 |---|---|---|
-| `settings.json` | Shortcuts, animation, indicator, language, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
+| `settings.json` | Shortcuts, animation, indicator, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
 | `rules.json` | User rules (§5.2), once rules exist | On change; previous good copy as `rules.json.bak` |
 | `layout.json` | Pool, monitor mapping, window snapshot (§5.3) | Debounced (≥ 2 s after the last change; at most once a minute when only titles changed), at session end, and on exit |
 | `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
@@ -618,8 +621,8 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 
 ## 11. Localization
 
-- **English and Spanish** from the first release. The language follows the Windows display language,
-  with an override in Settings.
+- **English and Spanish** from the first release. The language follows the Windows display language.
+  There is no override in Settings for now (M4 decided against it); one can come later if asked for.
 - All UI strings live in `.resx` resources. Code, logs and docs are in English.
 
 ## 12. Performance targets

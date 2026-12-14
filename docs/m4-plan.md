@@ -1,6 +1,6 @@
 # M4 plan: Settings and restore
 
-Status: proposal v2 (2026-12-14), for the owner's review. No issues are filed yet.
+Status: proposal v2 (2026-12-14). The owner answered every question in §5. No issues are filed yet.
 v2: M4 is trimmed to the core. App rules and group by app (#7) move to the features after it (§7), and workspaces
 become the first of those ([workspaces.md](workspaces.md)).
 
@@ -29,7 +29,7 @@ This document:
 - describes where the code stands today (§1);
 - settles the questions where the design was thin (§2);
 - proposes 11 issue-sized tasks in a recommended order (§3, §4);
-- lists the decisions only the owner should make (§5);
+- records the owner's decisions (§5);
 - lists the design.md changes made alongside this plan (§6);
 - says what comes after M4 (§7).
 
@@ -122,7 +122,7 @@ Design §5.3 says a new window is matched "one-to-one against unused snapshot en
 #### 2.1.2 How long to keep matching
 
 - At logon, Run-key apps start a few seconds after Explorer. "Restart apps" and the apps' own session restore finish within about a minute on a typical machine. Design §5.3's **2 minutes after Deskswap starts** (configurable) covers that.
-- It doesn't cover the user opening Chrome 5 minutes after logon, though, and that is exactly when Chrome restores the windows that lived on desktops 3 and 4. Q2 proposes an app's **first launch after the reboot** as a second, short restore period.
+- It doesn't cover the user opening Chrome 5 minutes after logon, though, and that is exactly when Chrome restores the windows that lived on desktops 3 and 4. Q2 (decided) adds an app's **first launch after the reboot** as a second, short restore period.
 - The restore period applies only when the snapshot is from an earlier boot or sign-in. The snapshot records the boot time (`Environment.TickCount64` subtracted from now, rounded) and the logon session. A Deskswap restart in the same session keeps today's matching by `WindowId`, which is exact.
 
 #### 2.1.3 Where a matched window goes
@@ -264,7 +264,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 
 - **Problem:** Deskswap runs with hard-coded defaults. Nothing the settings window, or any later feature, needs can persist.
 - **Scope:**
-  - Core: `DeskswapSettings` gets every field in §2.3 (slide animation, minimized windows, language, restore on or off, restore period). Shortcut bindings get a text format (`Win+Ctrl+Left`, parse and print, round-trip tested) and the merge rules of §2.3.
+  - Core: `DeskswapSettings` gets every field in §2.3 (slide animation, minimized windows, restore on or off, restore period; no language, Q6). Shortcut bindings get a text format (`Win+Ctrl+Left`, parse and print, round-trip tested) and the merge rules of §2.3.
   - App: a `SettingsStore` that:
     - loads at startup;
     - applies field-by-field defaults;
@@ -325,7 +325,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Scope:**
   - A WPF settings window in `Deskswap.Ui`, in the Fluent look (Q5), with navigation for General, Shortcuts and About. Pages land with their issues; later features add theirs.
   - General: slide animation; minimized windows in the overview; "Put windows back on their desktops after a restart"
-    (on by default, Q1) and its restore period; language (applies after a restart, Q6).
+    (on by default, Q1) and its restore period. No language setting (Q6).
   - Opened from a new tray item "Settings…" and, later, from the overview.
   - One instance: opening it again brings it to the front. Deskswap's own window, never managed (§7).
   - Changes apply and save at once (no OK/Apply), as Windows 11 Settings does.
@@ -370,7 +370,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
     - title scoring;
     - one-to-one assignment per app;
     - provisional windows re-matched on title change for 10 s and locked by user action;
-    - expiry at the end of the restore period (and Q2's first-launch period if accepted).
+    - expiry at the end of the restore period, and of Q2's first-launch period.
   - Pure and deterministic, with a clock passed in.
   - Out: wiring and Platform.
 - **Acceptance:** unit tests for:
@@ -460,7 +460,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 
 ### 10. Desktops in the tray menu, with rename (#8) (S–M)
 
-#8 needs its scope settled (Q7). Proposed text to add:
+#8's scope is settled (Q7). Text to add:
 
 - **The menu:** a "Desktops" submenu with one item per desktop, showing its number and name, with a check on those shown and the monitor name beside a desktop shown on another monitor.
 - **Clicking a desktop:** goes to it on the monitor the tray is on, swapping as `Win+Ctrl+N` does.
@@ -502,7 +502,7 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 - **Parallel work:** "Can run beside" pairs touch different files. Issues 8 and 9 both touch `TrayApplicationContext` lightly, so run them in separate worktrees and merge one after the other.
 - **Total:** 2 S, 6 M, 1 L, 1 S–M and 1 M with several rounds, about 3–4 weeks of sessions.
 
-## 5. Open questions for the owner
+## 5. Questions for the owner (all decided)
 
 1. **Putting windows back on their desktops after a restart: on by default?** Deskswap opens no apps (§2.0); this
    only decides where the windows that apps reopen land.
@@ -510,25 +510,27 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
    back, the operating system or the user reopens apps, and Deskswap puts their windows back. Off, every reopened
    window piles onto the desktop shown where it opens, which is the most common complaint about macOS after a restart.
 2. **Restore an app launched after the 2 minutes?** Opening Chrome at minute 5 restores its session windows, which lived on desktops 3 and 4. With §5.3 as written they all land on the current desktop.
-   **Recommend: add a first-launch period.** Within 30 minutes of the restore start, an app's first launch whose windows still have unused entries gets its windows matched for 15 s from its first window. Later launches don't. Together with §2.1.3's launched-app switch, this restores the browser case without bringing back "auto-remember forever".
+   **Decided (owner, 2026-12-14): add a first-launch period.** Within 30 minutes of the restore start, an app's first launch whose windows still have unused entries gets its windows matched for 15 s from its first window. Later launches don't. Together with §2.1.3's launched-app switch, this restores the browser case without bringing back "auto-remember forever".
 3. **Restore window rectangles?**
-   **Recommend: no**, beyond moving a window to its desktop's monitor (§3.5). Apps restore their own size and place, and setting them fights apps that do (Chrome, Office). Revisit if the smoke test shows apps that don't.
+   **Decided (owner, 2026-12-14): no**, beyond moving a window to its desktop's monitor (§3.5). Apps restore their own size and place, and setting them fights apps that do (Chrome, Office). Revisit if the smoke test shows apps that don't.
 4. **Start with Windows: on or off by default?** Deskswap is a portable exe until the M5 installer.
-   **Recommend: off, with a one-time tray tip on first run that offers it**, and on by default once the installer can offer it during setup.
+   **Decided (owner, 2026-12-14): off, with a one-time tray tip on first run that offers it**, and on by default once the installer can offer it during setup.
 5. **The settings window's look.** WPF's own Fluent theme (`ThemeMode`) is still experimental in .NET 10: using it from code raises WPF0001, which the build treats as an error, and Microsoft says the styles are in progress. The overview already has its own Fluent look in code (`Theme.cs`).
-   **Recommend:** merge WPF's Fluent resource dictionary (`PresentationFramework.Fluent`, by its pack URI, which is not the experimental API) into the settings window only, with `Theme.cs`'s colors on top. Fall back to hand-made styles for the few controls it gets wrong. Decide after a one-day spike at the start of issue 4.
+   **Decided (owner, 2026-12-14):** merge WPF's Fluent resource dictionary (`PresentationFramework.Fluent`, by its pack URI, which is not the experimental API) into the settings window only, with `Theme.cs`'s colors on top. Fall back to hand-made styles for the few controls it gets wrong. Decide after a one-day spike at the start of issue 4.
 6. **Language override: live, or after a restart?** Switching every open string (tray, indicator, overview, settings) live is a lot of plumbing for a rare action.
-   **Recommend: after a restart.** The page says so, and offers "Restart now".
+   **Decided (owner, 2026-12-14): no language setting in M4.** The app stays in English and Spanish and keeps following the Windows display
+   language, as today; new screens get both languages. An override can come later if anyone asks for it.
 7. **Tray desktops (#8): what a click does.**
-   **Recommend: go to the desktop on the monitor the tray is on**, with Rename in each desktop's submenu (§3, issue 10). The alternative, a submenu with only renames, makes the tray list less useful.
+   **Decided (owner, 2026-12-14): go to the desktop on the monitor the tray is on**, with Rename in each desktop's submenu (§3, issue 10). The alternative, a submenu with only renames, makes the tray list less useful.
 8. **Should Deskswap relaunch apps after a reboot?** On macOS the operating system reopens apps (the "Reopen windows
    when logging back in" checkbox); Windows has its own "Restart apps" setting, and browsers restore themselves.
    **Decided (owner, 2026-12-14): no, as on macOS.** Deskswap restores where windows go, not which apps run. The help and README say to turn on
    Windows' "Automatically save my restartable apps" for the full effect. Opening apps on purpose is what workspaces
    are for (§7).
 9. **The restore period after a Deskswap restart in the same session.**
-   **Recommend: none.** Matching by `WindowId` is exact there, and a restart shouldn't send a window the user opens next to an old desktop.
-10. **`settings.json.bak`:** confirm the last-good backup (§2.3) in addition to the `.corrupt-` copy. Design §10 now says so.
+   **Decided (owner, 2026-12-14): none.** Matching by `WindowId` is exact there, and a restart shouldn't send a window the user opens next to an old desktop.
+10. **`settings.json.bak`:** confirm the last-good backup (§2.3) in addition to the `.corrupt-` copy.
+    **Decided (owner, 2026-12-14): keep it.** Design §10 now says so.
 
 ## 6. Changes to design.md in this PR
 
@@ -554,7 +556,10 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
   - `settings.json.bak` as the last good copy;
   - bad values fall back per field;
   - unknown keys are kept;
-  - title-only layout changes are saved at most once a minute.
+  - title-only layout changes are saved at most once a minute;
+  - no language setting in M4 (Q6).
+- **§5.3:** an app's first launch within 30 minutes gets its own short restore period (Q2).
+- **§11:** the language override in Settings is dropped for now; the language follows Windows.
 - **§14:** M4 trimmed to the core; rules and group by app moved to the features; workspaces added (M6).
 - **overview-ux.md:** group by app and "Assign app to desktop" are features after M4; the macOS table gets a row for
   what comes back after a restart.
