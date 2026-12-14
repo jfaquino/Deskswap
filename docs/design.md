@@ -8,6 +8,11 @@ When a decision changes, update this document in the same change.
 Give Windows 11 multi-monitor users the macOS experience of virtual desktops: switching one screen
 leaves the others alone. Deskswap keeps **one shared pool of desktops**, and each monitor shows one of them.
 
+**Core first, then features.** The core is independent desktops per monitor, and it must be excellent: switching,
+swap, slide, overview, never losing a window, monitors coming and going, finding your desktops after a restart,
+settings and shortcuts (M1–M5). Features are built on it and come after it: workspaces, app rules, group by app in
+the overview, per-desktop wallpaper (§14).
+
 **Non-goals**
 - Changing or patching Windows' own virtual desktops (they always switch every monitor at once).
 - Window tiling or snapping.
@@ -143,27 +148,61 @@ A new eligible window joins **the desktop shown on the monitor where it appears*
 
 ### 5.2 Rules (explicit, user-defined)
 
-A rule matches windows by **app** (executable path) and optionally by **window class** or a
-**title pattern**. Its action is one of:
+A feature after the core (§14), not in M4.
+
+A rule matches windows by **app** and optionally by **window class** or a **title pattern** (case-insensitive,
+with `*` and `?` wildcards). The app is the one the taskbar shows the window under (§9, `AppIds`): the window's
+AppUserModelID, else its Store app's, else its executable path. Every Store app's window belongs to
+`ApplicationFrameHost.exe`, and Chromium gives each browser profile and each installed web app an AppUserModelID of
+its own, so matching by executable path alone couldn't tell those apart. Its action is one of:
 - **Always on desktop N** (by desktop id, so it survives reordering).
 - **All desktops** (pin).
-- **Ignore** (unmanaged).
+- **Ignore** (unmanaged, like an elevated window, §6.4).
 
-Rules apply to every new window, at any time, and take priority over everything else. If a ruled
-window opens on a desktop that isn't shown and the window is in the foreground (you just launched it),
-its desktop is shown (§5.4). Otherwise it waits there hidden.
+Rules apply to every new window, at any time, and take priority over everything else. The first rule that matches
+wins. If a ruled window opens on a desktop that isn't shown and the window is in the foreground (you just launched
+it), its desktop is shown (§5.4). Otherwise it waits there hidden. If the rule's desktop is shown on another
+monitor, the window moves there (§3.4). A rule acts when a window appears, and again if its title changes in the
+first few seconds (a title pattern may only match once the title settles), but it never holds a window: a ruled
+window the user moves elsewhere stays there. A rule whose desktop was removed does nothing until it is edited.
 
 ### 5.3 Auto-remember (restore after a reboot)
 
+**Deskswap never opens apps.** After a restart the desktops come back at once (their number, names and order, and
+which monitor shows which). Windows come back only when their apps reopen: through Windows' "Automatically save my
+restartable apps and restart them when I sign back in", startup apps, or the user, and many apps then restore their
+own windows (browsers, editors, Office). Deskswap's part is only to put each of those windows back on the desktop it
+was on, rather than letting them all pile up on the desktop that happens to be shown. An app nobody reopens leaves
+its desktop as it is. Settings → General → "Put windows back on their desktops after a restart" (on by default) turns
+this off; the desktops still come back. Opening apps on purpose is what workspaces are for (§14,
+[workspaces.md](workspaces.md)).
+
+macOS works the same way: Spaces survive a restart, the system reopens apps ("Reopen windows when logging back in"),
+and each app decides where its windows go. Many put every window on the first Space, since apps have no public way to
+choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so it can do it for every app.
+
 - Deskswap saves a **layout snapshot**: pool (order, names), monitor → desktop mapping, and for each
-  managed window its app identity (exe path, class, title), desktop, monitor and rectangle.
+  managed window its app identity (app as in §5.2, exe path, class, title), desktop, monitor and rectangle.
+  Classes are saved without the parts that change with every process (WinForms' and WPF's generated class names).
+  The snapshot also records the boot and sign-in it was taken in. It is saved at session end (§8). Titles change
+  all the time (the active tab), so a change of title alone is saved at most once a minute.
 - **Deskswap restarted, windows still alive:** match by window handle + process id + process start time.
   The layout returns exactly.
-- **After a reboot or sign-in:** the pool and monitor mapping are restored at once. For a **restore
-  period** (2 minutes after Deskswap starts, configurable), each new window is matched **one-to-one**
-  against unused snapshot entries: same app, then the best title match. A match puts the window back
-  on its saved desktop. Windows without a match use rules, then default placement.
-- **Outside the restore period, auto-remember is off.** A new Chrome window you open on desktop 1 stays
+- **After a reboot or sign-in** (the snapshot is from another boot or sign-in): the pool and monitor mapping are
+  restored at once. For a **restore period** (2 minutes after Deskswap starts, configurable), each new window is
+  matched **one-to-one** against unused snapshot entries: same app, then the best title match. Windows already open
+  when Deskswap starts count as new. A match puts the window back on its saved desktop. Windows without a match use
+  rules, then default placement.
+  - A Store app's window is matched once its app is known (it is reported a moment after the window appears).
+  - The executable path of an app that updates into a versioned folder (`app-1.2.3\`) still matches.
+  - Titles settle after a window appears (a browser shows "New Tab" until its page loads), so for a few seconds a
+    match stays provisional: while the app's windows' titles change they may trade entries. Once the user moves,
+    pins or clicks a window, it stays put.
+  - **An app opened later:** within 30 minutes of Deskswap starting, an app's first launch whose windows still have
+    unused entries gets its windows matched for 15 seconds from its first window (opening Chrome at minute 5 puts
+    its restored windows back on desktops 3 and 4). Later launches of the same app don't.
+  - Plan and details: [m4-plan.md](m4-plan.md) §2.1.
+- **Outside these periods, auto-remember is off.** A new Chrome window you open on desktop 1 stays
   on desktop 1, even though Chrome "lived" on desktop 3 before. Only explicit rules move new windows.
 
 ### 5.4 Activation (macOS "switch to a Space with open windows")
@@ -228,6 +267,14 @@ low-level keyboard hook.
 - **Mouse side buttons** that send `Win+Ctrl+←/→` work automatically.
 - The shortcut editor rejects duplicate bindings and keys Windows doesn't let us intercept
   (for example `Win+L` and `Ctrl+Alt+Del`).
+- **Conflicts with other apps.** Deskswap's hook sees a key before Windows turns it into another app's hotkey
+  (`RegisterHotKey`), so Deskswap wins those, as it does Explorer's `Win+Ctrl+D`. Settings reports a chord another
+  app registered as a hotkey: it tries to register the chord itself, and failing with "already registered" means
+  it is taken (no API says by whom). Chords in Deskswap's list of Windows' own shortcuts are shown as replaced, not as
+  conflicts. Other apps' low-level hooks (AutoHotkey, PowerToys Keyboard Manager) can't be detected; one started
+  after Deskswap sees keys first.
+- Bindings are kept across upgrades: a new command gets its default keys unless the user already uses them for
+  something else (§10).
 
 ### 6.2 Feedback
 
@@ -357,7 +404,12 @@ to make it permanent, later:
 
 - **M4:** an opt-in "Start with Windows as administrator" (a scheduled task with highest privileges), so
   shortcuts work everywhere and elevated windows can be managed too; the cost is that Deskswap runs with full
-  rights.
+  rights. A Run-key entry can't do it: Windows blocks elevation in the sign-in path. Registering the task needs
+  administrator rights, so turning the option on asks once (UAC). It is offered only to administrator accounts
+  (for a standard user, "highest privileges" are the normal ones). The task starts Deskswap at normal priority
+  (Task Scheduler's default, 7, is a background priority: below-normal CPU, low I/O and memory priority), with no
+  time limit (the default stops a task after 3 days), on battery too. While it is on, the normal Run-key start is
+  off.
 - **M5:** UI Access (`uiAccess="true"` in the manifest), which lets a normal-rights app receive input over
   elevated windows. Windows grants it only to signed apps installed in a secure location (Program Files), so it
   comes with the signed installer.
@@ -460,7 +512,11 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
 4. **Show all windows** (tray menu, and `Win+Ctrl+Shift+F12`): shows everything and pauses Deskswap
    until resumed from the tray menu or by pressing `Win+Ctrl+Shift+F12` again. While paused, every other
    shortcut is left to Windows.
-5. **Exit, update, uninstall:** show every hidden window first.
+5. **Exit, update, uninstall:** show every hidden window first. **Signing out and shutting down** are an exit too:
+   Deskswap asks to hear of it before ordinary apps (`SetProcessShutdownParameters`), saves the layout and shows
+   every hidden window, so a "Save changes?" prompt of an app on a hidden desktop can be seen (hidden, it would block
+   the shutdown with nothing to click) and apps save their windows as visible. If the sign-out is cancelled, the
+   windows are hidden again.
 6. **Any unexpected error** in a switch or move: show all windows of the affected monitor, log the
    error, and keep running. Never crash with windows hidden.
 
@@ -545,20 +601,28 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 
 | File | Contents | Written |
 |---|---|---|
-| `settings.json` | Shortcuts, animation, indicator, language, restore period, start with Windows, minimized windows in the overview (last content or app icon; `DeskswapSettings`) | On change |
-| `rules.json` | User rules (§5.2) | On change |
-| `layout.json` | Pool, monitor mapping, window snapshot (§5.3) | Debounced (≥ 2 s after the last change), and on exit |
+| `settings.json` | Shortcuts, animation, indicator, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
+| `rules.json` | User rules (§5.2), once rules exist | On change; previous good copy as `rules.json.bak` |
+| `layout.json` | Pool, monitor mapping, window snapshot (§5.3) | Debounced (≥ 2 s after the last change; at most once a minute when only titles changed), at session end, and on exit |
 | `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
 
 - Writes are atomic: write a temp file, then replace. The journal is written to whichever of its two slots isn't in use instead (§8.1).
 - No file is written on the UI thread: the log and `layout.json` are written by a thread of their own (§12), and the journal through its mapped view (§8.1).
-- A corrupt file is renamed `*.corrupt-<timestamp>` and defaults are used, with a tray notice.
+- A corrupt file is renamed `*.corrupt-<timestamp>` and defaults are used, with a tray notice. For `settings.json`
+  and `rules.json`, the last good copy (`*.bak`, kept by every save) is used before defaults, so a damaged file
+  doesn't cost the user their shortcuts. A file is corrupt only if it isn't JSON: a value that can't be read falls
+  back to its default alone, and the rest of the file applies.
 - New settings keys get defaults. Existing values, including shortcut bindings, are never reset by an upgrade.
+  Keys an older version doesn't know are kept when it saves, so going back a version loses nothing.
+- **Start with Windows** isn't stored in a file of Deskswap's: it is the Run value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (which Windows' Startup apps page can turn off; Deskswap
+  shows that, and doesn't override it) or, started as administrator, the scheduled task (§6.4). Settings reads them
+  when it opens.
 
 ## 11. Localization
 
-- **English and Spanish** from the first release. The language follows the Windows display language,
-  with an override in Settings.
+- **English and Spanish** from the first release. The language follows the Windows display language.
+  There is no override in Settings for now (M4 decided against it); one can come later if asked for.
 - All UI strings live in `.resx` resources. Code, logs and docs are in English.
 
 ## 12. Performance targets
@@ -752,8 +816,15 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 | **M1** | Pool model with go to / next / previous / swap / add / remove; show/hide per monitor; eligibility; journal, watchdog and startup recovery; keyboard hook with default shortcuts; indicator; tray menu (Show all windows, Pause, Exit); restore pool and monitor mapping after a Deskswap restart; English and Spanish resources | Replace your current app for daily use |
 | **M2** | Event-driven new-window placement; activation switches desktop; move-window shortcuts; pinning; elevated windows left unmanaged; monitor connect/disconnect; windows travel with their desktop | Work without ever placing windows by hand |
 | **M3** | Overview (`Win+Tab`) with live previews and drag and drop, add/remove/rename/reorder; Fluent UI in WPF; restyled indicator; slide animation ([overview-ux.md](overview-ux.md)) | Manage desktops visually |
-| **M4** | Rules; auto-remember and restore after reboot; settings window with shortcut editor (same Fluent UI); start with Windows; overview group by app (overview-ux.md §3); desktops in the tray menu, with rename (§6.2) | Reboot and find everything where it was |
-| **M5** | Per-desktop wallpaper (per monitor, documented `IDesktopWallpaper`); installer, code signing, auto-update | Share it with others |
+| **M4** | Restore after a restart: desktops, and each reopened window back on its desktop (§5.3); settings window with shortcut editor (same Fluent UI); `settings.json`; start with Windows, and as administrator (§6.4); sign-out and shutdown handled as an exit (§8); desktops in the tray menu, with rename (§6.2). Plan: [m4-plan.md](m4-plan.md) | Restart and find your desktops where they were |
+| **M5** | Installer, code signing, auto-update | Share it with others |
+
+M1–M5 are the core. The features come after it, in this order unless decided otherwise:
+
+| # | Feature | You can… |
+|---|---|---|
+| **M6** | Workspaces: a saved set of apps and their places, opened together on a desktop ([workspaces.md](workspaces.md)) | Start a whole setup in one step |
+| Later | App rules (§5.2); overview group by app (overview-ux.md §3); per-desktop wallpaper (per monitor, documented `IDesktopWallpaper`) | — |
 
 ## 15. Deferred and open questions
 
