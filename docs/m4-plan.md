@@ -1,6 +1,6 @@
 # M4 plan: Settings and restore
 
-Status: proposal v2 (2026-12-14). The owner answered every question in §5. No issues are filed yet.
+Status: proposal v2 (2026-12-14). The owner answered every question in §5. The issues are filed: #47–#56, and #8 for the tray (§3, §4).
 v2: M4 is trimmed to the core. App rules and group by app (#7) move to the features after it (§7), and workspaces
 become the first of those ([workspaces.md](workspaces.md)).
 
@@ -256,11 +256,11 @@ This also means apps that save their own window state at shutdown save their win
 - **Session end and exit** always save.
 - A crash or power loss therefore loses at most a minute of title changes, and never an assignment.
 
-## 3. Proposed issues
+## 3. The issues
 
 Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several on-screen rounds.
 
-### 1. Settings file: `settings.json` with versioning, a last-good backup and defaults (M)
+### 1. Settings file: `settings.json` with versioning, a last-good backup and defaults (M) — #47
 
 - **Problem:** Deskswap runs with hard-coded defaults. Nothing the settings window, or any later feature, needs can persist.
 - **Scope:**
@@ -289,7 +289,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §10, §6.1, §2.3 here.
 - **Depends on:** nothing.
 
-### 2. Layout snapshot v2: each window's app identity, monitor and placement (M)
+### 2. Layout snapshot v2: each window's app identity, monitor and placement (M) — #48
 
 - **Problem:** the snapshot identifies windows only by `WindowId`, which a reboot invalidates.
 - **Scope:**
@@ -303,7 +303,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §5.3, §10.
 - **Depends on:** nothing (in parallel with 1).
 
-### 3. Session end: save the layout and show hidden windows when Windows signs out or shuts down (S)
+### 3. Session end: save the layout and show hidden windows when Windows signs out or shuts down (S) — #49
 
 - **Problem:** §2.6. A prompt from an app on a hidden desktop can block shutdown invisibly, and the snapshot may be up to 2 s (titles: a minute) stale.
 - **Scope:**
@@ -319,7 +319,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §8 item 5 (updated).
 - **Depends on:** 2 (for the flush to be worth it; it can land before it).
 
-### 4. Settings window: shell and General page (M)
+### 4. Settings window: shell and General page (M) — #50
 
 - **Problem:** no place for preferences.
 - **Scope:**
@@ -342,7 +342,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §6.2, §10, §11; overview-ux.md §8 (accessibility).
 - **Depends on:** 1.
 
-### 5. Start with Windows (S)
+### 5. Start with Windows (S) — #51
 
 - **Problem:** restore only works if Deskswap starts at logon.
 - **Scope:**
@@ -360,7 +360,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §6.4, §10, §15.
 - **Depends on:** 4.
 
-### 6. Restore after reboot, part 1: the matcher (Core) (M)
+### 6. Restore after reboot, part 1: the matcher (Core) (M) — #52
 
 - **Problem:** design §5.3's matching has no implementation, and its rules were too thin to test (§2.1).
 - **Scope:**
@@ -386,7 +386,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §5.3 (updated).
 - **Depends on:** 2.
 
-### 7. Restore after reboot, part 2: apply it at startup (M, several on-screen rounds)
+### 7. Restore after reboot, part 2: apply it at startup (M, several on-screen rounds) — #53
 
 - **Problem:** the milestone's goal.
 - **Scope:**
@@ -415,7 +415,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §5.3, §4.
 - **Depends on:** 6, 5 (to test at logon), 3 (for a fresh snapshot).
 
-### 8. Shortcut editor with conflict report (L)
+### 8. Shortcut editor with conflict report (L) — #54
 
 - **Problem:** design §6.1 says every shortcut can be changed in Settings, and smoke-test §(d) row 4 expects conflicts to be reported.
 - **Scope:**
@@ -440,7 +440,7 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §6.1 (updated).
 - **Depends on:** 1, 4.
 
-### 9. Start with Windows as administrator (M)
+### 9. Start with Windows as administrator (M) — #55
 
 - **Problem:** design §6.4 and §15 promise an opt-in elevated start, so shortcuts work over administrator windows and those windows are managed.
 - **Scope:**
@@ -475,7 +475,7 @@ Acceptance (on screen):
 
 Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is standalone.
 
-### 11. M4 smoke test (M)
+### 11. M4 smoke test (M) — #56
 
 - Run smoke-test §(d) and each issue's on-screen checks on the owner's two monitors, including one real reboot with the owner's own apps and a monitor missing at boot.
 - Record the results in `docs/smoke-test.md` as for M3.
@@ -485,17 +485,17 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 
 | # | Issue | Size | Can run beside |
 |---|---|---|---|
-| 1 | Settings file | M | 2 |
-| 2 | Layout snapshot v2 | M | 1 |
-| 3 | Session end | S | 4 |
-| 4 | Settings window shell and General | M | 3, 6 |
-| 5 | Start with Windows | S | 6 |
-| 6 | Restore 1: matcher | M | 4, 5, 8 |
-| 7 | Restore 2: apply at startup | M | 8 |
-| 8 | Shortcut editor | L | 6, 7, 9 |
-| 9 | Start as administrator | M | 8, 10 |
-| 10 | Tray desktops and rename (#8) | S–M | 8, 9 |
-| 11 | M4 smoke test | M | — |
+| 1 | #47 Settings file | M | 2 |
+| 2 | #48 Layout snapshot v2 | M | 1 |
+| 3 | #49 Session end | S | 4 |
+| 4 | #50 Settings window shell and General | M | 3, 6 |
+| 5 | #51 Start with Windows | S | 6 |
+| 6 | #52 Restore 1: matcher | M | 4, 5, 8 |
+| 7 | #53 Restore 2: apply at startup | M | 8 |
+| 8 | #54 Shortcut editor | L | 6, 7, 9 |
+| 9 | #55 Start as administrator | M | 8, 10 |
+| 10 | #8 Tray desktops and rename | S–M | 8, 9 |
+| 11 | #56 M4 smoke test | M | — |
 
 - **Why this order:** plumbing first (1, 2). Then the cheap safety fix (3), the window (4), and start with Windows (5), so the restore work (6, 7) can be checked at a real logon early: restore is the goal and needs the most on-screen rounds.
 - **Then the rest:** the shortcut editor, the elevated start and #8 are independent and can fill gaps.
