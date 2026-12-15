@@ -11,7 +11,7 @@ leaves the others alone. Deskswap keeps **one shared pool of desktops**, and eac
 **Core first, then features.** The core is independent desktops per monitor, and it must be excellent: switching,
 swap, slide, overview, never losing a window, monitors coming and going, finding your desktops after a restart,
 settings and shortcuts (M1–M5). Features are built on it and come after it: workspaces, app rules, group by app in
-the overview, per-desktop wallpaper (§14).
+the overview, per-desktop wallpaper and icons (§14).
 
 **Non-goals**
 - Changing or patching Windows' own virtual desktops (they always switch every monitor at once).
@@ -824,7 +824,7 @@ M1–M5 are the core. The features come after it, in this order unless decided o
 | # | Feature | You can… |
 |---|---|---|
 | **M6** | Workspaces: a saved set of apps and their places, opened together on a desktop ([workspaces.md](workspaces.md)) | Start a whole setup in one step |
-| Later | App rules (§5.2); overview group by app (overview-ux.md §3); per-desktop wallpaper (per monitor, documented `IDesktopWallpaper`) | — |
+| Later | App rules (§5.2); overview group by app (overview-ux.md §3); per-desktop wallpaper (per monitor, documented `IDesktopWallpaper`); per-desktop icons, the icons following the main monitor's desktop ([desktop-icons.md](desktop-icons.md)) | — |
 
 ## 15. Deferred and open questions
 

@@ -122,7 +122,7 @@ stores stays in `%LOCALAPPDATA%\Deskswap\`:
 | **M3** | `Win+Tab` overview with live previews, drag and drop, add/remove/rename/reorder desktops, Windows 11 Fluent look, slide animation | ✅ Done |
 | **M4** | Desktops and windows back where they were after a restart, settings window with shortcut editor, start with Windows, desktops and rename in the tray menu | Planned |
 | **M5** | Installer, signed releases, auto-update | Planned |
-| **Later** | Workspaces (open a saved set of apps on a desktop), app rules, group windows by app in the overview, per-desktop wallpaper | Ideas |
+| **Later** | Workspaces (open a saved set of apps on a desktop), app rules, group windows by app in the overview, per-desktop wallpaper and icons | Ideas |
 
 The full behavior specification is in [docs/design.md](docs/design.md).
 
