@@ -1,3 +1,5 @@
+using Deskswap.Core.Input;
+
 namespace Deskswap.Core;
 
 /// <summary>
@@ -17,12 +19,18 @@ public enum MinimizedWindowPreview
 }
 
 /// <summary>
-/// The user's preferences (design §10, <c>settings.json</c>). Until the settings window and file exist (M4),
-/// Deskswap runs with <see cref="Default"/>.
+/// The user's preferences (design §10, <c>settings.json</c>; m4-plan §2.3). The property initializers are the
+/// defaults, which a missing or unreadable value in the file falls back to, one field at a time (<see cref="SettingsJson"/>).
 /// </summary>
 public sealed record DeskswapSettings
 {
-    /// <summary>Gets the settings Deskswap starts with.</summary>
+    /// <summary>The shortest restore period that can be set.</summary>
+    public static readonly TimeSpan MinRestorePeriod = TimeSpan.FromSeconds(10);
+
+    /// <summary>The longest restore period that can be set.</summary>
+    public static readonly TimeSpan MaxRestorePeriod = TimeSpan.FromMinutes(30);
+
+    /// <summary>Gets the settings Deskswap starts with when it has no file.</summary>
     public static DeskswapSettings Default { get; } = new();
 
     /// <summary>Gets what the overview shows for minimized windows.</summary>
@@ -33,4 +41,19 @@ public sealed record DeskswapSettings
     /// (design §6.2). With Windows "Animation effects" off it is a short fade instead.
     /// </summary>
     public bool SlideAnimation { get; init; } = true;
+
+    /// <summary>
+    /// Gets a value indicating whether windows go back to their desktops after a restart (design §5.3; on by default,
+    /// m4-plan Q1). Off, every reopened window lands on the desktop shown where it opens.
+    /// </summary>
+    public bool RestoreWindows { get; init; } = true;
+
+    /// <summary>
+    /// Gets how long after Deskswap starts new windows are matched to the saved layout (design §5.3), from
+    /// <see cref="MinRestorePeriod"/> to <see cref="MaxRestorePeriod"/>.
+    /// </summary>
+    public TimeSpan RestorePeriod { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Gets the shortcuts (design §6.1).</summary>
+    public ShortcutBindings Shortcuts { get; init; } = ShortcutBindings.Defaults;
 }

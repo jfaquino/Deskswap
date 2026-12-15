@@ -23,6 +23,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private readonly Control _dispatcher = new();
     private readonly DeskswapController _controller;
+    private readonly SettingsStore _settings = new(AppPaths.Settings, AppFiles.Writer);
     private readonly NotifyIcon _trayIcon;
     private readonly Icon _icon;
     private readonly ToolStripMenuItem _showAllItem;
@@ -30,6 +31,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly KeyboardHook _keyboardHook;
     private readonly System.Windows.Forms.Timer _reconcileTimer = new() { Interval = ReconcileIntervalMs };
     private readonly System.Windows.Forms.Timer _saveTimer = new() { Interval = SaveIntervalMs };
+    private ShortcutMap _shortcuts;
     private Process? _watchdog;
 
     public TrayApplicationContext()
@@ -60,14 +62,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
             Visible = true,
         };
 
-        _controller = new DeskswapController();
-
-        // Until the settings window exists (M4): DESKSWAP_SLIDE_ANIMATION=off turns the slide off, to compare switches.
-        if (string.Equals(Environment.GetEnvironmentVariable("DESKSWAP_SLIDE_ANIMATION"), "off", StringComparison.OrdinalIgnoreCase))
+        // Read once, before the hooks start (m4-plan §2.3).
+        _settings.Load();
+        _shortcuts = _settings.Current.Shortcuts.ToMap();
+        if (_settings.Notice is { } notice)
         {
-            _controller.Settings = DeskswapSettings.Default with { SlideAnimation = false };
+            _trayIcon.ShowBalloonTip(5000, ProductInfo.Name, notice, ToolTipIcon.Warning);
         }
 
+        _controller = new DeskswapController { Settings = EffectiveSettings(_settings.Current) };
+        _settings.Changed += (_, _) => OnSettingsChanged();
         _controller.Notify += (_, message) => _trayIcon.ShowBalloonTip(5000, ProductInfo.Name, message, ToolTipIcon.Info);
         _controller.PausedChanged += (_, _) => OnPausedChanged();
         _controller.OverviewOpenChanged += (_, _) => UpdateShortcutMap();
@@ -83,7 +87,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // The overview's windows are created after startup settles, so the first Win+Tab is quick.
         _dispatcher.BeginInvoke(_controller.PrewarmOverview);
 
-        _keyboardHook = new KeyboardHook(ShortcutMap.Defaults, action =>
+        _keyboardHook = new KeyboardHook(_shortcuts, action =>
         {
             long pressed = Stopwatch.GetTimestamp(); // For the log: how long a switch takes from the key (design §12).
             _dispatcher.BeginInvoke(() => _controller.Execute(action, pressed));
@@ -210,9 +214,25 @@ internal sealed class TrayApplicationContext : ApplicationContext
     /// While paused, only the pause toggle stays active so it can resume; while the overview is open, Esc closes it.
     /// </summary>
     private void UpdateShortcutMap() => _keyboardHook.SetMap(
-        _controller.IsPaused ? ShortcutMap.Defaults.Only(ShortcutCommand.TogglePause)
-        : _controller.IsOverviewOpen ? ShortcutMap.Defaults.WhileOverviewOpen()
-        : ShortcutMap.Defaults);
+        _controller.IsPaused ? _shortcuts.Only(ShortcutCommand.TogglePause)
+        : _controller.IsOverviewOpen ? _shortcuts.WhileOverviewOpen()
+        : _shortcuts);
+
+    /// <summary>
+    /// The settings the controller runs with: the saved ones, except that <c>DESKSWAP_SLIDE_ANIMATION=off</c> turns the
+    /// slide off for measurements without changing the file.
+    /// </summary>
+    private static DeskswapSettings EffectiveSettings(DeskswapSettings saved) =>
+        string.Equals(Environment.GetEnvironmentVariable("DESKSWAP_SLIDE_ANIMATION"), "off", StringComparison.OrdinalIgnoreCase)
+            ? saved with { SlideAnimation = false }
+            : saved;
+
+    private void OnSettingsChanged()
+    {
+        _controller.Settings = EffectiveSettings(_settings.Current);
+        _shortcuts = _settings.Current.Shortcuts.ToMap();
+        UpdateShortcutMap();
+    }
 
     // The controller waits for the displays to settle before acting (design §4).
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
