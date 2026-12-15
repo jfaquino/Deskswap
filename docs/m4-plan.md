@@ -574,6 +574,7 @@ Built on the core, in this order unless the owner decides otherwise:
 | **App rules** | "This app always opens on desktop N / on every desktop / is ignored" (design §5.2, §2.2 here). macOS's Dock › Options › Assign To. | The same matching and placement |
 | **Group by app** in the overview (#7) | Windows of one app side by side under its name (overview-ux.md §3) | A setting (issue 1) |
 | **Per-desktop wallpaper** | Each desktop its own picture, per monitor (design §14, now after the installer) | — |
+| **Per-desktop icons** | Each desktop its own desktop icons, following the main monitor's desktop ([desktop-icons.md](desktop-icons.md)) | The journal and watchdog (design §8), the settings window |
 
 Restore (M4) is what makes the later features cheap: recognizing a window an app just opened and putting it in its
 place is the hard part of all of them.
