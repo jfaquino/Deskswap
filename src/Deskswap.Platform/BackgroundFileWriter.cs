@@ -88,20 +88,22 @@ public sealed class BackgroundFileWriter : IDisposable
     /// <param name="path">The file.</param>
     /// <param name="content">Its new content.</param>
     /// <param name="failed">Called on the writer's thread if the write fails.</param>
-    public void Replace(string path, string content, Action<Exception>? failed = null)
+    public void Replace(string path, string content, Action<Exception>? failed = null) =>
+        EnqueueReplacement(path, new Replacement(content, failed, null));
+
+    /// <summary>
+    /// Replaces a file's content as <see cref="Replace"/> does, and keeps the content it replaces as
+    /// <paramref name="backupPath"/> (with <see cref="File.Replace(string, string, string?, bool)"/>), as the last good
+    /// copy of a settings file (design §10). If the file doesn't exist yet, the backup is left as it is.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="content">Its new content.</param>
+    /// <param name="backupPath">Where the replaced content goes, replacing what is there.</param>
+    /// <param name="failed">Called on the writer's thread if the write fails.</param>
+    public void ReplaceWithBackup(string path, string content, string backupPath, Action<Exception>? failed = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        ArgumentNullException.ThrowIfNull(content);
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_stopping, this);
-            bool waiting = _replacements.ContainsKey(path);
-            _replacements[path] = new Replacement(content, failed);
-            if (!waiting)
-            {
-                Enqueue(new Operation(OperationKind.Replace, path, null, 0, null));
-            }
-        }
+        ArgumentException.ThrowIfNullOrWhiteSpace(backupPath);
+        EnqueueReplacement(path, new Replacement(content, failed, backupPath));
     }
 
     /// <summary>Waits until everything asked for before this call is written (or has failed).</summary>
@@ -147,6 +149,22 @@ public sealed class BackgroundFileWriter : IDisposable
         lock (_gate)
         {
             Enqueue(new Operation(OperationKind.Action, string.Empty, null, 0, null) { Action = action });
+        }
+    }
+
+    private void EnqueueReplacement(string path, Replacement replacement)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(replacement.Content, "content");
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_stopping, this);
+            bool waiting = _replacements.ContainsKey(path);
+            _replacements[path] = replacement;
+            if (!waiting)
+            {
+                Enqueue(new Operation(OperationKind.Replace, path, null, 0, null));
+            }
         }
     }
 
@@ -281,7 +299,14 @@ public sealed class BackgroundFileWriter : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             string temp = path + ".tmp";
             File.WriteAllText(temp, replacement.Content);
-            File.Move(temp, path, overwrite: true);
+            if (replacement.BackupPath is { } backup && File.Exists(path))
+            {
+                File.Replace(temp, path, backup, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(temp, path, overwrite: true);
+            }
         }
         catch (IOException ex)
         {
@@ -315,5 +340,5 @@ public sealed class BackgroundFileWriter : IDisposable
         public int Count { get; set; }
     }
 
-    private sealed record Replacement(string Content, Action<Exception>? Failed);
+    private sealed record Replacement(string Content, Action<Exception>? Failed, string? BackupPath);
 }

@@ -21,6 +21,9 @@
   <data name="NotifyError" xml:space="preserve"><value>Something went wrong, so Deskswap showed all windows and paused. Details are in the log.</value></data>
   <data name="NotifyHookFailed" xml:space="preserve"><value>Deskswap couldn't take over its keyboard shortcuts. Details are in the log.</value></data>
   <data name="NotifyLayoutReset" xml:space="preserve"><value>The saved desktop layout was damaged, so Deskswap started fresh. A backup was kept.</value></data>
+  <data name="NotifySettingsFromBackup" xml:space="preserve"><value>Your settings file was damaged, so Deskswap went back to its last good copy. The damaged file was kept.</value></data>
+  <data name="NotifySettingsReset" xml:space="preserve"><value>Your settings file was damaged and there was no good copy, so Deskswap is using the default settings. The damaged file was kept.</value></data>
+  <data name="NotifySettingsUnreadable" xml:space="preserve"><value>Deskswap couldn't read your settings file, so it is using the default settings until it starts again. Details are in the log.</value></data>
   <data name="NotifyElevated" xml:space="preserve"><value>Some windows belong to apps running as administrator. Windows doesn't let Deskswap hide them, so they stay visible on every desktop.</value></data>
   <data name="ElevatedInFrontTitle" xml:space="preserve"><value>Shortcuts don't work over {0}</value></data>
   <data name="ElevatedInFrontDetail" xml:space="preserve"><value>It runs as administrator, and Windows keeps its keys from other apps.

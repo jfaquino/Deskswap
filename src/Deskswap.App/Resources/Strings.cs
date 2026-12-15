@@ -37,6 +37,12 @@ internal static class Strings
 
     public static string NotifyLayoutReset => Get(nameof(NotifyLayoutReset));
 
+    public static string NotifySettingsFromBackup => Get(nameof(NotifySettingsFromBackup));
+
+    public static string NotifySettingsReset => Get(nameof(NotifySettingsReset));
+
+    public static string NotifySettingsUnreadable => Get(nameof(NotifySettingsUnreadable));
+
     public static string NotifyElevated => Get(nameof(NotifyElevated));
 
     public static string ElevatedInFrontDetail => Get(nameof(ElevatedInFrontDetail));

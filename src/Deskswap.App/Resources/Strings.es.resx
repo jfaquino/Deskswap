@@ -21,6 +21,9 @@
   <data name="NotifyError" xml:space="preserve"><value>Algo salió mal, así que Deskswap mostró todas las ventanas y se pausó. Los detalles están en el registro.</value></data>
   <data name="NotifyHookFailed" xml:space="preserve"><value>Deskswap no pudo tomar el control de sus atajos de teclado. Los detalles están en el registro.</value></data>
   <data name="NotifyLayoutReset" xml:space="preserve"><value>La distribución de escritorios guardada estaba dañada, así que Deskswap empezó de cero. Se guardó una copia de seguridad.</value></data>
+  <data name="NotifySettingsFromBackup" xml:space="preserve"><value>El archivo de configuración estaba dañado, así que Deskswap volvió a su última copia buena. Se guardó el archivo dañado.</value></data>
+  <data name="NotifySettingsReset" xml:space="preserve"><value>El archivo de configuración estaba dañado y no había una copia buena, así que Deskswap usa la configuración predeterminada. Se guardó el archivo dañado.</value></data>
+  <data name="NotifySettingsUnreadable" xml:space="preserve"><value>Deskswap no pudo leer el archivo de configuración, así que usa la configuración predeterminada hasta que vuelva a iniciarse. Los detalles están en el registro.</value></data>
   <data name="NotifyElevated" xml:space="preserve"><value>Algunas ventanas pertenecen a aplicaciones que se ejecutan como administrador. Windows no permite que Deskswap las oculte, así que se quedan visibles en todos los escritorios.</value></data>
   <data name="ElevatedInFrontTitle" xml:space="preserve"><value>Los atajos no funcionan sobre {0}</value></data>
   <data name="ElevatedInFrontDetail" xml:space="preserve"><value>Se ejecuta como administrador, y Windows no deja que otras aplicaciones vean sus teclas.
