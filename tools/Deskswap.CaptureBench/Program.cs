@@ -104,6 +104,13 @@ internal static class Program
             Console.WriteLine();
         }
 
+        if (mode is "fingerprints")
+        {
+            Console.WriteLine("Reading the layout's window fingerprints through Deskswap's WindowFingerprints (read only; touches no window):");
+            FingerprintBench.Run(n);
+            Console.WriteLine();
+        }
+
         if (mode is "taskbar-read")
         {
             Console.WriteLine("Reading the taskbars' buttons through Deskswap's TaskbarReader (read only; touches no window):");
