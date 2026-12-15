@@ -182,10 +182,21 @@ and each app decides where its windows go. Many put every window on the first Sp
 choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so it can do it for every app.
 
 - Deskswap saves a **layout snapshot**: pool (order, names), monitor → desktop mapping, and for each
-  managed window its app identity (app as in §5.2, exe path, class, title), desktop, monitor and rectangle.
-  Classes are saved without the parts that change with every process (WinForms' and WPF's generated class names).
-  The snapshot also records the boot and sign-in it was taken in. It is saved at session end (§8). Titles change
-  all the time (the active tab), so a change of title alone is saved at most once a minute.
+  managed window (pinned ones too) its **fingerprint**: app identity (app as in §5.2, exe path, class, title),
+  monitor and placement (rectangle, and normal, minimized or maximized), next to its desktop.
+  - The app is the taskbar's (§9): the window's AppUserModelID, else its Store app's, else the exe path. So Chrome
+    profiles, installed web apps and Store apps each have their own; Calculator is
+    `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`, not `ApplicationFrameHost.exe`. A Store frame read before its
+    hosted app is there keeps being read until it is, at each save (never in a switch).
+  - Classes are saved without the parts that change with every process (WinForms' `.app.0.<hash>_r6_ad1`, WPF's
+    `HwndWrapper[…;<guid>]`, and the addresses in ATL's and MFC's).
+  - A window is read when it joins the pool and its title again when it changes (`EVENT_OBJECT_NAMECHANGE`), both at
+    the next save rather than as it happens. Its monitor and placement are where Deskswap last saw it on screen
+    (§4), so a hidden window keeps where it was.
+  - The snapshot also records the boot and sign-in it was taken in (the session's sign-in time, so restarting
+    Deskswap as administrator is still the same sign-in).
+  - It is saved at session end (§8). Titles change all the time (the active tab), so a change of title or placement
+    alone is saved at most once a minute; a change to the pool within 2 s.
 - **Deskswap restarted, windows still alive:** match by window handle + process id + process start time.
   The layout returns exactly.
 - **After a reboot or sign-in** (the snapshot is from another boot or sign-in): the pool and monitor mapping are
@@ -603,7 +614,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 |---|---|---|
 | `settings.json` | Shortcuts, animation, indicator, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
 | `rules.json` | User rules (§5.2), once rules exist | On change; previous good copy as `rules.json.bak` |
-| `layout.json` | Pool, monitor mapping, window snapshot (§5.3) | Debounced (≥ 2 s after the last change; at most once a minute when only titles changed), at session end, and on exit |
+| `layout.json` | Pool, monitor mapping, window snapshot with fingerprints (§5.3); schema 2 since M4 (a schema 1 file loads, without fingerprints) | Within 2 s of a change to the pool; at most once a minute when only titles or placements changed; at session end, on pause and on exit |
 | `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
 
 - Writes are atomic: write a temp file, then replace. The journal is written to whichever of its two slots isn't in use instead (§8.1).
@@ -755,6 +766,12 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
   Past about 2 MB waiting, lines are left out and a note says how many. In the app, with 4 GB files written
   meanwhile, 40 switches waited 0.2–0.5 ms in the queue (once 1.8) and took 22–39 ms from key to switch (the first
   two, 112 and 78 ms, prepared the slide).
+- **The layout's fingerprints stay out of the switch** (§5.3). They are read when the layout is checked for saving,
+  every 2 s on the UI thread, not when a window joins the pool (which can happen at the start of a switch). A title
+  change only marks the window; its title is read at that check. `CaptureBench fingerprints` on the owner's machine,
+  10 windows: a new window costs about 45 µs (23 µs when the taskbar already read its app id), a changed title about
+  1 µs, and stamping and comparing the snapshot about 1 µs a window. Only a change to the pool is written at once,
+  so browsing rewrites `layout.json` about once a minute rather than every 2 s.
 - **The overview's animations run at the screen's rate.** WPF raises `CompositionTarget.Rendering` at the screen's
   rate only while each frame has something for WPF to draw; otherwise on a timer of about 60 Hz, unevenly
   (`tools/Deskswap.CaptureBench pace`: 15.4 ms on a 120 Hz screen). So the overview moves and fades live previews

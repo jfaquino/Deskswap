@@ -1,6 +1,6 @@
 namespace Deskswap.Core;
 
-/// <summary>A serializable copy of the pool, used to restore it after Deskswap restarts.</summary>
+/// <summary>A serializable copy of the pool, used to restore it after Deskswap restarts or the computer reboots (design §5.3).</summary>
 /// <param name="Desktops">The desktops, in order (index 0 is desktop 1).</param>
 /// <param name="Monitors">
 /// Which desktop each monitor showed: connected monitors first, then disconnected monitors Deskswap remembers so
@@ -8,11 +8,35 @@ namespace Deskswap.Core;
 /// </param>
 /// <param name="Windows">Which desktop each window belonged to.</param>
 /// <param name="Pinned">Windows pinned to every desktop of their monitor; <see langword="null"/> in older files.</param>
+/// <param name="TakenIn">
+/// The boot and sign-in the snapshot was taken in, to tell a Deskswap restart from a reboot (m4-plan §2.1.2);
+/// <see langword="null"/> in schema 1 files and in a snapshot the pool made, before the app stamps it.
+/// </param>
 public sealed record PoolSnapshot(
     IReadOnlyList<DesktopSnapshot> Desktops,
     IReadOnlyList<MonitorAssignment> Monitors,
     IReadOnlyList<WindowAssignment> Windows,
-    IReadOnlyList<WindowId>? Pinned = null);
+    IReadOnlyList<PinnedWindow>? Pinned = null,
+    SessionStamp? TakenIn = null)
+{
+    /// <summary>
+    /// Returns this snapshot with each window's fingerprint and the session it is taken in. A window
+    /// <paramref name="fingerprintOf"/> returns <see langword="null"/> for keeps the fingerprint it has, if any.
+    /// </summary>
+    /// <param name="fingerprintOf">Gives a window's fingerprint, or <see langword="null"/> if it isn't known.</param>
+    /// <param name="takenIn">The boot and sign-in it is taken in.</param>
+    /// <returns>The stamped snapshot.</returns>
+    public PoolSnapshot WithIdentity(Func<WindowId, WindowFingerprint?> fingerprintOf, SessionStamp? takenIn)
+    {
+        ArgumentNullException.ThrowIfNull(fingerprintOf);
+        return this with
+        {
+            Windows = [.. Windows.Select(w => w with { Fingerprint = fingerprintOf(w.Window) ?? w.Fingerprint })],
+            Pinned = Pinned is null ? null : [.. Pinned.Select(p => p with { Fingerprint = fingerprintOf(p.Window) ?? p.Fingerprint })],
+            TakenIn = takenIn,
+        };
+    }
+}
 
 /// <summary>A desktop in a <see cref="PoolSnapshot"/>.</summary>
 /// <param name="Id">The desktop's id.</param>
@@ -26,9 +50,21 @@ public sealed record DesktopSnapshot(DesktopId Id, string? Name, MonitorId? Last
 public sealed record MonitorAssignment(MonitorId Monitor, DesktopId Desktop);
 
 /// <summary>A window and the desktop it belonged to.</summary>
-/// <param name="Window">The window.</param>
+/// <param name="Window">The window. Exact while the window lives; after a reboot, nothing in it matches.</param>
 /// <param name="Desktop">The desktop it belonged to.</param>
-public sealed record WindowAssignment(WindowId Window, DesktopId Desktop);
+/// <param name="Fingerprint">
+/// What the window can be recognized by after a reboot (design §5.3); <see langword="null"/> in schema 1 files and
+/// for a window not read yet.
+/// </param>
+public sealed record WindowAssignment(WindowId Window, DesktopId Desktop, WindowFingerprint? Fingerprint = null);
+
+/// <summary>A window pinned to every desktop of its monitor (design §3.6).</summary>
+/// <param name="Window">The window.</param>
+/// <param name="Fingerprint">
+/// What the window can be recognized by after a reboot, with the monitor it is pinned on; <see langword="null"/> in
+/// schema 1 files and for a window not read yet.
+/// </param>
+public sealed record PinnedWindow(WindowId Window, WindowFingerprint? Fingerprint = null);
 
 /// <summary>A read-only view of one desktop in the pool.</summary>
 /// <param name="Id">The desktop's id.</param>

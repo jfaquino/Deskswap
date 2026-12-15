@@ -131,7 +131,7 @@ public sealed partial class DesktopPool
             }
         }
 
-        foreach (var window in snapshot.Pinned ?? [])
+        foreach (var window in (snapshot.Pinned ?? []).Select(p => p.Window))
         {
             if (!pool._windowDesktop.ContainsKey(window))
             {
@@ -142,7 +142,10 @@ public sealed partial class DesktopPool
         return pool;
     }
 
-    /// <summary>Saves the pool so it can be restored with <see cref="Restore"/>.</summary>
+    /// <summary>
+    /// Saves the pool so it can be restored with <see cref="Restore"/>. The pool knows windows only by
+    /// <see cref="WindowId"/>: the app adds their fingerprints (<see cref="PoolSnapshot.WithIdentity"/>).
+    /// </summary>
     /// <returns>A snapshot of the current state.</returns>
     public PoolSnapshot ToSnapshot() => new(
         [.. _desktops.Select(d => new DesktopSnapshot(d.Id, d.Name, d.LastMonitor))],
@@ -151,7 +154,7 @@ public sealed partial class DesktopPool
             .. _remembered.Select(pair => new MonitorAssignment(pair.Key, pair.Value.Id)),
         ],
         [.. _windowDesktop.Select(pair => new WindowAssignment(pair.Key, pair.Value.Id))],
-        [.. _pinned]);
+        [.. _pinned.Select(w => new PinnedWindow(w))]);
 
     // ---------------------------------------------------------------- queries
 

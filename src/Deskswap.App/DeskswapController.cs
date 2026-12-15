@@ -64,6 +64,7 @@ internal sealed partial class DeskswapController : IDisposable
         {
             KeepSharedButtons = Environment.GetEnvironmentVariable("DESKSWAP_KEEP_SHARED_BUTTONS") != "off",
         };
+        _fingerprints = new WindowFingerprints(_applier.AppIds);
         _layout = MonitorLayout.Capture();
         _pool = DesktopPool.Create(_layout.Ids);
         _eventTimer.Tick += (_, _) =>
@@ -236,9 +237,6 @@ internal sealed partial class DeskswapController : IDisposable
         }
     }
 
-    /// <summary>Saves the layout if it changed since the last save, on the file writer's thread (failures are logged there).</summary>
-    public void SaveLayout() => _layoutStore.SaveIfChanged(_pool.ToSnapshot());
-
     /// <summary>
     /// Reacts to monitors being connected, disconnected or rearranged (design §4): a disconnected monitor's desktop
     /// stays in the pool with its windows hidden, and the monitor gets it back when reconnected.
@@ -256,7 +254,7 @@ internal sealed partial class DeskswapController : IDisposable
         FinishSlides("pausing");
         ScreenImage.ReleaseKeptMemory(); // No slide while paused: the memory kept for the next one goes now.
         CloseOverviewNow();
-        SaveLayout();
+        SaveLayoutNow();
         int shown = _applier.ShowAll();
         IsPaused = true;
         Log.Info($"Paused; showed {shown} hidden windows.");
@@ -290,7 +288,7 @@ internal sealed partial class DeskswapController : IDisposable
         _eventTimer.Stop();
         _settleTimer.Stop();
         _pictureTimer.Stop();
-        SaveLayout();
+        SaveLayoutNow();
         int shown = _applier.ShowAll();
         Log.Info($"Exited; showed {shown} hidden windows.");
     }
@@ -332,9 +330,10 @@ internal sealed partial class DeskswapController : IDisposable
             }
         }
 
-        // Title changes are frequent (browser tabs, timers); they only matter for windows not managed yet.
+        // Title changes are frequent (browser tabs, timers); for a managed window only its saved title changes.
         if (e.Kind == WindowEventKind.Renamed && _knownHandles.Contains(e.Window))
         {
+            NoteRenamed(e.Window);
             return;
         }
 
