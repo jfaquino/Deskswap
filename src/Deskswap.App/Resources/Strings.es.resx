@@ -68,11 +68,21 @@ Para usar los atajos aquí, elige «Reiniciar como administrador» en el menú d
   <data name="SettingsMinimizedLastContent" xml:space="preserve"><value>Último contenido</value></data>
   <data name="SettingsMinimizedAppIcon" xml:space="preserve"><value>Icono de la aplicación</value></data>
   <data name="SettingsRestartSection" xml:space="preserve"><value>Después de reiniciar</value></data>
+  <data name="NotifyStartupOffer" xml:space="preserve"><value>Deskswap puede iniciarse con Windows, para que tus escritorios estén listos al iniciar sesión. Haz clic aquí para elegir.</value></data>
+  <data name="SettingsStartup" xml:space="preserve"><value>Iniciar Deskswap con Windows</value></data>
+  <data name="SettingsStartupDetail" xml:space="preserve"><value>Deskswap se abre solo cuando inicias sesión, para que tus escritorios estén listos.</value></data>
+  <data name="SettingsStartupOffInWindows" xml:space="preserve"><value>Desactivado en las aplicaciones de inicio de Windows, así que Deskswap no se abre cuando inicias sesión. Puedes activarlo allí.</value></data>
+  <data name="SettingsStartupOtherCopy" xml:space="preserve"><value>Windows abre otra copia de Deskswap: {0}. Para usar esta, desactiva esta opción y actívala de nuevo.</value></data>
+  <data name="SettingsOpenStartupApps" xml:space="preserve"><value>Abrir aplicaciones de inicio</value></data>
+  <data name="SettingsStartupOffer" xml:space="preserve"><value>¿Iniciar Deskswap con Windows?</value></data>
+  <data name="SettingsStartupOfferDetail" xml:space="preserve"><value>Se abre solo cuando inicias sesión, para que tus escritorios estén listos. Puedes cambiarlo después en General.</value></data>
+  <data name="SettingsTurnOn" xml:space="preserve"><value>Activar</value></data>
+  <data name="SettingsNotNow" xml:space="preserve"><value>Ahora no</value></data>
   <data name="SettingsRestore" xml:space="preserve"><value>Devolver las ventanas a sus escritorios después de reiniciar</value></data>
   <data name="SettingsRestoreDetail" xml:space="preserve"><value>Tus escritorios siempre vuelven. Esto también devuelve cada ventana a su escritorio cuando su aplicación se abre de nuevo.</value></data>
   <data name="SettingsRestorePeriod" xml:space="preserve"><value>Cuánto tiempo devolver las ventanas</value></data>
   <data name="SettingsRestorePeriodDetail" xml:space="preserve"><value>Se cuenta desde que Deskswap se inicia. Después, las ventanas nuevas se abren en el escritorio en el que estás.</value></data>
-  <data name="SettingsRestoreLater" xml:space="preserve"><value>Esta versión guarda estas dos opciones, pero todavía no devuelve las ventanas. Una próxima versión lo hará.</value></data>
+  <data name="SettingsRestoreLater" xml:space="preserve"><value>Esta versión guarda las dos últimas opciones, pero todavía no devuelve las ventanas. Una próxima versión lo hará.</value></data>
   <data name="SettingsOneMinute" xml:space="preserve"><value>1 minuto</value></data>
   <data name="SettingsMinutes" xml:space="preserve"><value>{0} minutos</value></data>
   <data name="SettingsSeconds" xml:space="preserve"><value>{0} segundos</value></data>

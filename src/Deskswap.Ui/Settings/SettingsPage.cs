@@ -71,10 +71,19 @@ internal class SettingsPage : StackPanel
     }
 
     /// <summary>Adds a setting. Each has an icon, in the next desktop color down the page. Screen readers read its name, then its description, on the control.</summary>
-    protected void AddRow(Geometry icon, string name, string detail, Control control)
+    /// <returns>The description, for a setting whose description changes.</returns>
+    protected TextBlock AddRow(Geometry icon, string name, string detail, Control control)
     {
         AutomationProperties.SetName(control, name);
         AutomationProperties.SetHelpText(control, detail);
+        return AddRow(icon, name, detail, (FrameworkElement)control);
+    }
+
+    /// <summary>Adds a card with an icon, words, and one or more controls whose names for screen readers are already set.</summary>
+    /// <returns>The description.</returns>
+    protected TextBlock AddRow(Geometry icon, string name, string detail, FrameworkElement control)
+    {
+        var description = Detail(detail);
         control.VerticalAlignment = VerticalAlignment.Center;
         control.Margin = new Thickness(24, 0, 0, 0);
         Grid.SetColumn(control, 2);
@@ -82,7 +91,7 @@ internal class SettingsPage : StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(16, 0, 0, 0),
-            Children = { Text(name, 14, FontWeights.Normal), Detail(detail) },
+            Children = { Text(name, 14, FontWeights.Normal), description },
         };
         Grid.SetColumn(words, 1);
         var row = new Grid
@@ -96,6 +105,7 @@ internal class SettingsPage : StackPanel
         };
         StackWhenNarrow(row, control);
         Children.Add(Card(row, "CardBackgroundFillColorDefaultBrush"));
+        return description;
     }
 
     /// <summary>Puts a row's control under its words, rather than beside them, while the row is too narrow for both.</summary>

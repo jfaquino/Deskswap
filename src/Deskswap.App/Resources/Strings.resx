@@ -68,11 +68,21 @@ To use shortcuts here, choose "Restart as administrator" in Deskswap's tray menu
   <data name="SettingsMinimizedLastContent" xml:space="preserve"><value>Last content</value></data>
   <data name="SettingsMinimizedAppIcon" xml:space="preserve"><value>App icon</value></data>
   <data name="SettingsRestartSection" xml:space="preserve"><value>After a restart</value></data>
+  <data name="NotifyStartupOffer" xml:space="preserve"><value>Deskswap can start with Windows, so your desktops are ready when you sign in. Click here to choose.</value></data>
+  <data name="SettingsStartup" xml:space="preserve"><value>Start Deskswap with Windows</value></data>
+  <data name="SettingsStartupDetail" xml:space="preserve"><value>Deskswap opens by itself when you sign in, so your desktops are ready.</value></data>
+  <data name="SettingsStartupOffInWindows" xml:space="preserve"><value>Off in Windows' Startup apps, so Deskswap doesn't open when you sign in. You can turn it on there.</value></data>
+  <data name="SettingsStartupOtherCopy" xml:space="preserve"><value>Windows opens another copy of Deskswap: {0}. To use this one, turn this off and on again.</value></data>
+  <data name="SettingsOpenStartupApps" xml:space="preserve"><value>Open Startup apps</value></data>
+  <data name="SettingsStartupOffer" xml:space="preserve"><value>Start Deskswap with Windows?</value></data>
+  <data name="SettingsStartupOfferDetail" xml:space="preserve"><value>It opens by itself when you sign in, so your desktops are ready. You can change this later in General.</value></data>
+  <data name="SettingsTurnOn" xml:space="preserve"><value>Turn on</value></data>
+  <data name="SettingsNotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="SettingsRestore" xml:space="preserve"><value>Put windows back on their desktops after a restart</value></data>
   <data name="SettingsRestoreDetail" xml:space="preserve"><value>Your desktops always come back. This also returns each window to its desktop when its app opens again.</value></data>
   <data name="SettingsRestorePeriod" xml:space="preserve"><value>How long to put windows back</value></data>
   <data name="SettingsRestorePeriodDetail" xml:space="preserve"><value>Counted from when Deskswap starts. After that, new windows open on the desktop you are on.</value></data>
-  <data name="SettingsRestoreLater" xml:space="preserve"><value>This version saves these two choices but doesn't put windows back yet. A coming version will.</value></data>
+  <data name="SettingsRestoreLater" xml:space="preserve"><value>This version saves the last two choices but doesn't put windows back yet. A coming version will.</value></data>
   <data name="SettingsOneMinute" xml:space="preserve"><value>1 minute</value></data>
   <data name="SettingsMinutes" xml:space="preserve"><value>{0} minutes</value></data>
   <data name="SettingsSeconds" xml:space="preserve"><value>{0} seconds</value></data>

@@ -40,6 +40,7 @@ public static class SettingsJson
     private const string MinimizedWindowsKey = "minimizedWindows";
     private const string RestoreWindowsKey = "restoreWindows";
     private const string RestorePeriodKey = "restorePeriodSeconds";
+    private const string StartupOfferKey = "startWithWindowsOffer";
     private const string ShortcutsKey = "shortcuts";
     private const string CommandKey = "command";
     private const string ArgumentKey = "argument";
@@ -113,6 +114,7 @@ public static class SettingsJson
             MinimizedWindows = ReadEnum(root, MinimizedWindowsKey, defaults.MinimizedWindows, problems),
             RestoreWindows = ReadBool(root, RestoreWindowsKey, defaults.RestoreWindows, problems),
             RestorePeriod = ReadRestorePeriod(root, defaults.RestorePeriod, problems),
+            StartWithWindowsOffer = ReadEnum(root, StartupOfferKey, defaults.StartWithWindowsOffer, problems),
             Shortcuts = shortcuts,
         };
 
@@ -140,6 +142,7 @@ public static class SettingsJson
         Set(root, MinimizedWindowsKey, settings.MinimizedWindows != old.MinimizedWindows, CamelCase(settings.MinimizedWindows.ToString()));
         Set(root, RestoreWindowsKey, settings.RestoreWindows != old.RestoreWindows, settings.RestoreWindows);
         Set(root, RestorePeriodKey, settings.RestorePeriod != old.RestorePeriod, (int)settings.RestorePeriod.TotalSeconds);
+        Set(root, StartupOfferKey, settings.StartWithWindowsOffer != old.StartWithWindowsOffer, CamelCase(settings.StartWithWindowsOffer.ToString()));
         WriteShortcuts(root, settings.Shortcuts, old.Shortcuts);
         return root;
     }

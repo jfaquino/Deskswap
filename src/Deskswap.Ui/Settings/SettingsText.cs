@@ -126,6 +126,33 @@ public sealed record SettingsText
     /// <summary>Gets the heading of the settings for after a restart.</summary>
     public required string RestartSection { get; init; }
 
+    /// <summary>Gets the name of the setting that starts Deskswap with Windows.</summary>
+    public required string Startup { get; init; }
+
+    /// <summary>Gets its description.</summary>
+    public required string StartupDetail { get; init; }
+
+    /// <summary>Gets its description while the user has it turned off in Windows' own page.</summary>
+    public required string StartupOffInWindows { get; init; }
+
+    /// <summary>Gets the function that describes it while Windows starts another copy, given that copy's path.</summary>
+    public required Func<string, string> StartupOtherCopy { get; init; }
+
+    /// <summary>Gets the button that opens Windows' Startup apps page.</summary>
+    public required string OpenStartupApps { get; init; }
+
+    /// <summary>Gets the one-time question whether to start with Windows.</summary>
+    public required string StartupOffer { get; init; }
+
+    /// <summary>Gets what that would do.</summary>
+    public required string StartupOfferDetail { get; init; }
+
+    /// <summary>Gets the button that says yes to it.</summary>
+    public required string TurnOn { get; init; }
+
+    /// <summary>Gets the button that says no to it.</summary>
+    public required string NotNow { get; init; }
+
     /// <summary>Gets the restore setting's name.</summary>
     public required string Restore { get; init; }
 

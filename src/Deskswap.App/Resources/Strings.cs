@@ -140,6 +140,26 @@ internal static class Strings
 
     public static string SettingsRestartSection => Get(nameof(SettingsRestartSection));
 
+    public static string NotifyStartupOffer => Get(nameof(NotifyStartupOffer));
+
+    public static string SettingsStartup => Get(nameof(SettingsStartup));
+
+    public static string SettingsStartupDetail => Get(nameof(SettingsStartupDetail));
+
+    public static string SettingsStartupOffInWindows => Get(nameof(SettingsStartupOffInWindows));
+
+    public static string SettingsStartupOtherCopy(string path) => Format(nameof(SettingsStartupOtherCopy), path);
+
+    public static string SettingsOpenStartupApps => Get(nameof(SettingsOpenStartupApps));
+
+    public static string SettingsStartupOffer => Get(nameof(SettingsStartupOffer));
+
+    public static string SettingsStartupOfferDetail => Get(nameof(SettingsStartupOfferDetail));
+
+    public static string SettingsTurnOn => Get(nameof(SettingsTurnOn));
+
+    public static string SettingsNotNow => Get(nameof(SettingsNotNow));
+
     public static string SettingsRestore => Get(nameof(SettingsRestore));
 
     public static string SettingsRestoreDetail => Get(nameof(SettingsRestoreDetail));

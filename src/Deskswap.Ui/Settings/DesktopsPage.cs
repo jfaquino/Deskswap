@@ -33,7 +33,10 @@ internal sealed class DesktopsPage : SettingsPage, IShowsDesktops
     /// <param name="theme">The theme.</param>
     /// <param name="actions">What to do with desktops.</param>
     /// <param name="notice">What went wrong with the settings file, if anything.</param>
-    public DesktopsPage(SettingsText text, Theme theme, IDesktopActions actions, string? notice)
+    /// <param name="answerOffer">
+    /// Takes the answer to the one-time offer to start with Windows, or <see langword="null"/> not to offer it.
+    /// </param>
+    public DesktopsPage(SettingsText text, Theme theme, IDesktopActions actions, string? notice, Action<bool>? answerOffer)
         : base(text.Desktops)
     {
         _text = text;
@@ -44,6 +47,11 @@ internal sealed class DesktopsPage : SettingsPage, IShowsDesktops
         if (notice is not null)
         {
             AddWarning(notice);
+        }
+
+        if (answerOffer is not null)
+        {
+            AddOffer(text, answerOffer);
         }
 
         _stage = new DesktopStage(theme, _state);
@@ -87,6 +95,24 @@ internal sealed class DesktopsPage : SettingsPage, IShowsDesktops
         if (outdated)
         {
             Say(Hint());
+        }
+    }
+
+    private void AddOffer(SettingsText text, Action<bool> answer)
+    {
+        var yes = new Button { Content = text.TurnOn, Padding = new Thickness(12, 5, 12, 6) };
+        yes.SetResourceReference(StyleProperty, "AccentButtonStyle");
+        var no = new Button { Content = text.NotNow, Padding = new Thickness(12, 5, 12, 6), Margin = new Thickness(8, 0, 0, 0) };
+        AddRow(Icons.Power, text.StartupOffer, text.StartupOfferDetail, new StackPanel { Orientation = Orientation.Horizontal, Children = { yes, no } });
+        var card = Children[^1];
+        foreach (var (button, turnOn) in new[] { (yes, true), (no, false) })
+        {
+            AutomationProperties.SetHelpText(button, text.StartupOffer + " " + text.StartupOfferDetail);
+            button.Click += (_, _) =>
+            {
+                Children.Remove(card);
+                answer(turnOn);
+            };
         }
     }
 

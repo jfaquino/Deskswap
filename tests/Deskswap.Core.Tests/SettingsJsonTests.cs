@@ -38,6 +38,7 @@ public class SettingsJsonTests
             MinimizedWindows = MinimizedWindowPreview.AppIcon,
             RestoreWindows = false,
             RestorePeriod = TimeSpan.FromMinutes(5),
+            StartWithWindowsOffer = StartupOffer.Done,
             Shortcuts = Rebind(Next, new KeyChord(KeyModifiers.Win | KeyModifiers.Alt, VirtualKeys.Right)),
         };
 
@@ -81,6 +82,7 @@ public class SettingsJsonTests
     [InlineData("restorePeriodSeconds", "99999")]
     [InlineData("restorePeriodSeconds", "12.5")]
     [InlineData("restorePeriodSeconds", "\"120\"")]
+    [InlineData("startWithWindowsOffer", "true")]
     public void A_bad_field_falls_back_alone(string key, string badValue)
     {
         // Every field is set away from its default, so the others must still apply.
@@ -90,6 +92,7 @@ public class SettingsJsonTests
             ["minimizedWindows"] = "\"appIcon\"",
             ["restoreWindows"] = "false",
             ["restorePeriodSeconds"] = "300",
+            ["startWithWindowsOffer"] = "\"inTray\"",
         };
         fields[key] = badValue;
 
@@ -101,6 +104,7 @@ public class SettingsJsonTests
             MinimizedWindows = key == "minimizedWindows" ? MinimizedWindowPreview.LastContent : MinimizedWindowPreview.AppIcon,
             RestoreWindows = key == "restoreWindows",
             RestorePeriod = key == "restorePeriodSeconds" ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(5),
+            StartWithWindowsOffer = key == "startWithWindowsOffer" ? StartupOffer.NotYet : StartupOffer.InTray,
         };
         Assert.Equal(expected, read.Settings);
         Assert.Single(read.Problems);

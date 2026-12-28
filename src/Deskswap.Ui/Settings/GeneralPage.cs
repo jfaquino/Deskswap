@@ -1,14 +1,23 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Deskswap.Core;
 
 namespace Deskswap.Ui.Settings;
 
 /// <summary>
-/// The General page: the desktops at a glance, the slide, minimized windows in the overview, and windows after a restart.
+/// The General page: the desktops at a glance, the slide, minimized windows in the overview, starting with Windows, and
+/// windows after a restart.
 /// </summary>
 internal sealed class GeneralPage : SettingsPage, IShowsDesktops
 {
+    private readonly SettingsText _text;
+    private readonly IStartWithWindows _startup;
+    private readonly ToggleSwitch _startupSwitch;
+    private readonly Button _openStartupApps;
+    private readonly TextBlock _startupDetail;
+    private bool _showingStartup;
     private readonly IDesktopActions _desktops;
     private readonly DesktopsRow _row;
 
@@ -17,9 +26,10 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
     /// <param name="current">Reads the current settings.</param>
     /// <param name="update">Applies and saves changed settings.</param>
     /// <param name="desktops">Reads where the desktops are.</param>
+    /// <param name="startup">Turns starting with Windows on and off.</param>
     /// <param name="openDesktops">Opens the Desktops page.</param>
     /// <param name="notice">What went wrong with the settings file, if anything.</param>
-    public GeneralPage(SettingsText text, Func<DeskswapSettings> current, Action<DeskswapSettings> update, IDesktopActions desktops, Action openDesktops, string? notice)
+    public GeneralPage(SettingsText text, Func<DeskswapSettings> current, Action<DeskswapSettings> update, IDesktopActions desktops, IStartWithWindows startup, Action openDesktops, string? notice)
         : base(text.General)
     {
         if (notice is not null)
@@ -27,7 +37,9 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
             AddWarning(notice);
         }
 
+        _text = text;
         _desktops = desktops;
+        _startup = startup;
         _row = new DesktopsRow(text, Text(text.DesktopsNow, 14, FontWeights.Normal), Detail(string.Empty), openDesktops);
         RefreshDesktops();
 
@@ -45,6 +57,29 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
                 preview => update(current() with { MinimizedWindows = preview })));
 
         AddSection(text.RestartSection);
+        _startupSwitch = Switch(false, on =>
+        {
+            if (!_showingStartup)
+            {
+                ShowStartup(startup.Switch(on));
+            }
+        });
+        AutomationProperties.SetName(_startupSwitch, text.Startup);
+        _openStartupApps = new Button { Content = text.OpenStartupApps, Padding = new Thickness(12, 5, 12, 6), Margin = new Thickness(0, 0, 16, 0) };
+        _openStartupApps.Click += (_, _) => startup.OpenWindowsPage();
+        _startupDetail = AddRow(
+            Icons.Power,
+            text.Startup,
+            text.StartupDetail,
+            new StackPanel { Orientation = Orientation.Horizontal, Children = { _openStartupApps, _startupSwitch } });
+        RefreshStartup();
+
+        // Coming back to the window refreshes it at once, but Windows doesn't always say so: a window that opened without
+        // getting the foreground isn't activated when it is clicked later. The two windows may also be side by side.
+        var recheck = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        recheck.Tick += (_, _) => RefreshStartup();
+        IsVisibleChanged += (_, _) => recheck.IsEnabled = IsVisible;
+
         var period = Choice(
             [.. RestorePeriods.Offered(settings.RestorePeriod).Select(p => (p, text.FormatPeriod(p)))],
             settings.RestorePeriod,
@@ -69,6 +104,25 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
 
     /// <inheritdoc/>
     public void RefreshDesktops() => _row.Update(_desktops.Read());
+
+    /// <summary>Shows whether Windows starts Deskswap now: its own Startup apps page may have changed it.</summary>
+    public void RefreshStartup() => ShowStartup(_startup.Read());
+
+    private void ShowStartup(StartupState state)
+    {
+        // Off in Windows can only be undone there, so the switch is only shown and a button leads to that page.
+        bool offInWindows = state.Status == StartupStatus.OffInWindows;
+        _showingStartup = true;
+        _startupSwitch.IsChecked = state.Status == StartupStatus.On;
+        _showingStartup = false;
+        _startupSwitch.IsEnabled = !offInWindows;
+        _openStartupApps.Visibility = offInWindows ? Visibility.Visible : Visibility.Collapsed;
+        _startupDetail.Text = offInWindows ? _text.StartupOffInWindows
+            : state.OtherCopy is { } other ? _text.StartupOtherCopy(other)
+            : _text.StartupDetail;
+        AutomationProperties.SetHelpText(_startupSwitch, _startupDetail.Text);
+        AutomationProperties.SetHelpText(_openStartupApps, _startupDetail.Text);
+    }
 
     private static ComboBox Choice<T>((T Value, string Name)[] options, T chosen, Action<T> changed)
     {

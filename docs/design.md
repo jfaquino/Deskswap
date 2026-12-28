@@ -624,7 +624,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 
 | File | Contents | Written |
 |---|---|---|
-| `settings.json` | Shortcuts, animation, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
+| `settings.json` | Shortcuts, animation, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart, how far the offer to start with Windows got (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
 | `rules.json` | User rules (§5.2), once rules exist | On change; previous good copy as `rules.json.bak` |
 | `layout.json` | Pool, monitor mapping, window snapshot with fingerprints (§5.3); schema 2 since M4 (a schema 1 file loads, without fingerprints) | Within 2 s of a change to the pool; at most once a minute when only titles or placements changed; at session end, on pause and on exit |
 | `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
@@ -646,6 +646,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
     "minimizedWindows": "lastContent",
     "restoreWindows": true,
     "restorePeriodSeconds": 120,
+    "startWithWindowsOffer": "done",
     "shortcuts": [
       { "command": "toggleOverview", "keys": ["Win+Tab", "Win+Ctrl+Up"] },
       { "command": "goToDesktop", "argument": 3, "keys": ["Win+Ctrl+3"] }
@@ -653,7 +654,8 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
   }
   ```
 
-  - `minimizedWindows` is `lastContent` or `appIcon`; `restorePeriodSeconds` is a whole number from 10 to 1800.
+  - `minimizedWindows` is `lastContent` or `appIcon`; `restorePeriodSeconds` is a whole number from 10 to 1800;
+    `startWithWindowsOffer` is `notYet`, `inTray` or `done`.
   - Shortcuts are one entry per command (and desktop number) with all its keys; an empty `keys` means unbound. A key
     is written `Win+Ctrl+Shift+Alt+Key`, modifiers in that order, with key names such as `Left`, `3`, `D`, `F12`,
     `Tab`, `Num7`, or a virtual-key code (`0xBA`) for a key without a name.
@@ -669,8 +671,29 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
     defaults and doesn't save over it until the next start.
 - **Start with Windows** isn't stored in a file of Deskswap's: it is the Run value under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (which Windows' Startup apps page can turn off; Deskswap
-  shows that, and doesn't override it) or, started as administrator, the scheduled task (§6.4). Settings reads them
-  when it opens.
+  shows that, and doesn't override it) or, started as administrator, the scheduled task (§6.4, #55).
+  - The value is named `Deskswap` and holds `"<full path>\Deskswap.exe" --startup`. General → "Start Deskswap with
+    Windows" adds and removes it.
+  - Windows' own switch is the first byte of the value of the same name under
+    `…\Explorer\StartupApproved\Run`: odd means off, even or no value means on. The format is undocumented, so
+    Deskswap only reads it. Off there, the setting shows off and can't be turned on; a button opens the Startup apps
+    page (`ms-settings:startupapps`).
+  - Settings reads both when General is shown, when its window comes back to the front, and every 2 s while General is
+    visible (a window opened without the foreground isn't told when it is clicked later).
+  - **A stale path** is fixed at every start, off the UI thread: the value is pointed at the running copy only if it is
+    written as Deskswap writes it and the copy it names is gone (a portable copy that was moved). While that copy exists
+    it keeps its place, so a development build run beside an installed Deskswap doesn't take it over; General then names
+    the copy Windows starts, and turning the setting off and on chooses the running one. A copy on a drive or share that
+    isn't connected isn't taken as gone, and a command edited by hand is left alone. If the installed copy was moved or
+    removed, the first copy started takes its place, a development build too.
+  - **Off by default, offered once** (m4-plan Q4): a tray notice on the first start, whose click opens Settings, and,
+    because Do Not Disturb drops notices without a trace, a card on the Desktops page the first time Settings opens.
+    `startWithWindowsOffer` in `settings.json` remembers it. Someone who already has it on, or off in Windows, isn't
+    asked, and an offer waits its turn if there is a problem to tell.
+  - **`--startup`** marks a start at sign-in: it is logged, and the tray doesn't offer anything. Everything else is the
+    same. Explorer may start later than Deskswap or be too busy to answer. Windows Forms adds the tray icon when a new
+    taskbar is announced, but not when an existing one failed to take it, so Deskswap asks the taskbar for its icon
+    every 5 s until it is there, for up to 2 minutes, and adds it again (`TrayIconKeeper`). This runs at every start.
 
 - **The settings window** (`SettingsHost` in Ui) opens from "Settings…" in the tray menu, one at a time, on the monitor
   under the mouse. Every change applies and saves at once; `Esc` closes it. It is Deskswap's own window, so it belongs to
@@ -685,7 +708,8 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
     operations as in the overview. It follows switches made elsewhere, and says so when Deskswap is paused.
   - The miniatures are the overview's window pictures (§12, overview-ux.md §9). Fresh ones are taken right before the
     window opens. A window under it keeps the picture it has, since a new one would show the settings window.
-  - **General** has the desktops at a glance and the settings. The restore settings are saved but do nothing until #53.
+  - **General** has the desktops at a glance and the settings. Under "After a restart"
+    comes starting with Windows, then the restore settings, which are saved but do nothing until #53.
 
 ## 11. Localization
 
