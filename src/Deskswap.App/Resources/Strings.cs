@@ -112,7 +112,16 @@ internal static class Strings
 
     public static string SettingsShortcuts => Get(nameof(SettingsShortcuts));
 
-    public static string SettingsShortcutsLater => Get(nameof(SettingsShortcutsLater));
+    public static string NotifyPauseShortcut(string chord) => Format(nameof(NotifyPauseShortcut), chord);
+
+    /// <summary>Gets a text of the Shortcuts page.</summary>
+    /// <param name="name">Its name, without the "Shortcuts" all of them start with.</param>
+    /// <param name="arguments">What goes in its places.</param>
+    public static string Shortcut(string name, params object[] arguments) =>
+        string.Format(CultureInfo.CurrentCulture, FindShortcut(name) ?? name, arguments);
+
+    /// <summary>Gets a text of the Shortcuts page, or <see langword="null"/> if there is none by that name.</summary>
+    public static string? FindShortcut(string name) => Manager.GetString("Shortcuts" + name, CultureInfo.CurrentUICulture);
 
     public static string SettingsAbout => Get(nameof(SettingsAbout));
 

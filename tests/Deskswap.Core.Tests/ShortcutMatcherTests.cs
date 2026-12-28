@@ -5,6 +5,10 @@ namespace Deskswap.Core.Tests;
 /// <summary>Design §6.1: default shortcuts and how the hook treats key events.</summary>
 public class ShortcutMatcherTests
 {
+    private const int E = 0x45;
+    private const KeyModifiers CtrlAlt = KeyModifiers.Ctrl | KeyModifiers.Alt;
+    private const KeyModifiers WinCtrlHeld = KeyModifiers.Win | KeyModifiers.Ctrl;
+
     private readonly ShortcutMatcher _matcher = new(ShortcutMap.Defaults);
 
     [Fact]
@@ -152,15 +156,15 @@ public class ShortcutMatcherTests
     }
 
     [Fact]
-    public void Shortcut_without_win_does_not_need_start_menu_suppression()
+    public void Shortcut_without_win_or_alt_opens_no_menu_to_suppress()
     {
         var map = new ShortcutMap(new Dictionary<KeyChord, ShortcutAction>
         {
-            [new(KeyModifiers.Ctrl | KeyModifiers.Alt, VirtualKeys.Right)] = new(ShortcutCommand.NextDesktop),
+            [new(KeyModifiers.Ctrl | KeyModifiers.Shift, VirtualKeys.Right)] = new(ShortcutCommand.NextDesktop),
         });
         var matcher = new ShortcutMatcher(map);
         matcher.OnKey(VirtualKeys.LeftControl, isDown: true);
-        matcher.OnKey(VirtualKeys.LeftMenu, isDown: true);
+        matcher.OnKey(VirtualKeys.LeftShift, isDown: true);
 
         var decision = matcher.OnKey(VirtualKeys.Right, isDown: true);
 
@@ -267,6 +271,114 @@ public class ShortcutMatcherTests
         Assert.Equal(new ShortcutAction(ShortcutCommand.MoveWindowToNextDesktop), _matcher.OnKey(VirtualKeys.Right, isDown: true).Action);
         Assert.Equal(new ShortcutAction(ShortcutCommand.MoveWindowToDesktop, 3), _matcher.OnKey(VirtualKeys.Digit(3), isDown: true).Action);
         Assert.Equal(new ShortcutAction(ShortcutCommand.TogglePinWindow), _matcher.OnKey(VirtualKeys.P, isDown: true).Action);
+    }
+
+    [Fact]
+    public void While_recording_a_shortcut_goes_to_the_editor_instead_of_running()
+    {
+        var decision = _matcher.OnKey(VirtualKeys.Right, isDown: true, WinCtrlHeld, recording: true);
+
+        Assert.True(decision.Swallow);
+        Assert.Null(decision.Action);
+        Assert.True(decision.SuppressStartMenu);
+        Assert.Equal(new KeyChord(WinCtrlHeld, VirtualKeys.Right), decision.Recorded);
+        Assert.True(_matcher.OnKey(VirtualKeys.Right, isDown: false).Swallow);
+    }
+
+    [Fact]
+    public void A_recorded_key_still_held_does_nothing_until_it_is_pressed_again()
+    {
+        const int K = 0x4B;
+        _matcher.OnKey(K, isDown: true, WinCtrlHeld, recording: true);
+
+        // Auto-repeat, while recording and after it ended: not recorded twice, and Windows doesn't get it either.
+        Assert.Equal(new KeyDecision(true, null, false), _matcher.OnKey(K, isDown: true, WinCtrlHeld, recording: true));
+        Assert.Equal(new KeyDecision(true, null, false), _matcher.OnKey(K, isDown: true, WinCtrlHeld));
+
+        _matcher.OnKey(K, isDown: false);
+        Assert.Equal(KeyDecision.PassThrough, _matcher.OnKey(K, isDown: true, WinCtrlHeld));
+    }
+
+    [Fact]
+    public void The_pause_toggle_works_while_recording()
+    {
+        var decision = _matcher.OnKey(VirtualKeys.F12, isDown: true, WinCtrlHeld | KeyModifiers.Shift, recording: true);
+
+        Assert.Equal(new ShortcutAction(ShortcutCommand.TogglePause), decision.Action);
+        Assert.Null(decision.Recorded);
+    }
+
+    [Theory]
+    [InlineData(VirtualKeys.Escape, KeyModifiers.None)]
+    [InlineData(VirtualKeys.Tab, KeyModifiers.Shift)]
+    [InlineData(0x4B, KeyModifiers.None)]
+    public void Keys_without_Win_Ctrl_or_Alt_reach_the_window_while_recording(int key, KeyModifiers held) =>
+        Assert.Equal(KeyDecision.PassThrough, _matcher.OnKey(key, isDown: true, held, recording: true));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Typing_with_AltGr_is_not_a_Ctrl_Alt_shortcut(bool recording)
+    {
+        var matcher = CtrlAltE();
+        PressAltGr(matcher);
+
+        Assert.Equal(KeyDecision.PassThrough, matcher.OnKey(E, isDown: true, CtrlAlt, recording));
+        Assert.Equal(KeyDecision.PassThrough, matcher.OnKey(E, isDown: true, CtrlAlt | KeyModifiers.Shift, recording));
+    }
+
+    [Theory]
+    [InlineData(VirtualKeys.LeftControl, VirtualKeys.LeftMenu)]
+    [InlineData(VirtualKeys.LeftControl, VirtualKeys.RightMenu)]
+    [InlineData(VirtualKeys.RightControl, VirtualKeys.RightMenu)]
+    public void A_held_Ctrl_with_either_Alt_is_a_Ctrl_Alt_shortcut(int ctrl, int alt)
+    {
+        var matcher = CtrlAltE();
+        matcher.OnKey(ctrl, isDown: true, scanCode: 0x1D);
+        matcher.OnKey(alt, isDown: true, scanCode: 0x38);
+
+        Assert.Equal(new ShortcutAction(ShortcutCommand.NextDesktop), matcher.OnKey(E, isDown: true, CtrlAlt).Action);
+        Assert.Equal(new KeyChord(CtrlAlt, 0x4B), matcher.OnKey(0x4B, isDown: true, CtrlAlt, recording: true).Recorded);
+    }
+
+    [Fact]
+    public void Ctrl_and_Alt_work_after_AltGr_was_used_even_if_its_release_was_missed()
+    {
+        var matcher = CtrlAltE();
+        PressAltGr(matcher);
+        matcher.OnKey(VirtualKeys.LeftControl, isDown: true, scanCode: 0x1D);
+
+        Assert.NotNull(matcher.OnKey(E, isDown: true, CtrlAlt).Action);
+    }
+
+    [Fact]
+    public void With_Win_held_AltGr_counts_as_Alt()
+    {
+        var chord = new KeyChord(KeyModifiers.Win | KeyModifiers.Alt, VirtualKeys.Right);
+        var matcher = new ShortcutMatcher(new ShortcutMap(new Dictionary<KeyChord, ShortcutAction> { [chord] = new(ShortcutCommand.NextDesktop) }));
+        PressAltGr(matcher);
+
+        Assert.NotNull(matcher.OnKey(VirtualKeys.Right, isDown: true, KeyModifiers.Win | CtrlAlt).Action);
+        matcher.OnKey(VirtualKeys.Right, isDown: false);
+        Assert.Equal(chord, matcher.OnKey(VirtualKeys.Right, isDown: true, KeyModifiers.Win | CtrlAlt, recording: true).Recorded);
+    }
+
+    [Fact]
+    public void A_shortcut_with_Alt_keeps_the_menu_of_the_window_in_use_closed() =>
+        Assert.True(CtrlAltE().OnKey(E, isDown: true, CtrlAlt).SuppressStartMenu);
+
+    [Fact]
+    public void Recording_with_Alt_keeps_the_windows_menu_closed() =>
+        Assert.True(_matcher.OnKey(0x4B, isDown: true, KeyModifiers.Ctrl | KeyModifiers.Alt, recording: true).SuppressStartMenu);
+
+    private static ShortcutMatcher CtrlAltE() =>
+        new(new ShortcutMap(new Dictionary<KeyChord, ShortcutAction> { [new(CtrlAlt, E)] = new(ShortcutCommand.NextDesktop) }));
+
+    /// <summary>What Windows sends for right Alt on a layout with AltGr.</summary>
+    private static void PressAltGr(ShortcutMatcher matcher)
+    {
+        matcher.OnKey(VirtualKeys.LeftControl, isDown: true, scanCode: ShortcutMatcher.AltGrCtrlScanCode);
+        matcher.OnKey(VirtualKeys.RightMenu, isDown: true, scanCode: 0x38);
     }
 
     private void Press(int key) => Assert.Equal(KeyDecision.PassThrough, _matcher.OnKey(key, isDown: true));

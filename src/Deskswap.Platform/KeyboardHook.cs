@@ -32,6 +32,7 @@ public sealed class KeyboardHook : IDisposable
     private int _startError;
     private volatile bool _resetRequested;
     private ShortcutMap? _pendingMap;
+    private Recording? _recording;
 
     /// <summary>Initializes a new instance of the <see cref="KeyboardHook"/> class.</summary>
     /// <param name="map">The shortcuts to take over.</param>
@@ -48,6 +49,19 @@ public sealed class KeyboardHook : IDisposable
     /// </summary>
     /// <param name="map">The new shortcuts.</param>
     public void SetMap(ShortcutMap map) => Volatile.Write(ref _pendingMap, map ?? throw new ArgumentNullException(nameof(map)));
+
+    /// <summary>
+    /// Gives the chords pressed in a window to the shortcut editor instead of running them (m4-plan §2.4), until
+    /// <see cref="StopRecording"/>. The pause toggle still works. The shortcuts stay in place: they apply again the moment
+    /// another window is in front, so a recording that was never stopped can't leave the user without them.
+    /// </summary>
+    /// <param name="window">The editor's window.</param>
+    /// <param name="onChord">Called on the hook thread with each chord; must return immediately.</param>
+    public void Record(nint window, Action<KeyChord> onChord) =>
+        Volatile.Write(ref _recording, new Recording(window, onChord ?? throw new ArgumentNullException(nameof(onChord))));
+
+    /// <summary>Ends <see cref="Record"/>: every shortcut runs its command again from the next key event.</summary>
+    public void StopRecording() => Volatile.Write(ref _recording, null);
 
     /// <summary>Installs the hook on a dedicated thread.</summary>
     /// <exception cref="Win32Exception">Windows refused to install the hook.</exception>
@@ -118,7 +132,7 @@ public sealed class KeyboardHook : IDisposable
         if (code >= 0)
         {
             var data = (KBDLLHOOKSTRUCT*)lParam.Value;
-            if (data->dwExtraInfo != InjectedMarker && Decide(data->vkCode, (uint)wParam.Value))
+            if (data->dwExtraInfo != InjectedMarker && Decide(data->vkCode, data->scanCode, (uint)wParam.Value))
             {
                 return (LRESULT)1;
             }
@@ -128,7 +142,7 @@ public sealed class KeyboardHook : IDisposable
     }
 
     /// <summary>Matches the key and returns whether to swallow it. Never throws into native code.</summary>
-    private bool Decide(uint virtualKey, uint message)
+    private bool Decide(uint virtualKey, uint scanCode, uint message)
     {
         try
         {
@@ -144,7 +158,13 @@ public sealed class KeyboardHook : IDisposable
             }
 
             bool isDown = message is PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN;
-            var decision = _matcher.OnKey((int)virtualKey, isDown, isDown ? PhysicalModifiers() : null);
+            var recording = isDown ? Volatile.Read(ref _recording) : null;
+            if (recording is not null && PInvoke.GetForegroundWindow() != new HWND(recording.Window))
+            {
+                recording = null;
+            }
+
+            var decision = _matcher.OnKey((int)virtualKey, isDown, isDown ? PhysicalModifiers() : null, recording is not null, (int)scanCode);
             if (decision.SuppressStartMenu)
             {
                 InjectUnassignedKey();
@@ -153,6 +173,11 @@ public sealed class KeyboardHook : IDisposable
             if (decision.Action is { } action)
             {
                 _onAction(action);
+            }
+
+            if (decision.Recorded is { } chord)
+            {
+                recording?.OnChord(chord);
             }
 
             return decision.Swallow;
@@ -199,7 +224,7 @@ public sealed class KeyboardHook : IDisposable
 
     /// <summary>
     /// Presses and releases an unassigned key. Windows opens the Start menu when the Windows key is released with
-    /// no other key seen in between; the swallowed shortcut key doesn't count, this one does.
+    /// no other key seen in between, and a window's menu when Alt is; the swallowed shortcut key doesn't count, this one does.
     /// </summary>
     private static unsafe void InjectUnassignedKey()
     {
@@ -217,4 +242,7 @@ public sealed class KeyboardHook : IDisposable
 
         PInvoke.SendInput(inputs, sizeof(INPUT));
     }
+
+    /// <summary>A shortcut editor waiting for a chord in its window.</summary>
+    private sealed record Recording(nint Window, Action<KeyChord> OnChord);
 }

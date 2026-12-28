@@ -287,10 +287,26 @@ low-level keyboard hook.
   4-finger swipes to custom shortcuts in Settings → Bluetooth & devices → Touchpad → Advanced gestures:
   left/right → `Win+Ctrl+←/→`, up → `Win+Tab`.
 - **Mouse side buttons** that send `Win+Ctrl+←/→` work automatically.
-- The shortcut editor rejects duplicate bindings and keys Windows doesn't let us intercept
-  (for example `Win+L` and `Ctrl+Alt+Del`).
+- **The shortcut editor** (Settings → Shortcuts; `ShortcutEditor` in Core) lists every command with its shortcuts. Each
+  can be changed, removed or reset, a command can have several, and "Reset all" can be undone until the next change. A
+  change applies at once.
+  - It refuses, with the reason: a key alone or with only Shift, what Windows never gives up (`Win+L`,
+    `Ctrl+Alt+Del`), and a shortcut another command has.
+  - **Typing with AltGr always wins.** Windows reports AltGr (right Alt on many layouts) as Ctrl+Alt, so `Ctrl+Alt+E`
+    would otherwise take the é of US-International or the € of Spanish. The Ctrl that Windows adds has a scan code of its
+    own (`0x21D`; undocumented, seen on build 26300), so AltGr never matches a Ctrl+Alt shortcut and can't be recorded as
+    one. With a Ctrl that is really held, Windows adds none, so Ctrl with either Alt runs it, on every layout. With Win
+    held nothing is typed, and AltGr counts as Alt.
+  - **There is always a shortcut that pauses Deskswap and shows every window.** Its last one can be changed but not
+    removed. If a settings file leaves none that works, the pause command gets `Win+Ctrl+Shift+F12` back at startup; if
+    another command has it, the first free one from `Win+Ctrl+Shift+F11` down to `F1`. A notice says which.
+  - **Recording:** the keyboard hook hands the shortcut pressed to the editor and to nobody else. Letting it through
+    instead would make Windows act on it: `Win+Ctrl+D` would add one of Windows' own desktops. The pause shortcut still
+    pauses. Recording lasts only while the recording box has the keyboard, and the hook also checks that Settings is the
+    window in front, so shortcuts can't stay off.
 - **Conflicts with other apps.** Deskswap's hook sees a key before Windows turns it into another app's hotkey
-  (`RegisterHotKey`), so Deskswap wins those, as it does Explorer's `Win+Ctrl+D`. Settings reports a chord another
+  (`RegisterHotKey`), so Deskswap wins those, as it does Explorer's `Win+Ctrl+D`. Settings (when its Shortcuts page opens, and
+  for each new shortcut) reports a chord another
   app registered as a hotkey: it tries to register the chord itself, and failing with "already registered" means
   it is taken (no API says by whom). Chords in Deskswap's list of Windows' own shortcuts are shown as replaced, not as
   conflicts. Other apps' low-level hooks (AutoHotkey, PowerToys Keyboard Manager) can't be detected; one started
@@ -721,6 +737,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
     window opens. A window under it keeps the picture it has, since a new one would show the settings window.
   - **General** has the desktops at a glance and the settings. Under "After a restart"
     comes starting with Windows, then the restore settings, which are saved but do nothing until #53.
+  - **Shortcuts** is the shortcut editor (§6.1), with help on touchpad gestures and other keyboard tools.
 
 ## 11. Localization
 

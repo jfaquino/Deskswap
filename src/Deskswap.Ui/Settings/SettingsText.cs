@@ -15,8 +15,8 @@ public sealed record SettingsText
     /// <summary>Gets the Shortcuts page's name.</summary>
     public required string Shortcuts { get; init; }
 
-    /// <summary>Gets what the Shortcuts page says until it has its editor.</summary>
-    public required string ShortcutsLater { get; init; }
+    /// <summary>Gets the text of the Shortcuts page itself.</summary>
+    public required ShortcutsText ShortcutsPage { get; init; }
 
     /// <summary>Gets the About page's name.</summary>
     public required string About { get; init; }

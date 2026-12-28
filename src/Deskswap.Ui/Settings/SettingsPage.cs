@@ -21,12 +21,6 @@ internal class SettingsPage : StackPanel
         Children.Add(heading);
     }
 
-    /// <summary>Makes the Shortcuts page, which only says its editor comes later (issue #54).</summary>
-    /// <param name="text">Localized text.</param>
-    /// <returns>The page.</returns>
-    public static SettingsPage Shortcuts(SettingsText text) =>
-        new(text.Shortcuts) { Children = { Detail(text.ShortcutsLater) } };
-
     /// <summary>Makes the About page.</summary>
     /// <param name="text">Localized text.</param>
     /// <returns>The page.</returns>
@@ -46,7 +40,7 @@ internal class SettingsPage : StackPanel
         };
 
     /// <summary>Makes text in the page's own color.</summary>
-    protected static TextBlock Text(string text, double size, FontWeight weight)
+    internal static TextBlock Text(string text, double size, FontWeight weight)
     {
         var block = new TextBlock { Text = text, FontSize = size, FontWeight = weight, TextWrapping = TextWrapping.Wrap };
         block.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
@@ -54,7 +48,7 @@ internal class SettingsPage : StackPanel
     }
 
     /// <summary>Makes a description, in the secondary color.</summary>
-    protected static TextBlock Detail(string text)
+    internal static TextBlock Detail(string text)
     {
         var block = new TextBlock { Text = text, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
         block.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
@@ -146,7 +140,8 @@ internal class SettingsPage : StackPanel
         return block;
     }
 
-    private static Border IconTile(Geometry icon, int color)
+    /// <summary>Makes an icon on a tile washed with a desktop's color.</summary>
+    internal static Border IconTile(Geometry icon, int color)
     {
         var mark = Icons.Draw(icon, 18, Brushes.Black, 1.4);
         mark.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, SettingsTheme.DesktopBrush(color));

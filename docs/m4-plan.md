@@ -202,7 +202,7 @@ Rules are no longer in M4. What was settled about them is kept here, and in desi
     Rejected while recording, with the reason.
   - **Other hooks:** not detectable. The help text names AutoHotkey and PowerToys as possible sources if a shortcut doesn't work.
 - **When the probe runs:** when Settings opens and for each chord recorded, on the UI thread. It is one register/unregister pair per chord and can't wait on another process. Never in a hook callback.
-- **Recording:** while the editor records, the hook is paused for everything except the pause toggle, so pressing a current Deskswap shortcut records it instead of switching. The editor then reads the chord from the window's own key events.
+- **Recording:** while the editor records, the hook runs no command except the pause toggle, so pressing a current Deskswap shortcut records it instead of switching. **Changed in #54:** the hook gives the chord to the editor and swallows it. This plan had the editor read it from the window's own key events, but Windows acts on its own shortcuts before a window sees them (`Win+Ctrl+D` would add a Windows desktop, `Win+Tab` open Task View).
 - **Live:** a saved change rebuilds the hook's map at once. `UpdateShortcutMap`'s pause-only and overview variants are derived from the user's map instead of `ShortcutMap.Defaults`.
 - **Reset:** per command, and "Reset all to defaults".
 

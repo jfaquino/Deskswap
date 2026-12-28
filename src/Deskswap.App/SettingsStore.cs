@@ -68,6 +68,11 @@ internal sealed class SettingsStore
             Log.Info($"Settings: {problem}");
         }
 
+        if (_basis.PauseShortcutAdded is { } chord)
+        {
+            Notice ??= Strings.NotifyPauseShortcut(ShortcutKeys.CreateText().Write(chord));
+        }
+
         if (load.Source == BackedUpFileSource.File)
         {
             _lastWritten = SettingsJson.Serialize(_basis.Document);

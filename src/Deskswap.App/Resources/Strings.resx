@@ -54,7 +54,79 @@ To use shortcuts here, choose "Restart as administrator" in Deskswap's tray menu
   <data name="SettingsPages" xml:space="preserve"><value>Settings pages</value></data>
   <data name="SettingsGeneral" xml:space="preserve"><value>General</value></data>
   <data name="SettingsShortcuts" xml:space="preserve"><value>Shortcuts</value></data>
-  <data name="SettingsShortcutsLater" xml:space="preserve"><value>You will be able to see and change the shortcuts here in a coming version.</value></data>
+  <data name="NotifyPauseShortcut" xml:space="preserve"><value>Deskswap had no shortcut to pause it and show all windows. It is now {0}. You can change it in Settings.</value></data>
+  <data name="ShortcutsHint" xml:space="preserve"><value>Select a shortcut to change it. Changes apply at once.</value></data>
+  <data name="ShortcutsSwitchGroup" xml:space="preserve"><value>Switch desktops</value></data>
+  <data name="ShortcutsMoveGroup" xml:space="preserve"><value>Move the window in use</value></data>
+  <data name="ShortcutsDesktopsGroup" xml:space="preserve"><value>Add and remove desktops</value></data>
+  <data name="ShortcutsOverviewGroup" xml:space="preserve"><value>Overview</value></data>
+  <data name="ShortcutsSafetyGroup" xml:space="preserve"><value>Safety</value></data>
+  <data name="ShortcutsPreviousDesktop" xml:space="preserve"><value>Previous desktop</value></data>
+  <data name="ShortcutsNextDesktop" xml:space="preserve"><value>Next desktop</value></data>
+  <data name="ShortcutsGoToDesktop" xml:space="preserve"><value>Go to desktop {0}</value></data>
+  <data name="ShortcutsMoveWindowToPreviousDesktop" xml:space="preserve"><value>Move to the previous desktop</value></data>
+  <data name="ShortcutsMoveWindowToNextDesktop" xml:space="preserve"><value>Move to the next desktop</value></data>
+  <data name="ShortcutsMoveWindowToDesktop" xml:space="preserve"><value>Move to desktop {0}</value></data>
+  <data name="ShortcutsTogglePinWindow" xml:space="preserve"><value>Show on every desktop, or stop</value></data>
+  <data name="ShortcutsAddDesktop" xml:space="preserve"><value>Add a desktop</value></data>
+  <data name="ShortcutsRemoveDesktop" xml:space="preserve"><value>Remove the desktop shown</value></data>
+  <data name="ShortcutsToggleOverview" xml:space="preserve"><value>Open or close the overview</value></data>
+  <data name="ShortcutsToggleAppWindows" xml:space="preserve"><value>Show all of an app's windows</value></data>
+  <data name="ShortcutsTogglePause" xml:space="preserve"><value>Show all windows and pause, or resume</value></data>
+  <data name="ShortcutsNone" xml:space="preserve"><value>No shortcut</value></data>
+  <data name="ShortcutsAddTo" xml:space="preserve"><value>Add a shortcut: {0}</value></data>
+  <data name="ShortcutsChange" xml:space="preserve"><value>Change {0}: {1}</value></data>
+  <data name="ShortcutsRemove" xml:space="preserve"><value>Remove {0}: {1}</value></data>
+  <data name="ShortcutsReset" xml:space="preserve"><value>Back to the default: {0}</value></data>
+  <data name="ShortcutsResetAll" xml:space="preserve"><value>Reset all</value></data>
+  <data name="ShortcutsUndoResetAll" xml:space="preserve"><value>Undo reset</value></data>
+  <data name="ShortcutsPressKeys" xml:space="preserve"><value>Press the new shortcut. Esc cancels.</value></data>
+  <data name="ShortcutsReplacesWindows" xml:space="preserve"><value>Replaces a Windows shortcut</value></data>
+  <data name="ShortcutsUsedByAnotherApp" xml:space="preserve"><value>Another app uses this shortcut. Deskswap takes it over while it runs.</value></data>
+  <data name="ShortcutsDoesNotWork" xml:space="preserve"><value>Doesn't work: another command has it, or Windows keeps it.</value></data>
+  <data name="ShortcutsNeedsModifier" xml:space="preserve"><value>Add Win, Ctrl or Alt: a key alone, or with Shift or AltGr, is for typing.</value></data>
+  <data name="ShortcutsKeptByWindows" xml:space="preserve"><value>{0} can't be used: Windows always keeps it for itself.</value></data>
+  <data name="ShortcutsAlreadyHere" xml:space="preserve"><value>{0} is already a shortcut for this.</value></data>
+  <data name="ShortcutsUsedByCommand" xml:space="preserve"><value>{0} is already used here: {1}. Change it there first.</value></data>
+  <data name="ShortcutsPauseNeedsOne" xml:space="preserve"><value>Keep at least one, so you can always get all your windows back. Add another first, or select this one to change it.</value></data>
+  <data name="ShortcutsSaved" xml:space="preserve"><value>{0} saved</value></data>
+  <data name="ShortcutsRemoved" xml:space="preserve"><value>{0} removed</value></data>
+  <data name="ShortcutsWasReset" xml:space="preserve"><value>Back to the default</value></data>
+  <data name="ShortcutsHelpSection" xml:space="preserve"><value>If a shortcut doesn't work</value></data>
+  <data name="ShortcutsTouchpad" xml:space="preserve"><value>Touchpad gestures</value></data>
+  <data name="ShortcutsTouchpadDetail" xml:space="preserve"><value>Windows' gestures send no keys at first. In Windows, open Settings &gt; Bluetooth &amp; devices &gt; Touchpad &gt; Advanced gestures and give the four-finger swipes custom shortcuts from this page: Previous desktop to the left swipe, Next desktop to the right one, and the overview to the one up.</value></data>
+  <data name="ShortcutsOtherTools" xml:space="preserve"><value>Other keyboard tools</value></data>
+  <data name="ShortcutsOtherToolsDetail" xml:space="preserve"><value>Tools such as AutoHotkey and PowerToys can take a shortcut before Deskswap sees it, and Windows doesn't say when they do. If one of these shortcuts does something else, or nothing, look for it there.</value></data>
+  <data name="ShortcutsReserved" xml:space="preserve"><value>Shortcuts Windows keeps</value></data>
+  <data name="ShortcutsReservedDetail" xml:space="preserve"><value>Win+L and Ctrl+Alt+Del always belong to Windows. Don't press them here to try: Win+L locks your PC.</value></data>
+  <data name="ShortcutsKeyWin" xml:space="preserve"><value>Win</value></data>
+  <data name="ShortcutsKeyCtrl" xml:space="preserve"><value>Ctrl</value></data>
+  <data name="ShortcutsKeyShift" xml:space="preserve"><value>Shift</value></data>
+  <data name="ShortcutsKeyAlt" xml:space="preserve"><value>Alt</value></data>
+  <data name="ShortcutsKeyLeft" xml:space="preserve"><value>←</value></data>
+  <data name="ShortcutsKeyUp" xml:space="preserve"><value>↑</value></data>
+  <data name="ShortcutsKeyRight" xml:space="preserve"><value>→</value></data>
+  <data name="ShortcutsKeyDown" xml:space="preserve"><value>↓</value></data>
+  <data name="ShortcutsSpokenKeyLeft" xml:space="preserve"><value>Left arrow</value></data>
+  <data name="ShortcutsSpokenKeyUp" xml:space="preserve"><value>Up arrow</value></data>
+  <data name="ShortcutsSpokenKeyRight" xml:space="preserve"><value>Right arrow</value></data>
+  <data name="ShortcutsSpokenKeyDown" xml:space="preserve"><value>Down arrow</value></data>
+  <data name="ShortcutsKeyBackspace" xml:space="preserve"><value>Backspace</value></data>
+  <data name="ShortcutsKeyEnter" xml:space="preserve"><value>Enter</value></data>
+  <data name="ShortcutsKeyPause" xml:space="preserve"><value>Pause</value></data>
+  <data name="ShortcutsKeySpace" xml:space="preserve"><value>Space</value></data>
+  <data name="ShortcutsKeyPageUp" xml:space="preserve"><value>Page Up</value></data>
+  <data name="ShortcutsKeyPageDown" xml:space="preserve"><value>Page Down</value></data>
+  <data name="ShortcutsKeyEnd" xml:space="preserve"><value>End</value></data>
+  <data name="ShortcutsKeyHome" xml:space="preserve"><value>Home</value></data>
+  <data name="ShortcutsKeyPrintScreen" xml:space="preserve"><value>Print Screen</value></data>
+  <data name="ShortcutsKeyInsert" xml:space="preserve"><value>Insert</value></data>
+  <data name="ShortcutsKeyDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="ShortcutsKeyNumMultiply" xml:space="preserve"><value>Num *</value></data>
+  <data name="ShortcutsKeyNumPlus" xml:space="preserve"><value>Num +</value></data>
+  <data name="ShortcutsKeyNumMinus" xml:space="preserve"><value>Num -</value></data>
+  <data name="ShortcutsKeyNumDecimal" xml:space="preserve"><value>Num .</value></data>
+  <data name="ShortcutsKeyNumDivide" xml:space="preserve"><value>Num /</value></data>
   <data name="SettingsAbout" xml:space="preserve"><value>About</value></data>
   <data name="SettingsTagline" xml:space="preserve"><value>Swap desktops between your monitors.</value></data>
   <data name="SettingsOn" xml:space="preserve"><value>On</value></data>

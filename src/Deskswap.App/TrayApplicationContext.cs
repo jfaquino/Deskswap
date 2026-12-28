@@ -231,7 +231,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsHost(CreateSettingsText(), () => _settings.Current, _settings.Update, _controller, _startup, _icon.Handle);
+            _settingsWindow = new SettingsHost(CreateSettingsText(), () => _settings.Current, _settings.Update, _controller, _startup, new ShortcutKeys(_keyboardHook, _dispatcher), _icon.Handle);
             _controller.SettingsWindow = () => _settingsWindow.Handle;
             _controller.DesktopsChanged += (_, _) => _settingsWindow.RefreshDesktops();
             _controller.PausedChanged += (_, _) => _settingsWindow.RefreshDesktops();
@@ -252,7 +252,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         Pages = Strings.SettingsPages,
         General = Strings.SettingsGeneral,
         Shortcuts = Strings.SettingsShortcuts,
-        ShortcutsLater = Strings.SettingsShortcutsLater,
+        ShortcutsPage = ShortcutKeys.CreateText(),
         About = Strings.SettingsAbout,
         Version = VersionLine,
         Tagline = Strings.SettingsTagline,
