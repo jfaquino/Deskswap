@@ -9,6 +9,7 @@ namespace Deskswap.Core.Tests;
 public class LayoutRestoreTests
 {
     private const string ChromePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+    private static readonly LaunchPress TaskbarClick = new(IsEnter: false, new PressedWindow("explorer", "Shell_TrayWnd", IsShell: true, HasKeyboard: false, HasOrdinaryWindow: false));
     private static readonly ScreenRect SavedBounds = new(100, 100, 900, 700);
     private static readonly SessionStamp Yesterday = new(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
     private static readonly SessionStamp Today = new(DateTimeOffset.UnixEpoch.AddDays(1), DateTimeOffset.UnixEpoch.AddDays(1));
@@ -197,7 +198,7 @@ public class LayoutRestoreTests
     [Theory]
     [InlineData(25, true)]
     [InlineData(19, false)]
-    public void During_the_period_a_click_or_enter_shortly_before_means_the_user_opened_it(double pressedAt, bool followed)
+    public void During_the_period_a_launch_press_shortly_before_means_the_user_opened_it(double pressedAt, bool followed)
     {
         var scene = new Scene([On(3, Chrome("Inbox"))]);
         scene.Pass(0, ReconcileMode.Enforce);
@@ -208,6 +209,182 @@ public class LayoutRestoreTests
         scene.Pass(30);
 
         Assert.Equal(followed ? (3, 2) : (1, 2), scene.Shown);
+    }
+
+    [Fact]
+    public void During_the_period_a_press_in_another_app_does_not_count()
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Open(9, Other("Editor"), Left);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.PressInApp(28, on: 9);
+        scene.PressInApp(29);
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+
+        Assert.Equal([W(1)], scene.Pass(30).Hide);
+        Assert.Equal((1, 2), scene.Shown);
+    }
+
+    [Fact]
+    public void Working_in_another_app_while_it_opens_does_not_undo_the_launch()
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(25);
+        scene.PressInApp(27);
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+
+        var launch = scene.Launch(30);
+
+        Assert.Equal(new RestoreLaunch(W(1), Left, TaskbarClick, TimeSpan.FromSeconds(5)), launch);
+        Assert.Equal("click in explorer (Shell_TrayWnd) 5.0 s before", launch!.DescribeReason());
+    }
+
+    [Fact]
+    public void After_the_period_the_reason_is_the_period()
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(299);
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+
+        Assert.Equal("in front after the restore period", scene.Launch(300)?.DescribeReason());
+    }
+
+    [Fact]
+    public void One_press_opens_one_app()
+    {
+        var scene = new Scene([On(3, Chrome("Inbox")), On(4, Other("Editor")), On(5, Other("Player"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(20);
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Open(2, Other("Editor"), Right);
+        scene.Foreground = W(1);
+        scene.Pass(21);
+        Assert.Equal((3, 2), scene.Shown);
+
+        scene.Foreground = W(2); // Appeared with it.
+        scene.Pass(22);
+        scene.Open(3, Other("Player"), Right); // Appears later.
+        scene.Foreground = W(3);
+        scene.Pass(23);
+
+        Assert.Equal((3, 2), scene.Shown);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void A_click_that_switched_to_an_open_window_opened_nothing(bool wasInFrontBefore, int left)
+    {
+        // The window in front before gets the focus back when Start closes, which is no switch.
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Open(8, Other("Editor"), Left);
+        scene.Open(9, Other("Player"), Left);
+        scene.Foreground = W(wasInFrontBefore ? 9 : 8);
+        scene.Pass(0, ReconcileMode.Enforce);
+
+        scene.Press(20);
+        scene.Restore.NoteForeground(W(9), scene.At(20.1));
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+        scene.Pass(22);
+
+        Assert.Equal((left, 2), scene.Shown);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void A_press_that_switched_stays_used_while_it_is_held(bool pressedAgain, int left)
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Open(8, Other("Editor"), Left);
+        scene.Open(9, Other("Player"), Left);
+        scene.Foreground = W(8);
+        scene.Pass(0, ReconcileMode.Enforce);
+
+        scene.Press(20);
+        scene.Restore.NoteForeground(W(9), scene.At(20.02));
+        scene.Hold(20.03);
+        scene.Hold(20.06);
+        if (pressedAgain)
+        {
+            scene.Press(21);
+        }
+
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+        scene.Pass(22);
+
+        Assert.Equal((left, 2), scene.Shown);
+    }
+
+    [Fact]
+    public void A_press_held_long_still_switches_when_it_is_released()
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Open(8, Other("Editor"), Left);
+        scene.Open(9, Other("Player"), Left);
+        scene.Foreground = W(8);
+        scene.Pass(0, ReconcileMode.Enforce);
+
+        scene.Press(20);
+        scene.Hold(21.5);
+        scene.Restore.NoteForeground(W(9), scene.At(21.6));
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+        scene.Pass(22);
+
+        Assert.Equal((1, 2), scene.Shown);
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 4)]
+    public void A_press_that_opened_an_app_stays_used_while_it_is_held(bool pressedAgain, int right)
+    {
+        var scene = new Scene([On(3, Chrome("Inbox")), On(4, Other("Editor"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(20);
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Pass(20.02); // Not in front yet.
+        scene.Hold(20.03);
+        scene.Foreground = W(1);
+        scene.Pass(20.05);
+        Assert.Equal((3, 2), scene.Shown);
+
+        scene.Hold(20.06);
+        if (pressedAgain)
+        {
+            scene.Press(21);
+        }
+
+        scene.Open(2, Other("Editor"), Right);
+        scene.Foreground = W(2);
+        scene.Pass(22);
+
+        Assert.Equal((3, right), scene.Shown);
+    }
+
+    [Fact]
+    public void A_window_opened_by_a_press_still_held_was_not_chosen_by_it()
+    {
+        var scene = new Scene([On(1, Chrome("Inbox")), On(3, Chrome("News"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(20);
+        scene.Open(1, Chrome("New Tab"), Left);
+        scene.Pass(20.02);
+        scene.Hold(20.06);
+        scene.Restore.NoteForeground(W(1), scene.At(20.07));
+
+        scene.Rename(1, "News");
+        scene.Pass(21);
+
+        Assert.Equal(3, scene.DesktopOf(1));
     }
 
     [Fact]
@@ -290,8 +467,10 @@ public class LayoutRestoreTests
 
     // ---------------------------------------------------------------- loading windows that show themselves
 
-    [Fact]
-    public void A_restored_window_that_shows_itself_while_loading_is_hidden_again_until_the_user_clicks()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_restored_window_that_shows_itself_while_loading_is_hidden_again_until_the_user_asks(bool broughtForward)
     {
         var scene = new Scene([On(3, Chrome("Inbox"))]);
         scene.Pass(0, ReconcileMode.Enforce);
@@ -302,7 +481,16 @@ public class LayoutRestoreTests
         Assert.Equal([W(1)], scene.Pass(4).Hide);
         Assert.Equal((1, 2), scene.Shown);
 
+        scene.PressInApp(4.5);
+        scene.ShowsItself(1);
+        Assert.Equal([W(1)], scene.Pass(4.6).Hide); // Working in another app asks for nothing.
+
         scene.Press(5);
+        if (broughtForward)
+        {
+            scene.Restore.NoteForeground(W(1), scene.At(5.1)); // The taskbar button a Store app keeps while hidden.
+        }
+
         scene.ShowsItself(1);
         scene.Pass(6);
         Assert.Equal((3, 2), scene.Shown); // Asked for, as any hidden window that shows itself (design §5.4).
@@ -357,7 +545,7 @@ public class LayoutRestoreTests
         switch (click)
         {
             case "on it":
-                scene.Press(2, on: 1);
+                scene.PressInApp(2, on: 1);
                 break;
             case "on its taskbar button":
                 scene.Press(2);
@@ -523,8 +711,23 @@ public class LayoutRestoreTests
 
         public void ShowsItself(int n) => _windows[W(n)] = _windows[W(n)] with { IsVisible = true };
 
-        /// <summary>A click, on a window or somewhere else (the taskbar, the Start menu), or Enter.</summary>
-        public void Press(double seconds, int? on = null) => Restore.NotePress(on is { } n ? W(n) : null, At(seconds));
+        /// <summary>A click on the taskbar.</summary>
+        public void Press(double seconds) => Restore.NotePress(null, TaskbarClick, isHeld: false, At(seconds));
+
+        /// <summary>That click, still held.</summary>
+        public void Hold(double seconds) => Restore.NotePress(null, TaskbarClick, isHeld: true, At(seconds));
+
+        /// <summary>A click or Enter in an app: on one of the windows, or another.</summary>
+        public void PressInApp(double seconds, int? on = null) => Restore.NotePress(on is { } n ? W(n) : null, null, isHeld: false, At(seconds));
+
+        /// <summary>The app followed in one step, without applying it.</summary>
+        public RestoreLaunch? Launch(double seconds) => Restore.Next(
+            [.. _windows.Select(w => new ObservedWindow(w.Key, w.Value.Monitor, w.Value.IsVisible))],
+            w => (_windows[w].Fingerprint, _windows[w].IsAppKnown),
+            Pool,
+            ReconcileMode.FollowActivation,
+            Foreground,
+            At(seconds)).Launch;
 
         /// <summary>One reconcile, as the app does it, with its changes applied to the windows.</summary>
         public PoolChanges Pass(double seconds, ReconcileMode mode = ReconcileMode.FollowActivation)

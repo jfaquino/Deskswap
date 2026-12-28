@@ -70,6 +70,44 @@ public sealed class WindowInspector
         PInvoke.GetCursorPos(out var point) ? ToNint(PInvoke.GetAncestor(PInvoke.WindowFromPoint(point), GET_ANCESTOR_FLAGS.GA_ROOT)) : 0;
 
     /// <summary>
+    /// Reads what a clicked window, or the one Enter went to, is. An owned window (a dialog, a menu) stands for its owner.
+    /// It goes through every top-level window, so call it for a press, not at every reading.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="inFront">The foreground window at that time; 0 if none.</param>
+    /// <param name="hiddenByDeskswap">Windows Deskswap hid: they are still their apps' windows.</param>
+    /// <returns>What it is; <see langword="null"/> if it is gone, Deskswap's own, or the lock screen.</returns>
+    public static PressedWindow? DescribePressed(nint window, nint inFront, IEnumerable<WindowId> hiddenByDeskswap)
+    {
+        ArgumentNullException.ThrowIfNull(hiddenByDeskswap);
+        uint process = AppOf(window);
+        if (process == 0 || process == (uint)Environment.ProcessId)
+        {
+            return null;
+        }
+
+        string? path = ProcessInfo.TryGetImagePath(process);
+        string app = path is null ? "unknown" : Path.GetFileNameWithoutExtension(path);
+        if (app.Equals("LockApp", StringComparison.OrdinalIgnoreCase))
+        {
+            return null; // It looks like a launcher, but only asks for the password.
+        }
+
+        uint shell = ProcessIdOf(ToNint(PInvoke.GetShellWindow()));
+        bool isShell = process == shell || (path is not null && shell != 0
+            && path.Equals(ProcessInfo.TryGetImagePath(shell), StringComparison.OrdinalIgnoreCase)); // File Explorer in a process of its own.
+        return new PressedWindow(
+            app,
+            GetClassName(window),
+            isShell,
+            HasKeyboard: inFront != 0 && AppOf(inFront) == process,
+            HasOrdinaryWindow: hiddenByDeskswap.Any(w => (uint)w.ProcessId == process)
+                || EnumerateTopLevel().Any(w => ProcessIdOf(w) == process && IsVisible(w) && IsOrdinary(w)));
+
+        static uint AppOf(nint window) => ProcessIdOf(RootOwnerOf(window) is var owner and not 0 ? owner : window);
+    }
+
+    /// <summary>
     /// Gets a value indicating whether a window accepts input. A window with a modal dialog open is disabled until the
     /// dialog closes.
     /// </summary>
@@ -369,14 +407,15 @@ public sealed class WindowInspector
 
     private bool IsManageableIgnoringVisibility(nint window)
     {
+        uint processId = ProcessIdOf(window);
+        return processId != 0 && processId != _ownProcessId && IsOrdinary(window);
+    }
+
+    /// <summary>Whether a window, if visible, is one that gets a taskbar button: unowned, titled, not a tool window or the shell's.</summary>
+    private static bool IsOrdinary(nint window)
+    {
         var hwnd = new HWND(window);
         if (PInvoke.GetWindow(hwnd, GET_WINDOW_CMD.GW_OWNER) != HWND.Null)
-        {
-            return false;
-        }
-
-        uint processId = ProcessIdOf(window);
-        if (processId == 0 || processId == _ownProcessId)
         {
             return false;
         }

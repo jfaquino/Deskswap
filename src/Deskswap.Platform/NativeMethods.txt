@@ -191,6 +191,7 @@ SHGetKnownFolderPath
 EVENT_SYSTEM_CAPTUREEND
 GetAncestor
 WindowFromPoint
+GetShellWindow
 FindWindowEx
 MonitorFromWindow
 CoTaskMemFree

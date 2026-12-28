@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Deskswap.Core;
 
 /// <summary>Where a restored window goes (m4-plan §2.1.3). <see cref="DesktopPool.Reconcile"/> applies it.</summary>
@@ -11,7 +13,16 @@ public sealed record RestorePlacement(WindowId Window, RestoreEntry? Entry, Moni
 /// <summary>An app the user just opened, whose windows all went to hidden desktops: its monitor shows the window's desktop.</summary>
 /// <param name="Window">The window the user got.</param>
 /// <param name="Monitor">The monitor it opened on.</param>
-public sealed record RestoreLaunch(WindowId Window, MonitorId Monitor);
+/// <param name="Press">The click or Enter that opened it; <see langword="null"/> after the restore period, which needs none.</param>
+/// <param name="PressedBefore">How long before the window appeared that was.</param>
+public sealed record RestoreLaunch(WindowId Window, MonitorId Monitor, LaunchPress? Press = null, TimeSpan PressedBefore = default)
+{
+    /// <summary>Says why the app counts as opened by the user, for the log.</summary>
+    /// <returns>For example "click in explorer (Shell_TrayWnd) 1.2 s before".</returns>
+    public string DescribeReason() => Press is null
+        ? "in front after the restore period"
+        : string.Create(CultureInfo.InvariantCulture, $"{Press.Describe()} {PressedBefore.TotalSeconds:0.0} s before");
+}
 
 /// <summary>What a restore asks of one <see cref="DesktopPool.Reconcile"/>.</summary>
 /// <param name="Placements">The windows to place.</param>
@@ -29,10 +40,12 @@ public sealed record RestoreStep(IReadOnlyList<RestorePlacement> Placements, Res
 /// <para><b>An app the user just opened</b> (<see cref="RestoreLaunch"/>) would seem to do nothing if all its windows went
 /// to hidden desktops, so the monitor it opened on shows the desktop of the window in front. After the restore period
 /// only the user opens apps, so being in front is enough. During it, Windows and startup apps open windows in front
-/// too, and following those would change what the monitors showed: there the user must have clicked or pressed Enter at
-/// most <see cref="LaunchTime"/> before the window appeared.</para>
+/// too, and following those would change what the monitors showed: there the user must have made a <see cref="LaunchPress"/>, a
+/// click or Enter where apps are opened from, at most <see cref="LaunchTime"/> before the window appeared. A click in an
+/// app the user works in says nothing about the next window. One press opens one app, and one that only brought an open
+/// window to the front opened none. When unsure, the monitor stays: a window can be found on its desktop.</para>
 /// <para><b>Windows that show themselves again</b> while they load aren't followed to their desktop meanwhile
-/// (<see cref="NotToFollow"/>), unless the user opened the app or has clicked since.</para>
+/// (<see cref="NotToFollow"/>), unless the user opened the app, chose the window or made a launch press since.</para>
 /// Times are on any clock that only goes forward, such as the time since boot. Deterministic. Not thread-safe.
 /// </summary>
 public sealed class LayoutRestore
@@ -40,7 +53,13 @@ public sealed class LayoutRestore
     private readonly RestoreMatcher _matcher;
     private readonly Dictionary<WindowId, Opened> _open = [];
     private (WindowId Window, TimeSpan Since)? _launch;
-    private TimeSpan? _lastPress;
+
+    /// <summary>The last press: when it went down, which is its place among the windows, and when it was last seen down.</summary>
+    private (TimeSpan At, TimeSpan LastDown)? _lastPress;
+
+    /// <summary>The last launch press, until it is used: it opened an app, or switched to an open window.</summary>
+    private (LaunchPress Press, TimeSpan At, TimeSpan LastDown)? _launchPress;
+    private WindowId? _lastInFront;
     private bool _started;
     private int? _reported;
 
@@ -93,12 +112,22 @@ public sealed class LayoutRestore
     /// Notes a click or Enter as it happens. Clicking a restored window is the user choosing it: it stays where it is.
     /// </summary>
     /// <param name="clickedOn">The window clicked, if it was a click on one.</param>
+    /// <param name="launch">What it was, if it can open an app; the others leave an earlier one as it is.</param>
+    /// <param name="isHeld">It was noted before and is still down. If it was used meanwhile, it stays used.</param>
     /// <param name="now">The current time.</param>
-    public void NotePress(WindowId? clickedOn, TimeSpan now)
+    public void NotePress(WindowId? clickedOn, LaunchPress? launch, bool isHeld, TimeSpan now)
     {
-        _lastPress = now;
-        if (clickedOn is { } window && _open.ContainsKey(window))
+        _lastPress = (isHeld && _lastPress is { } last ? last.At : now, now);
+        if (launch is not null)
         {
+            _launchPress = !isHeld ? (launch, now, now)
+                : _launchPress is { } unused && unused.Press == launch ? unused with { LastDown = now }
+                : _launchPress;
+        }
+
+        if (clickedOn is { } window && _open.TryGetValue(window, out var opened))
+        {
+            opened.IsChosen = true;
             NoteUserAction(window);
         }
     }
@@ -106,15 +135,30 @@ public sealed class LayoutRestore
     /// <summary>
     /// Notes that a window came to the front. If it was open before a click a moment ago, that click chose it (its taskbar
     /// button). One that opened after the click was opened by it, which says nothing about where it belongs.
+    /// <para>A click that switched to an open window opened no app. The window that was in front before is no such switch:
+    /// Windows gives it the focus back when Start or a launcher closes, just before the new app's window.</para>
     /// </summary>
     /// <param name="window">The window.</param>
     /// <param name="now">The current time.</param>
     public void NoteForeground(WindowId window, TimeSpan now)
     {
-        if (_lastPress is { } press && now - press <= ClickTime && _open.TryGetValue(window, out var opened) && opened.At < press)
+        if (!_open.TryGetValue(window, out var opened))
         {
+            return;
+        }
+
+        if (_lastPress is { } press && now - press.LastDown <= ClickTime && opened.At < press.At)
+        {
+            opened.IsChosen = true;
             NoteUserAction(window);
         }
+
+        if (_launchPress is { } launch && now - launch.LastDown <= ClickTime && opened.At < launch.At && _lastInFront != window)
+        {
+            _launchPress = null;
+        }
+
+        _lastInFront = window;
     }
 
     /// <summary>
@@ -171,8 +215,9 @@ public sealed class LayoutRestore
             if (!_open.TryGetValue(window.Id, out var opened))
             {
                 // Windows open already when Deskswap starts weren't opened just now.
-                bool launched = _started && (now >= PeriodEndsAt || (_lastPress is { } press && now - press <= LaunchTime));
-                _open.Add(window.Id, opened = new Opened(window.Monitor, now, launched));
+                var press = _started && now < PeriodEndsAt && _launchPress is { } p && now - p.At <= LaunchTime ? _launchPress : null;
+                bool launched = _started && (now >= PeriodEndsAt || press is not null);
+                _open.Add(window.Id, opened = new Opened(window.Monitor, now, launched) { Press = press });
             }
 
             opened.IsAppKnown = isAppKnown;
@@ -187,6 +232,11 @@ public sealed class LayoutRestore
         foreach (var closed in _open.Keys.Where(w => !present.Contains(w)).ToList())
         {
             _open.Remove(closed);
+        }
+
+        if (foreground is { } inFront && _open.ContainsKey(inFront))
+        {
+            _lastInFront = inFront; // A window's foreground event may come before the window is known here.
         }
 
         var placements = new List<RestorePlacement>();
@@ -208,7 +258,7 @@ public sealed class LayoutRestore
     /// <param name="now">The current time.</param>
     /// <returns>The windows.</returns>
     public IReadOnlySet<WindowId> NotToFollow(TimeSpan now) =>
-        _open.Where(o => o.Value.Entry is not null && !o.Value.IsLaunched && IsNew(o.Value, now) && !(_lastPress > o.Value.At))
+        _open.Where(o => o.Value is { Entry: not null, IsLaunched: false, IsChosen: false } && IsNew(o.Value, now) && !(_launchPress?.At > o.Value.At))
             .Select(o => o.Key)
             .ToHashSet();
 
@@ -315,7 +365,23 @@ public sealed class LayoutRestore
         }
 
         _launch = null;
-        return new RestoreLaunch(launch.Window, opened.On);
+        if (opened.Press is not { } press)
+        {
+            return new RestoreLaunch(launch.Window, opened.On);
+        }
+
+        // One press opens one app: what else appeared after it was opened by something else.
+        if (_launchPress?.At <= opened.At)
+        {
+            _launchPress = null;
+        }
+
+        foreach (var other in _open.Values.Where(o => o.Press is not null && o != opened))
+        {
+            other.IsLaunched = false;
+        }
+
+        return new RestoreLaunch(launch.Window, opened.On, press.Press, opened.At - press.At);
     }
 
     /// <summary>An open window: where and when it appeared, and the saved window it is.</summary>
@@ -327,6 +393,12 @@ public sealed class LayoutRestore
 
         /// <summary>Whether the user seems to have opened it.</summary>
         public bool IsLaunched { get; set; } = isLaunched;
+
+        /// <summary>The press that opened it, during the restore period.</summary>
+        public (LaunchPress Press, TimeSpan At, TimeSpan LastDown)? Press { get; init; }
+
+        /// <summary>Whether the user clicked it or brought it to the front.</summary>
+        public bool IsChosen { get; set; }
 
         public bool IsAppKnown { get; set; }
 

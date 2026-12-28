@@ -228,16 +228,30 @@ choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so 
     the one the window opened on, it travels there (§3.5), to its saved rectangle if that is on that monitor. A window
     that loses its match goes back to where it opened.
   - **The monitors keep the desktops they show** while windows come back. A window that shows itself again while it loads
-    doesn't switch its monitor (§5.4) for 10 s, unless the user opened it or has clicked or pressed Enter since.
+    doesn't switch its monitor (§5.4) for 10 s, unless the user opened it, clicked it, brought it
+    to the front or has made a launch press (below) since.
   - **An app the user just opened** is followed: if all its windows went to hidden desktops, its monitor switches to the
     desktop of the one in front, or opening it would seem to do nothing. After the restore period, being in front is
-    enough. During it, Windows and startup apps open windows in front too, so the user must also have clicked or
-    pressed Enter in the 10 s before the window appeared. If the app may still open a window that belongs on screen,
+    enough. During it, Windows and startup apps open windows in front too, so the user must also have made a
+    launch press in the 10 s before the window appeared. When unsure, the monitor stays as it is: a window the user can
+    find on its desktop is better than a monitor that changes by itself. If the app may still open a window that belongs on screen,
     the switch waits up to 2 s for it.
+  - **A launch press** is a click, or Enter with the keyboard there, on something apps are opened from (`PressedWindow`):
+    any window of the program that is Windows' shell (taskbar, tray, desktop, File Explorer), or a launcher. Start,
+    Search, PowerToys' launchers and tray apps' menus are known by what they are, not by name: their app has the window
+    in front and no ordinary window (one that gets a taskbar button). An app with one is an app the user works in: a
+    click there doesn't count, so an app opened from a link or from a terminal isn't followed during the period.
+    Overlays and the touch keyboard never take the keyboard, so they don't count; nor does the lock screen.
+    - One press opens one app. A press that brought another open window to the front opened none. It stays used while it
+      is held; only a new press counts again, and a held key's repeats and its release are no new press.
+    - What was pressed before Deskswap started, or is still held then, doesn't count.
+    - A launcher closes as soon as it gets the press, so the window in front one reading earlier counts too.
+    - Still possible: the user opens an app, and an app Windows reopens comes to the front first.
   - **Clicks and Enter** are read every 30 ms, only during the restore period and for 10 s after a window appears. That
     is often enough to see the button down: Windows' "pressed since you last asked" is shared by every app, so another
     one can use it up, and asking only when a window appears missed clicks.
-  - **Log:** one line when a restore starts, or why it isn't needed; one for each window placed; "Restored n of m windows (k by title, j by
+  - **Log:** one line when a restore starts, or why it isn't needed; one for each window placed; why an app was followed
+    ("was just opened (click in explorer (Shell_TrayWnd) 1.2 s before)"); "Restored n of m windows (k by title, j by
     app only)" and the windows not seen when the period ends, or "Restore cut short" if Deskswap exits before.
   - Plan and details: [m4-plan.md](m4-plan.md) §2.1.
 - **Outside these periods, auto-remember is off.** A new Chrome window you open on desktop 1 stays

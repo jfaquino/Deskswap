@@ -26,6 +26,9 @@ internal sealed partial class DeskswapController
     /// <summary>The restore going on, or <see langword="null"/>.</summary>
     private LayoutRestore? _restore;
 
+    /// <summary>Tells which presses can open an app. Created with the first restore.</summary>
+    private PressTracker? _presses;
+
     /// <summary>The time since Windows started: unlike the time of day, nothing corrects it just after a boot.</summary>
     private static TimeSpan Uptime => TimeSpan.FromMilliseconds(Environment.TickCount64);
 
@@ -102,7 +105,7 @@ internal sealed partial class DeskswapController
 
         if (step?.Launch is { } launch)
         {
-            Log.Info($"Restore: {Titles([launch.Window])} was just opened; its monitor follows it to its desktop.");
+            Log.Info($"Restore: {Titles([launch.Window])} was just opened ({launch.DescribeReason()}); its monitor follows it to its desktop.");
         }
 
         var now = Uptime;
@@ -165,7 +168,11 @@ internal sealed partial class DeskswapController
         bool wanted = _restore?.WantsPresses(Uptime) == true;
         if (wanted && !_pressTimer.Enabled)
         {
-            _ = UserInput.ReadPresses(); // What was pressed before now, such as Enter after the password to sign in, opened nothing.
+            // What was pressed before now or is still held, such as Enter after the password to sign in, opened nothing.
+            var (click, enter) = UserInput.ReadPresses();
+            _presses ??= new PressTracker((window, inFront) =>
+                WindowInspector.DescribePressed((nint)window, (nint)inFront, _applier.WindowsToObserve()));
+            _presses.Start(click, enter);
         }
 
         _pressTimer.Enabled = wanted;
@@ -173,14 +180,18 @@ internal sealed partial class DeskswapController
 
     private void OnPressTick()
     {
-        var (clicked, pressedEnter) = UserInput.ReadPresses();
-        if (_restore is null || !(clicked || pressedEnter))
+        if (_restore is null || _presses is null)
         {
             return;
         }
 
-        WindowId? clickedOn = clicked && WindowInspector.TryGetId(WindowInspector.WindowUnderCursor(), out var id) ? id : null;
-        _restore.NotePress(clickedOn, Uptime);
+        var (click, enter) = UserInput.ReadPresses();
+        var now = Uptime;
+        foreach (var press in _presses.Read(click, enter, WindowInspector.WindowUnderCursor(), WindowInspector.ForegroundWindow, now))
+        {
+            WindowId? clickedOn = press.ClickedOn is { } window && WindowInspector.TryGetId((nint)window, out var id) ? id : null;
+            _restore.NotePress(clickedOn, press.Launch, press.IsHeld, now);
+        }
     }
 
     private void NoteForegroundForRestore(nint window)

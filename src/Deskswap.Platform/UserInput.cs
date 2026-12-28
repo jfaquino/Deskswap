@@ -1,3 +1,4 @@
+using Deskswap.Core;
 using Windows.Win32;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 
@@ -21,13 +22,17 @@ public static class UserInput
     /// Windows' "pressed since then" bit is shared by every app that asks, so another one may take a press away, and only
     /// what is down now is certain.
     /// </summary>
-    /// <returns>Whether a mouse button was pressed, and whether Enter was.</returns>
-    public static (bool Clicked, bool PressedEnter) ReadPresses()
+    /// <returns>The mouse buttons, and Enter.</returns>
+    public static (KeyReading Click, KeyReading Enter) ReadPresses()
     {
-        bool left = WasPressed(VIRTUAL_KEY.VK_LBUTTON); // Every key is read, so that no old press is left for the next call.
-        bool right = WasPressed(VIRTUAL_KEY.VK_RBUTTON);
-        return (left || right, WasPressed(VIRTUAL_KEY.VK_RETURN));
+        var left = Read(VIRTUAL_KEY.VK_LBUTTON); // Every key is read, so that no old press is left for the next call.
+        var right = Read(VIRTUAL_KEY.VK_RBUTTON);
+        return (new KeyReading(left.IsDown || right.IsDown, left.WentDown || right.WentDown), Read(VIRTUAL_KEY.VK_RETURN));
     }
 
-    private static bool WasPressed(VIRTUAL_KEY key) => PInvoke.GetAsyncKeyState((int)key) != 0;
+    private static KeyReading Read(VIRTUAL_KEY key)
+    {
+        short state = PInvoke.GetAsyncKeyState((int)key);
+        return new KeyReading(IsDown: state < 0, WentDown: (state & 1) != 0);
+    }
 }
