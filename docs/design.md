@@ -614,6 +614,36 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
   back to its default alone, and the rest of the file applies.
 - New settings keys get defaults. Existing values, including shortcut bindings, are never reset by an upgrade.
   Keys an older version doesn't know are kept when it saves, so going back a version loses nothing.
+- **`settings.json`, schema 1** (camelCase; `DeskswapSettings`, `SettingsJson`):
+
+  ```json
+  {
+    "schemaVersion": 1,
+    "slideAnimation": true,
+    "minimizedWindows": "lastContent",
+    "restoreWindows": true,
+    "restorePeriodSeconds": 120,
+    "shortcuts": [
+      { "command": "toggleOverview", "keys": ["Win+Tab", "Win+Ctrl+Up"] },
+      { "command": "goToDesktop", "argument": 3, "keys": ["Win+Ctrl+3"] }
+    ]
+  }
+  ```
+
+  - `minimizedWindows` is `lastContent` or `appIcon`; `restorePeriodSeconds` is a whole number from 10 to 1800.
+  - Shortcuts are one entry per command (and desktop number) with all its keys; an empty `keys` means unbound. A key
+    is written `Win+Ctrl+Shift+Alt+Key`, modifiers in that order, with key names such as `Left`, `3`, `D`, `F12`,
+    `Tab`, `Num7`, or a virtual-key code (`0xBA`) for a key without a name.
+  - Every bindable command is written, so a new command's keys (or its starting unbound because they were taken) are
+    decided once, at the first start of the version that adds it.
+  - A save merges into the file as it was read: only settings that changed are rewritten, so unknown keys, entries for
+    commands this version doesn't know, and values it couldn't read stay as they were.
+  - The file is read once at startup, before the hooks start (the one file call on the UI thread). Edits by hand while
+    Deskswap runs are read at the next start. Comments and trailing commas are accepted, but a save doesn't keep
+    comments.
+  - Each start that loads a good file also makes it the `.bak`, so the copy used after a corruption is the last one
+    that loaded. A file that can't be read at all (locked, no access) isn't quarantined: Deskswap runs with the
+    defaults and doesn't save over it until the next start.
 - **Start with Windows** isn't stored in a file of Deskswap's: it is the Run value under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (which Windows' Startup apps page can turn off; Deskswap
   shows that, and doesn't override it) or, started as administrator, the scheduled task (§6.4). Settings reads them
@@ -723,8 +753,8 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
   Every switch logs its breakdown: with the slide, at the end of the slide's line; without it, in a "Switch:" line
   ("switch X = fade off + titles + journal + order + hide (n) + move (n, and m after the switch) + show (n) + focus (direct, attached,
   failed, none, or deferred until the windows before it in taskbar order are shown) + forget"). To measure with
-  the slide off before the settings window exists, start Deskswap with the environment variable
-  `DESKSWAP_SLIDE_ANIMATION=off`.
+  the slide off, set `"slideAnimation": false` in `settings.json`, or start Deskswap with the environment variable
+  `DESKSWAP_SLIDE_ANIMATION=off`, which turns it off for that run without changing the file.
 - **The journal costs well under a millisecond, even while the disk is busy** (§8.1). The stalls above came from
   another app writing a lot. `CaptureBench journal-load` reproduces them with a thread writing 2 GB files through the
   file cache (about 0.9 GB/s), and `journal` measures the same writes with the disk idle. 300 runs each, median / max

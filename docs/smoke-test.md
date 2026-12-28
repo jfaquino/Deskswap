@@ -160,7 +160,7 @@ needs to be away for at least 5 minutes.
 |---|---|---|
 | Reboot: layout restores within the restore period | M4 (auto-remember and restore after reboot) | skipped: M4 |
 | Two windows of the same app with different titles restore to their own desktops | M4 (same) | skipped: M4 |
-| Corrupt `settings.json`: backup and defaults; shortcuts not lost on upgrade | M4 (the settings file comes with the settings window; until then Deskswap runs with defaults) | skipped: M4 |
+| Corrupt `settings.json`: backup and defaults; shortcuts not lost on upgrade | M4. The file, its `.bak` and the upgrade merge came with #47: unit tests `BackedUpFileTests.*`, `SettingsJsonTests.*`, `ShortcutBindingsTests.*`. On screen in the M4 run: garbage in `settings.json` → a tray notice and the last good copy; garbage with no `.bak` → the defaults and a notice | skipped: M4 |
 | A shortcut already registered by another app: report the conflict in Settings | M4 (settings window with shortcut editor) | skipped: M4 |
 
 ## Results of the M3 run

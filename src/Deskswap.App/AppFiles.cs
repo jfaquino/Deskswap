@@ -3,9 +3,10 @@ using Deskswap.Platform;
 namespace Deskswap.App;
 
 /// <summary>
-/// Writes the log and <c>layout.json</c> off the UI thread (design §10, §12): a file call can wait hundreds of ms while
-/// another app writes a lot, and on the UI thread that delays the next switch (smoke-test P10). The hidden-window
-/// journal is not written here: it is written through its own mapped view, before the hides (design §8.1).
+/// Writes the log, <c>layout.json</c> and <c>settings.json</c> off the UI thread (design §10, §12): a file call can
+/// wait hundreds of ms while another app writes a lot, and on the UI thread that delays the next switch (smoke-test
+/// P10). The hidden-window journal is not written here: it is written through its own mapped view, before the hides
+/// (design §8.1).
 /// </summary>
 internal static class AppFiles
 {

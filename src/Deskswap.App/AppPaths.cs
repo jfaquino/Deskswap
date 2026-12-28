@@ -10,6 +10,9 @@ internal static class AppPaths
     public static string DataFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductInfo.DataFolderName);
 
+    /// <summary>Gets the user's settings.</summary>
+    public static string Settings => Path.Combine(DataFolder, "settings.json");
+
     /// <summary>Gets the saved desktop layout.</summary>
     public static string Layout => Path.Combine(DataFolder, "layout.json");
 
