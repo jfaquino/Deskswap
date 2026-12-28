@@ -81,7 +81,11 @@ public sealed record Indicator(MonitorId Monitor, int Number, string? Name, Indi
 /// disconnected): the platform then moves it from wherever it actually is, and not at all if it is already there.
 /// </param>
 /// <param name="To">The monitor the window must move to.</param>
-public sealed record WindowRelocation(WindowId Window, MonitorId? From, MonitorId To);
+/// <param name="Bounds">
+/// Where to put it on that monitor (for a minimized or maximized window, where it goes when restored);
+/// <see langword="null"/> to keep its relative position.
+/// </param>
+public sealed record WindowRelocation(WindowId Window, MonitorId? From, MonitorId To, ScreenRect? Bounds = null);
 
 /// <summary>
 /// A request to focus the desktop now shown on a monitor: its top-most window, which (with the stacking order kept)
@@ -143,12 +147,12 @@ internal sealed class ChangeBuilder
         }
     }
 
-    public void Relocate(WindowId window, MonitorId? from, MonitorId to)
+    public void Relocate(WindowId window, MonitorId? from, MonitorId to, ScreenRect? bounds = null)
     {
         if (from != to)
         {
             _relocations.RemoveAll(r => r.Window == window);
-            _relocations.Add(new WindowRelocation(window, from, to));
+            _relocations.Add(new WindowRelocation(window, from, to, bounds));
         }
     }
 

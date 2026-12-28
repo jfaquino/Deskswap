@@ -77,21 +77,34 @@ public sealed partial class DesktopPool
     /// Windows that must not switch desktops even in <see cref="ReconcileMode.FollowActivation"/>, e.g. an app that
     /// keeps showing itself right after being hidden. They are hidden instead.
     /// </param>
+    /// <param name="restore">
+    /// Windows recognized from the layout saved before a reboot (design §5.3): they go to their saved desktop or pin
+    /// rather than where they are.
+    /// </param>
     /// <returns>The changes needed to restore the invariants.</returns>
     public PoolChanges Reconcile(
         IEnumerable<ObservedWindow> observed,
         ReconcileMode mode = ReconcileMode.Enforce,
         WindowId? foreground = null,
-        IReadOnlySet<WindowId>? mayNotActivate = null)
+        IReadOnlySet<WindowId>? mayNotActivate = null,
+        RestoreStep? restore = null)
     {
         ArgumentNullException.ThrowIfNull(observed);
         var changes = new ChangeBuilder();
         var seen = new HashSet<WindowId>();
         var askingForAttention = new List<(ObservedWindow Window, DesktopState Desktop)>();
 
+        var restored = (restore ?? RestoreStep.None).Placements.ToDictionary(p => p.Window);
+
         foreach (var window in observed)
         {
             seen.Add(window.Id);
+            if (restored.TryGetValue(window.Id, out var placement))
+            {
+                Restore(window, placement, changes);
+                continue;
+            }
+
             if (_pinned.Contains(window.Id) || !_shown.TryGetValue(window.Monitor, out var desktopOnMonitor))
             {
                 continue;
@@ -145,6 +158,12 @@ public sealed partial class DesktopPool
         if (askingForAttention.Count > 0)
         {
             Activate(askingForAttention, foreground, changes);
+        }
+
+        if (restore?.Launch is { } launch && _shown.ContainsKey(launch.Monitor)
+            && _windowDesktop.TryGetValue(launch.Window, out var launched) && launched.ShownOn is null)
+        {
+            ShowOn(launch.Monitor, launched, IndicatorKind.Switched, changes, fromActualPosition: true);
         }
 
         foreach (var window in _windowDesktop.Keys.Where(w => !seen.Contains(w)).ToList())
@@ -253,6 +272,48 @@ public sealed partial class DesktopPool
     }
 
     // ---------------------------------------------------------------- internals
+
+    /// <summary>
+    /// Puts a window recognized after a reboot where it was saved (m4-plan §2.1.3): on its desktop, on the monitor that
+    /// shows or last showed it, or pinned on its monitor. One that lost its match goes to the desktop shown where it opened.
+    /// </summary>
+    private void Restore(ObservedWindow window, RestorePlacement placement, ChangeBuilder changes)
+    {
+        var openedOn = _shown.ContainsKey(placement.OpenedOn) ? placement.OpenedOn : window.Monitor;
+        var saved = placement.Entry?.Fingerprint;
+        RemoveWindow(window.Id);
+
+        MonitorId? to;
+        bool isShown = true;
+        if (placement.Entry is { IsPinned: true })
+        {
+            _pinned.Add(window.Id);
+            to = saved?.Monitor is { } pinnedOn && _shown.ContainsKey(pinnedOn) ? pinnedOn : openedOn;
+        }
+        else
+        {
+            var desktop = (placement.Entry?.Desktop is { } id ? _desktops.Find(d => d.Id == id) : null) ?? _shown[openedOn];
+            Assign(window.Id, desktop);
+            isShown = desktop.ShownOn is not null;
+
+            // A hidden desktop's windows are on the monitor that last showed it (see RelocateDesktopWindows).
+            to = desktop.ShownOn ?? (desktop.LastMonitor is { } last && _shown.ContainsKey(last) ? last : null);
+        }
+
+        if (to is { } target)
+        {
+            changes.Relocate(window.Id, window.Monitor, target, saved?.Monitor == target ? saved.Placement?.Bounds : null);
+        }
+
+        if (isShown && !window.IsVisible)
+        {
+            changes.Show(window.Id);
+        }
+        else if (!isShown && window.IsVisible)
+        {
+            changes.Hide(window.Id);
+        }
+    }
 
     private PoolChanges MoveWindowAdjacent(WindowId window, int direction)
     {

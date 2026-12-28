@@ -165,9 +165,6 @@ public sealed record SettingsText
     /// <summary>Gets the restore period's description.</summary>
     public required string RestorePeriodDetail { get; init; }
 
-    /// <summary>Gets the note that the restore settings are saved but not used yet (until issue #53).</summary>
-    public required string RestoreLater { get; init; }
-
     /// <summary>Gets the function that writes a restore period ("2 minutes").</summary>
     public required Func<TimeSpan, string> FormatPeriod { get; init; }
 }

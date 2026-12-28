@@ -168,8 +168,6 @@ internal static class Strings
 
     public static string SettingsRestorePeriodDetail => Get(nameof(SettingsRestorePeriodDetail));
 
-    public static string SettingsRestoreLater => Get(nameof(SettingsRestoreLater));
-
     public static string SettingsDesktops => Get(nameof(SettingsDesktops));
 
     public static string SettingsAllDesktops => Get(nameof(SettingsAllDesktops));

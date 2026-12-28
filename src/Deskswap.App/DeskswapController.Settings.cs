@@ -92,7 +92,7 @@ internal sealed partial class DeskswapController : IDesktopActions
         // A desktop no monitor shows leaves its windows on the monitor that last showed it.
         var last = _pool.GetDesktops().FirstOrDefault(d => d.Id == desktop)?.LastMonitor;
         var target = last is { } id && _layout.TryGet(id, out _) ? id : _layout.Primary.Id;
-        RunPoolOperation(() => _pool.RemoveDesktop(_pool.GetNumber(desktop), target) with { Focus = null });
+        RunPoolOperation(() => RemoveFromPool(desktop, target) with { Focus = null });
     }
 
     /// <inheritdoc/>

@@ -430,7 +430,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
             if (afterSwitch.Contains(relocation) && from is not null && from != to)
             {
                 var owned = movingOwned.Where(o => o.Owner == relocation.Window).Select(o => o.Window).ToList();
-                queued.Add(new QueuedMove(relocation.Window, from, to, layout.Primary, owned));
+                queued.Add(new QueuedMove(relocation.Window, from, to, layout.Primary, owned, relocation.Bounds));
                 _taskbar.Moved(relocation.Window, relocation.To);
                 continue;
             }
@@ -452,7 +452,7 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
 
                 if (from is not null && from != to)
                 {
-                    WindowOperations.Relocate(relocation.Window, from, to, layout.Primary);
+                    WindowOperations.Relocate(relocation.Window, from, to, layout.Primary, relocation.Bounds);
                     cost.Relocated++;
                 }
             }

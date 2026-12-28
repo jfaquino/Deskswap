@@ -38,4 +38,19 @@ public sealed record RestoreSummary(int ByTitle, int ByAppOnly, IReadOnlyList<Re
 
     /// <summary>Gets the number of saved windows that could be recognized at all (those with a fingerprint).</summary>
     public int Total => Restored + NotSeen.Count;
+
+    /// <summary>Writes the log line of a restore.</summary>
+    /// <param name="waitingForMonitor">How many of them are hidden because their monitor isn't connected.</param>
+    /// <returns>"Restored 3 of 4 windows (2 by title, 1 by app only); not seen: Budget - Excel."</returns>
+    public string Describe(int waitingForMonitor)
+    {
+        string line = $"Restored {Restored} of {Total} windows ({ByTitle} by title, {ByAppOnly} by app only)";
+        if (NotSeen.Count > 0)
+        {
+            line += "; not seen: " + string.Join(" | ", NotSeen.Select(e =>
+                !string.IsNullOrEmpty(e.Fingerprint.Title) ? e.Fingerprint.Title : RestoreIdentity.AppId(e.Fingerprint) ?? "?"));
+        }
+
+        return line + (waitingForMonitor > 0 ? $"; {waitingForMonitor} hidden until their monitor is connected" : string.Empty) + ".";
+    }
 }

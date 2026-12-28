@@ -80,6 +80,7 @@ internal sealed partial class DeskswapController : IDisposable
         _applier.ShowsCompleted += (_, result) => _ui?.Post(_ => Guard(() => OnShowsCompleted(result)), null);
         _applier.MovesCompleted += (_, result) => _ui?.Post(_ => Guard(() => OnMovesCompleted(result)), null);
         _pictureTimer.Tick += (_, _) => Guard(TakeActiveWindowPicture);
+        _restoreTimer.Tick += (_, _) => OnRestoreTick();
     }
 
     /// <summary>Raised with a message for the user (shown as a tray notification).</summary>
@@ -122,6 +123,7 @@ internal sealed partial class DeskswapController : IDisposable
         }
 
         Log.Info($"Started with {_layout.Monitors.Count} monitors and {_pool.DesktopCount} desktops.");
+        StartRestore(snapshot);
         RememberShownDesktops();
         Guard(() => Reconcile(ReconcileMode.Enforce));
 
@@ -210,13 +212,14 @@ internal sealed partial class DeskswapController : IDisposable
                 ShortcutCommand.NextDesktop => _pool.GoToNext(target),
                 ShortcutCommand.GoToDesktop => _pool.GoTo(target, action.Argument),
                 ShortcutCommand.AddDesktop => _pool.AddDesktop(target),
-                ShortcutCommand.RemoveDesktop => _pool.RemoveDesktop(_pool.GetShownNumber(target), target),
+                ShortcutCommand.RemoveDesktop => RemoveFromPool(_pool.GetShownDesktop(target), target),
                 ShortcutCommand.MoveWindowToPreviousDesktop => OnFocusedWindow(_pool.MoveWindowToPrevious),
                 ShortcutCommand.MoveWindowToNextDesktop => OnFocusedWindow(_pool.MoveWindowToNext),
                 ShortcutCommand.MoveWindowToDesktop => OnFocusedWindow(w => _pool.MoveWindowTo(w, action.Argument)),
                 ShortcutCommand.TogglePinWindow => TogglePinFocusedWindow(),
                 _ => PoolChanges.None,
             };
+            NoteSwitchedForRestore(changes);
             try
             {
                 Apply(changes, slideFrom: before);
@@ -293,7 +296,9 @@ internal sealed partial class DeskswapController : IDisposable
         _eventTimer.Stop();
         _settleTimer.Stop();
         _pictureTimer.Stop();
+        _restoreTimer.Stop();
         SaveLayoutNow();
+        LogRestoreCutShort();
         int shown = _applier.ShowAll();
         Log.Info($"Exited; showed {shown} hidden windows.");
     }
@@ -306,6 +311,7 @@ internal sealed partial class DeskswapController : IDisposable
         _settleTimer.Dispose();
         _trimTimer.Dispose();
         _pictureTimer.Dispose();
+        _restoreTimer.Dispose();
         _indicators.Dispose();
         _overview?.Dispose();
         _slideAnimator?.Dispose();
@@ -330,7 +336,10 @@ internal sealed partial class DeskswapController : IDisposable
         if (e.Kind == WindowEventKind.Renamed && _knownHandles.Contains(e.Window))
         {
             NoteRenamed(e.Window);
-            return;
+            if (!MayChangeRestore(e.Window))
+            {
+                return;
+            }
         }
 
         if (_sessionEnd.IsSuspended)
@@ -349,6 +358,7 @@ internal sealed partial class DeskswapController : IDisposable
 
         if (e.Kind == WindowEventKind.Foreground)
         {
+            NoteInputForRestore();
             ShowElevatedForegroundTipOnce(e.Window);
             FollowIfBroughtForwardWhileHidden(e.Window);
         }
@@ -526,10 +536,11 @@ internal sealed partial class DeskswapController : IDisposable
         // A window brought to the front through its taskbar button is the user's choice, not an app ping-ponging.
         var blocked = BlockedActivations();
         blocked.RemoveWhere(_applier.IsSummoned);
+        var restore = NextRestoreStep(observed, mode, foreground, blocked);
 
         // Its switch slides like a shortcut's: unlike a window that shows itself, it isn't on screen yet (design §6.2).
         var before = observed.Any(w => _applier.IsSummoned(w.Id)) ? _pool.GetDesktops() : null;
-        var changes = _pool.Reconcile(observed, mode, foreground, blocked);
+        var changes = _pool.Reconcile(observed, mode, foreground, blocked, restore);
         var slideFrom = changes.ActivatedBy is { } summoned && _applier.IsSummoned(summoned) ? before : null;
         if (changes.ActivatedBy is { } activated && !_applier.IsSummoned(activated))
         {
@@ -542,6 +553,7 @@ internal sealed partial class DeskswapController : IDisposable
         }
 
         Apply(changes, slideFrom);
+        FinishRestoreStep(restore);
         LogOwnedChanges(_applier.ReconcileOwned());
         var handles = observed.Select(w => w.Id.Handle).ToHashSet();
         if (changes == PoolChanges.None && (_overviewStale || !handles.SetEquals(_knownHandles)))
@@ -692,14 +704,14 @@ internal sealed partial class DeskswapController : IDisposable
                     : w),
         ];
 
-    private static PoolChanges OnFocusedWindow(Func<WindowId, PoolChanges> operation) =>
-        WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var window) ? operation(window) : PoolChanges.None;
+    private PoolChanges OnFocusedWindow(Func<WindowId, PoolChanges> operation) =>
+        WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var window) ? OnWindow(window, () => operation(window)) : PoolChanges.None;
 
     private PoolChanges TogglePinFocusedWindow()
     {
         nint handle = WindowInspector.ForegroundWindow;
         return WindowInspector.TryGetId(handle, out var window) && _layout.MonitorOf(handle) is { } monitor
-            ? _pool.TogglePin(window, monitor.Id)
+            ? OnWindow(window, () => _pool.TogglePin(window, monitor.Id))
             : PoolChanges.None;
     }
 
