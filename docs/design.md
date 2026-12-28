@@ -189,7 +189,8 @@ choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so 
     `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`, not `ApplicationFrameHost.exe`. A Store frame read before its
     hosted app is there keeps being read until it is, at each save (never in a switch).
   - Classes are saved without the parts that change with every process (WinForms' `.app.0.<hash>_r6_ad1`, WPF's
-    `HwndWrapper[…;<guid>]`, and the addresses in ATL's and MFC's).
+    `HwndWrapper[…;<guid>]`, and the addresses in ATL's and MFC's) or with an update of the app (Qt's version, in
+    Telegram's `Qt51518QWindowIcon`).
   - A window is read when it joins the pool and its title again when it changes (`EVENT_OBJECT_NAMECHANGE`), both at
     the next save rather than as it happens. Its monitor and placement are where Deskswap last saw it on screen
     (§4), so a hidden window keeps where it was.
@@ -205,10 +206,20 @@ choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so 
   when Deskswap starts count as new. A match puts the window back on its saved desktop. Windows without a match use
   rules, then default placement.
   - A Store app's window is matched once its app is known (it is reported a moment after the window appears).
-  - The executable path of an app that updates into a versioned folder (`app-1.2.3\`) still matches.
+    After 2 s without one, only an identical title matches: the frame host's path stands for every Store app.
+  - The executable path of an app that updates into a versioned folder (`app-1.2.3\`) still matches, also when the path
+    is its app id (Slack).
   - Titles settle after a window appears (a browser shows "New Tab" until its page loads), so for a few seconds a
-    match stays provisional: while the app's windows' titles change they may trade entries. Once the user moves,
-    pins or clicks a window, it stays put.
+    match stays provisional (10 s from when the window appeared): while the app's windows' titles change they may trade
+    entries. Once the user moves, pins or clicks a window, it stays put. An exact title doesn't make a match final: "New
+    Tab" may be a saved window's exact title and every new one's.
+  - **Which entry is best** (`RestoreMatcher`): the same title, the same class, the same version's path, then the words in common, in tenths
+    and without those all the app's titles share. Ties go to the entry the window already has, then to the desktops the
+    monitors showed, then by desktop number, with pinned windows last, so identical titles always end the same way.
+  - A window that closes while its app is still matched, untouched by the user, frees its entry (a splash screen, an app
+    that restarts itself).
+  - **A second reboot in the middle:** saved windows that haven't come back stay in the layouts saved meanwhile, until
+    they are matched or expire. Time passes while Deskswap is paused, but they expire only once it resumes.
   - **An app opened later:** within 30 minutes of Deskswap starting, an app's first launch whose windows still have
     unused entries gets its windows matched for 15 seconds from its first window (opening Chrome at minute 5 puts
     its restored windows back on desktops 3 and 4). Later launches of the same app don't.

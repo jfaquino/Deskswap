@@ -198,6 +198,8 @@ public class LayoutSnapshotTests
     [InlineData("ATL:00007FF6A1B2C3D0", "ATL:")]
     [InlineData("Afx:00400000:8:00010003:00000000:00000000", "Afx:")]
     [InlineData("Chrome_WidgetWin_1", "Chrome_WidgetWin_1")]
+    [InlineData("Qt51518QWindowIcon", "QtQWindowIcon")]
+    [InlineData("Qt660QWindowToolSaveBits", "QtQWindowToolSaveBits")]
     [InlineData("Notepad", "Notepad")]
     [InlineData("ApplicationFrameWindow", "ApplicationFrameWindow")]
     [InlineData("CASCADIA_HOSTING_WINDOW_CLASS", "CASCADIA_HOSTING_WINDOW_CLASS")]

@@ -31,7 +31,8 @@ public static partial class WindowClasses
     /// <list type="bullet">
     /// <item>WinForms (<c>WindowsForms10.Window.8.app.0.141b42a_r6_ad1</c>) keeps up to <c>.app</c>;</item>
     /// <item>WPF (<c>HwndWrapper[App.exe;;0f9cbe7e-…]</c>) loses its GUID;</item>
-    /// <item>ATL (<c>ATL:00007FF6A1B2C3D0</c>) and MFC (<c>Afx:00400000:8:…</c>) lose the addresses in them.</item>
+    /// <item>ATL (<c>ATL:00007FF6A1B2C3D0</c>) and MFC (<c>Afx:00400000:8:…</c>) lose the addresses in them;</item>
+    /// <item>Qt (<c>Qt51518QWindowIcon</c>, Telegram's) loses its version, which an update of the app changes.</item>
     /// </list>
     /// Any other class is returned as it is.
     /// </summary>
@@ -48,6 +49,11 @@ public static partial class WindowClasses
         if (Wpf().Match(className) is { Success: true } wpf)
         {
             return wpf.Groups[1].Value + "]";
+        }
+
+        if (Qt().Match(className) is { Success: true } qt)
+        {
+            return "Qt" + qt.Groups[1].Value;
         }
 
         return Atl().IsMatch(className) ? "ATL:"
@@ -70,6 +76,10 @@ public static partial class WindowClasses
     /// <summary><c>Afx:&lt;module&gt;:&lt;style&gt;:&lt;cursor&gt;:&lt;brush&gt;:&lt;icon&gt;</c>, all in hexadecimal.</summary>
     [GeneratedRegex(@"^Afx:[0-9A-Fa-f:]+$", RegexOptions.CultureInvariant)]
     private static partial Regex Mfc();
+
+    /// <summary><c>Qt&lt;version&gt;QWindow&lt;flags&gt;</c>.</summary>
+    [GeneratedRegex(@"^Qt\d+(QWindow.*)$", RegexOptions.CultureInvariant)]
+    private static partial Regex Qt();
 }
 
 /// <summary>
