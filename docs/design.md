@@ -242,7 +242,8 @@ choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so 
     in front and no ordinary window (one that gets a taskbar button). An app with one is an app the user works in: a
     click there doesn't count, so an app opened from a link or from a terminal isn't followed during the period.
     Overlays and the touch keyboard never take the keyboard, so they don't count; nor does the lock screen.
-    - One press opens one app. A press that brought another open window to the front opened none.
+    - One press opens one app. A press that brought another open window to the front opened none. It stays used while it
+      is held; only a new press counts again, and a held key's repeats and its release are no new press.
     - What was pressed before Deskswap started, or is still held then, doesn't count.
     - A launcher closes as soon as it gets the press, so the window in front one reading earlier counts too.
     - Still possible: the user opens an app, and an app Windows reopens comes to the front first.

@@ -190,7 +190,7 @@ internal sealed partial class DeskswapController
         foreach (var press in _presses.Read(click, enter, WindowInspector.WindowUnderCursor(), WindowInspector.ForegroundWindow, now))
         {
             WindowId? clickedOn = press.ClickedOn is { } window && WindowInspector.TryGetId((nint)window, out var id) ? id : null;
-            _restore.NotePress(clickedOn, press.Launch, now);
+            _restore.NotePress(clickedOn, press.Launch, press.IsHeld, now);
         }
     }
 

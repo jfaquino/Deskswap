@@ -53,8 +53,12 @@ public sealed class LayoutRestore
     private readonly RestoreMatcher _matcher;
     private readonly Dictionary<WindowId, Opened> _open = [];
     private (WindowId Window, TimeSpan Since)? _launch;
-    private TimeSpan? _lastPress;
-    private (LaunchPress Press, TimeSpan At)? _launchPress;
+
+    /// <summary>The last press: when it went down, which is its place among the windows, and when it was last seen down.</summary>
+    private (TimeSpan At, TimeSpan LastDown)? _lastPress;
+
+    /// <summary>The last launch press, until it is used: it opened an app, or switched to an open window.</summary>
+    private (LaunchPress Press, TimeSpan At, TimeSpan LastDown)? _launchPress;
     private WindowId? _lastInFront;
     private bool _started;
     private int? _reported;
@@ -109,13 +113,16 @@ public sealed class LayoutRestore
     /// </summary>
     /// <param name="clickedOn">The window clicked, if it was a click on one.</param>
     /// <param name="launch">What it was, if it can open an app; the others leave an earlier one as it is.</param>
+    /// <param name="isHeld">It was noted before and is still down. If it was used meanwhile, it stays used.</param>
     /// <param name="now">The current time.</param>
-    public void NotePress(WindowId? clickedOn, LaunchPress? launch, TimeSpan now)
+    public void NotePress(WindowId? clickedOn, LaunchPress? launch, bool isHeld, TimeSpan now)
     {
-        _lastPress = now;
+        _lastPress = (isHeld && _lastPress is { } last ? last.At : now, now);
         if (launch is not null)
         {
-            _launchPress = (launch, now);
+            _launchPress = !isHeld ? (launch, now, now)
+                : _launchPress is { } unused && unused.Press == launch ? unused with { LastDown = now }
+                : _launchPress;
         }
 
         if (clickedOn is { } window && _open.TryGetValue(window, out var opened))
@@ -140,13 +147,13 @@ public sealed class LayoutRestore
             return;
         }
 
-        if (_lastPress is { } press && now - press <= ClickTime && opened.At < press)
+        if (_lastPress is { } press && now - press.LastDown <= ClickTime && opened.At < press.At)
         {
             opened.IsChosen = true;
             NoteUserAction(window);
         }
 
-        if (_launchPress is { } launch && now - launch.At <= ClickTime && opened.At < launch.At && _lastInFront != window)
+        if (_launchPress is { } launch && now - launch.LastDown <= ClickTime && opened.At < launch.At && _lastInFront != window)
         {
             _launchPress = null;
         }
@@ -388,7 +395,7 @@ public sealed class LayoutRestore
         public bool IsLaunched { get; set; } = isLaunched;
 
         /// <summary>The press that opened it, during the restore period.</summary>
-        public (LaunchPress Press, TimeSpan At)? Press { get; init; }
+        public (LaunchPress Press, TimeSpan At, TimeSpan LastDown)? Press { get; init; }
 
         /// <summary>Whether the user clicked it or brought it to the front.</summary>
         public bool IsChosen { get; set; }

@@ -35,7 +35,8 @@ public sealed record LaunchPress(bool IsEnter, PressedWindow Window)
 /// <summary>A click or Enter, reported when it goes down and at every reading while it is held.</summary>
 /// <param name="ClickedOn">The window clicked; <see langword="null"/> for Enter, or if there is none.</param>
 /// <param name="Launch">What it was, if it can open an app.</param>
-public sealed record Press(long? ClickedOn, LaunchPress? Launch);
+/// <param name="IsHeld">It was reported before and is still down: not another press.</param>
+public sealed record Press(long? ClickedOn, LaunchPress? Launch, bool IsHeld = false);
 
 /// <summary>
 /// Turns readings of the mouse buttons and Enter, a few tens of ms apart, into presses and the windows they went to.
@@ -87,13 +88,15 @@ public sealed class PressTracker(Func<long, long, PressedWindow?> inspect)
 
     private static void Follow(KeyReading key, ref bool wasDown, ref Press? press, Func<Press> read)
     {
-        if (key.IsDown ? !wasDown : key.WentDown)
+        if (wasDown)
         {
-            press = read(); // It went down now, or went down and up again since the last reading.
+            // A held Enter repeats, and Windows may call each repeat "went down": that is no new press, nor is one just
+            // before the release. A key really pressed again within one reading is missed, which is the safe side.
+            press = key.IsDown && press is not null ? press with { IsHeld = true } : null;
         }
-        else if (!key.IsDown)
+        else
         {
-            press = null;
+            press = key.IsDown || key.WentDown ? read() : null; // Down now, or down and up again since the last reading.
         }
 
         wasDown = key.IsDown;

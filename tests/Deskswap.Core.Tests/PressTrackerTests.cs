@@ -76,9 +76,30 @@ public class PressTrackerTests
     {
         var first = Assert.Single(Read(0, click: Down, underCursor: Editor, inFront: Editor));
 
-        Assert.Equal([first], Read(30, click: Held, underCursor: Taskbar, inFront: Editor)); // Dragged over the taskbar.
+        Assert.False(first.IsHeld);
+        Assert.Equal([first with { IsHeld = true }], Read(30, click: Held, underCursor: Taskbar, inFront: Editor)); // Dragged over the taskbar.
         Assert.Empty(Read(60, underCursor: Taskbar, inFront: Editor));
         Assert.NotNull(Assert.Single(Read(90, click: Down, underCursor: Taskbar, inFront: Editor)).Launch);
+    }
+
+    [Fact]
+    public void Repeats_and_the_release_are_not_new_presses()
+    {
+        Assert.False(Assert.Single(Read(0, enter: Down, inFront: Launcher)).IsHeld);
+
+        Assert.True(Assert.Single(Read(30, enter: Down, inFront: Launcher)).IsHeld); // Windows says "went down" again.
+        Assert.Empty(Read(60, enter: Tapped, inFront: Launcher)); // Repeated, then released.
+        Assert.Empty(Read(90, inFront: Launcher));
+        Assert.False(Assert.Single(Read(120, enter: Tapped, inFront: Launcher)).IsHeld);
+        Assert.False(Assert.Single(Read(150, enter: Tapped, inFront: Launcher)).IsHeld); // Two quick taps are two presses.
+    }
+
+    [Fact]
+    public void The_release_of_a_key_held_since_before_it_started_does_not_count()
+    {
+        _tracker.Start(Up, Down);
+
+        Assert.Empty(Read(0, enter: Tapped, inFront: Launcher));
     }
 
     [Fact]

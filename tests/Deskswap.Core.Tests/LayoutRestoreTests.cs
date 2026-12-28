@@ -296,6 +296,97 @@ public class LayoutRestoreTests
         Assert.Equal((left, 2), scene.Shown);
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void A_press_that_switched_stays_used_while_it_is_held(bool pressedAgain, int left)
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Open(8, Other("Editor"), Left);
+        scene.Open(9, Other("Player"), Left);
+        scene.Foreground = W(8);
+        scene.Pass(0, ReconcileMode.Enforce);
+
+        scene.Press(20);
+        scene.Restore.NoteForeground(W(9), scene.At(20.02));
+        scene.Hold(20.03);
+        scene.Hold(20.06);
+        if (pressedAgain)
+        {
+            scene.Press(21);
+        }
+
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+        scene.Pass(22);
+
+        Assert.Equal((left, 2), scene.Shown);
+    }
+
+    [Fact]
+    public void A_press_held_long_still_switches_when_it_is_released()
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Open(8, Other("Editor"), Left);
+        scene.Open(9, Other("Player"), Left);
+        scene.Foreground = W(8);
+        scene.Pass(0, ReconcileMode.Enforce);
+
+        scene.Press(20);
+        scene.Hold(21.5);
+        scene.Restore.NoteForeground(W(9), scene.At(21.6));
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Foreground = W(1);
+        scene.Pass(22);
+
+        Assert.Equal((1, 2), scene.Shown);
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 4)]
+    public void A_press_that_opened_an_app_stays_used_while_it_is_held(bool pressedAgain, int right)
+    {
+        var scene = new Scene([On(3, Chrome("Inbox")), On(4, Other("Editor"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(20);
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Pass(20.02); // Not in front yet.
+        scene.Hold(20.03);
+        scene.Foreground = W(1);
+        scene.Pass(20.05);
+        Assert.Equal((3, 2), scene.Shown);
+
+        scene.Hold(20.06);
+        if (pressedAgain)
+        {
+            scene.Press(21);
+        }
+
+        scene.Open(2, Other("Editor"), Right);
+        scene.Foreground = W(2);
+        scene.Pass(22);
+
+        Assert.Equal((3, right), scene.Shown);
+    }
+
+    [Fact]
+    public void A_window_opened_by_a_press_still_held_was_not_chosen_by_it()
+    {
+        var scene = new Scene([On(1, Chrome("Inbox")), On(3, Chrome("News"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(20);
+        scene.Open(1, Chrome("New Tab"), Left);
+        scene.Pass(20.02);
+        scene.Hold(20.06);
+        scene.Restore.NoteForeground(W(1), scene.At(20.07));
+
+        scene.Rename(1, "News");
+        scene.Pass(21);
+
+        Assert.Equal(3, scene.DesktopOf(1));
+    }
+
     [Fact]
     public void An_app_with_a_window_on_a_shown_desktop_is_not_followed()
     {
@@ -621,10 +712,13 @@ public class LayoutRestoreTests
         public void ShowsItself(int n) => _windows[W(n)] = _windows[W(n)] with { IsVisible = true };
 
         /// <summary>A click on the taskbar.</summary>
-        public void Press(double seconds) => Restore.NotePress(null, TaskbarClick, At(seconds));
+        public void Press(double seconds) => Restore.NotePress(null, TaskbarClick, isHeld: false, At(seconds));
+
+        /// <summary>That click, still held.</summary>
+        public void Hold(double seconds) => Restore.NotePress(null, TaskbarClick, isHeld: true, At(seconds));
 
         /// <summary>A click or Enter in an app: on one of the windows, or another.</summary>
-        public void PressInApp(double seconds, int? on = null) => Restore.NotePress(on is { } n ? W(n) : null, null, At(seconds));
+        public void PressInApp(double seconds, int? on = null) => Restore.NotePress(on is { } n ? W(n) : null, null, isHeld: false, At(seconds));
 
         /// <summary>The app followed in one step, without applying it.</summary>
         public RestoreLaunch? Launch(double seconds) => Restore.Next(
