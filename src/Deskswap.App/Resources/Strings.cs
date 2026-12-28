@@ -102,6 +102,97 @@ internal static class Strings
 
     public static string MonitorNumber(int number) => Format(nameof(MonitorNumber), number);
 
+    public static string MenuSettings => Get(nameof(MenuSettings));
+
+    public static string SettingsTitle => Get(nameof(SettingsTitle));
+
+    public static string SettingsPages => Get(nameof(SettingsPages));
+
+    public static string SettingsGeneral => Get(nameof(SettingsGeneral));
+
+    public static string SettingsShortcuts => Get(nameof(SettingsShortcuts));
+
+    public static string SettingsShortcutsLater => Get(nameof(SettingsShortcutsLater));
+
+    public static string SettingsAbout => Get(nameof(SettingsAbout));
+
+    public static string SettingsTagline => Get(nameof(SettingsTagline));
+
+    public static string SettingsOn => Get(nameof(SettingsOn));
+
+    public static string SettingsOff => Get(nameof(SettingsOff));
+
+    public static string SettingsToggleSwitch => Get(nameof(SettingsToggleSwitch));
+
+    public static string SettingsDesktopsSection => Get(nameof(SettingsDesktopsSection));
+
+    public static string SettingsSlide => Get(nameof(SettingsSlide));
+
+    public static string SettingsSlideDetail => Get(nameof(SettingsSlideDetail));
+
+    public static string SettingsMinimized => Get(nameof(SettingsMinimized));
+
+    public static string SettingsMinimizedDetail => Get(nameof(SettingsMinimizedDetail));
+
+    public static string SettingsMinimizedLastContent => Get(nameof(SettingsMinimizedLastContent));
+
+    public static string SettingsMinimizedAppIcon => Get(nameof(SettingsMinimizedAppIcon));
+
+    public static string SettingsRestartSection => Get(nameof(SettingsRestartSection));
+
+    public static string SettingsRestore => Get(nameof(SettingsRestore));
+
+    public static string SettingsRestoreDetail => Get(nameof(SettingsRestoreDetail));
+
+    public static string SettingsRestorePeriod => Get(nameof(SettingsRestorePeriod));
+
+    public static string SettingsRestorePeriodDetail => Get(nameof(SettingsRestorePeriodDetail));
+
+    public static string SettingsRestoreLater => Get(nameof(SettingsRestoreLater));
+
+    public static string SettingsDesktops => Get(nameof(SettingsDesktops));
+
+    public static string SettingsAllDesktops => Get(nameof(SettingsAllDesktops));
+
+    public static string SettingsMonitorsHint => Get(nameof(SettingsMonitorsHint));
+
+    public static string SettingsOneMonitorHint => Get(nameof(SettingsOneMonitorHint));
+
+    public static string SettingsPausedHint => Get(nameof(SettingsPausedHint));
+
+    public static string SettingsMoveEarlier => Get(nameof(SettingsMoveEarlier));
+
+    public static string SettingsMoveLater => Get(nameof(SettingsMoveLater));
+
+    public static string SettingsManageDesktops => Get(nameof(SettingsManageDesktops));
+
+    public static string SettingsDesktopsNow => Get(nameof(SettingsDesktopsNow));
+
+    public static string SettingsShowDesktop(string name) => Format(nameof(SettingsShowDesktop), name);
+
+    public static string SettingsShowOn(string name) => Format(nameof(SettingsShowOn), name);
+
+    public static string SettingsChooseFor(string name) => Format(nameof(SettingsChooseFor), name);
+
+    public static string SettingsNameOf(int number) => Format(nameof(SettingsNameOf), number);
+
+    public static string SettingsMoreFor(string name) => Format(nameof(SettingsMoreFor), name);
+
+    public static string SettingsNowShowing(string first, string second) => string.Format(CultureInfo.CurrentCulture, Get(nameof(SettingsNowShowing)), first, second);
+
+    public static string SettingsTradedPlaces(string first, string second) => string.Format(CultureInfo.CurrentCulture, Get(nameof(SettingsTradedPlaces)), first, second);
+
+    public static string ShownOn(string monitor) => Format(nameof(OverviewShownOn), monitor);
+
+    public static string WindowCount(int count) =>
+        count == 0 ? Get("SettingsNoWindows") : count == 1 ? Get("SettingsOneWindow") : Format("SettingsWindows", count);
+
+    /// <summary>Writes a period: whole minutes as minutes, anything else in seconds.</summary>
+    public static string Period(TimeSpan period) =>
+        period == TimeSpan.FromMinutes(1) ? Get("SettingsOneMinute")
+        : period.TotalSeconds % 60 == 0 ? Format("SettingsMinutes", (int)period.TotalMinutes)
+        : Format("SettingsSeconds", (int)period.TotalSeconds);
+
     private static string Get(string name) => Manager.GetString(name, CultureInfo.CurrentUICulture) ?? name;
 
     private static string Format(string name, object argument) => string.Format(CultureInfo.CurrentCulture, Get(name), argument);

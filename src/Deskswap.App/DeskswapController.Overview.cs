@@ -56,6 +56,9 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <summary>Raised when the overview opens or finishes closing (the keyboard hook binds Esc while it is open).</summary>
     public event EventHandler? OverviewOpenChanged;
 
+    /// <summary>Raised when desktops or their windows may have changed. Raised within a switch, so handlers must return at once.</summary>
+    public event EventHandler? DesktopsChanged;
+
     /// <summary>Gets or sets the user's preferences.</summary>
     public DeskswapSettings Settings
     {
@@ -360,6 +363,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <param name="changes">The changes just applied, if any: a switch cross-slides the window area (overview-ux.md §7).</param>
     private void RefreshOverview(PoolChanges? changes = null)
     {
+        DesktopsChanged?.Invoke(this, EventArgs.Empty);
         if (!IsOverviewOpen || Overview.IsHeldForZoom)
         {
             return; // Held for a zoom: the state after the switch goes to the zoom itself.
@@ -744,6 +748,11 @@ internal sealed partial class DeskswapController : IOverviewActions
             .ToDictionary(x => x.window, x => x.index);
         foreach (var (window, frame) in frames)
         {
+            if (IsUnderSettings(window, frame))
+            {
+                continue;
+            }
+
             if (IsCovered(window, frame))
             {
                 _coveredImages.Add(window);

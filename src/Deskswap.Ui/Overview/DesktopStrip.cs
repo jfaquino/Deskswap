@@ -1254,58 +1254,12 @@ internal sealed class DesktopStrip : Canvas
         return item;
     }
 
-    /// <summary>A desktop in miniature: its monitor's wallpaper with its windows in their places, bottom-most first.</summary>
+    /// <summary>A desktop in miniature.</summary>
     private Canvas CreatePreview(OverviewDesktop desktop)
     {
         var monitor = _state!.Monitors.FirstOrDefault(m => m.Id == desktop.PreviewMonitor) ?? _monitor!;
         // Drawn at the size the card has when magnified, so it stays sharp when it grows (the viewbox shrinks it at rest).
-        double cardWidth = _fitWidth * _magnification;
-        double cardHeight = _fitHeight * _magnification;
-        var canvas = new Canvas { Width = cardWidth, Height = cardHeight, ClipToBounds = true };
-        var wallpaper = Images.WallpaperView(monitor.Wallpaper, _theme.Backdrop);
-        wallpaper.Width = cardWidth;
-        wallpaper.Height = cardHeight;
-        canvas.Children.Add(wallpaper);
-
-        double scale = cardWidth / Math.Max(1, monitor.Bounds.Width);
-        foreach (var window in desktop.Windows)
-        {
-            var r = window.Bounds;
-            double w = r.Width * scale;
-            double h = r.Height * scale;
-            if (w < 2 || h < 2)
-            {
-                continue;
-            }
-
-            var mini = new Border
-            {
-                Width = w,
-                Height = h,
-                CornerRadius = new CornerRadius(2),
-                BorderBrush = _theme.Stroke,
-                BorderThickness = new Thickness(0.5),
-                Background = _theme.Surface,
-                ClipToBounds = true,
-            };
-            if (window.Image is { } image)
-            {
-                // Fill and crop (from the top left, where title bars are), never stretch: the window may have changed shape
-                // since its picture was taken.
-                var picture = new Image { Source = Images.ToBitmap(image), Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-                RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
-                mini.Child = picture;
-            }
-            else if (Images.FromIcon(window.Icon) is { } icon)
-            {
-                double size = Math.Min(20, Math.Min(w, h) * 0.6);
-                mini.Child = new Image { Source = icon, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            }
-
-            SetLeft(mini, r.Left * scale);
-            SetTop(mini, r.Top * scale);
-            canvas.Children.Add(mini);
-        }
+        var canvas = DesktopMiniature.Draw(desktop, monitor, _theme, _fitWidth * _magnification, _fitHeight * _magnification);
 
         // Drawn once into a bitmap at its full (magnified) size, in device pixels. Without this, every frame a card grows
         // or shrinks re-renders its wallpaper and window pictures at the new scale, resampling each with high-quality

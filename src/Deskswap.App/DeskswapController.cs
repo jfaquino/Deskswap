@@ -45,7 +45,7 @@ internal sealed partial class DeskswapController : IDisposable
     private HashSet<long> _knownHandles = [];
     private bool _displaysSettling;
 
-    /// <summary>A window was minimized, restored or resized while the overview is open; its tile must follow.</summary>
+    /// <summary>A window was minimized, restored or resized; its tile in the overview, and its miniature in the settings window, must follow.</summary>
     private bool _overviewStale;
     private string _lastDisplaySignature = string.Empty;
     private DateTime _holdUntil = DateTime.MinValue;
@@ -343,8 +343,8 @@ internal sealed partial class DeskswapController : IDisposable
             FollowIfBroughtForwardWhileHidden(e.Window);
         }
 
-        // The overview shows each window's state and shape; its tiles follow these.
-        if (IsOverviewOpen && e.Kind is WindowEventKind.MinimizeStarted or WindowEventKind.MinimizeEnded or WindowEventKind.MoveSizeEnded)
+        // The overview and the settings window show each window's state and shape; they follow these.
+        if (e.Kind is WindowEventKind.MinimizeStarted or WindowEventKind.MinimizeEnded or WindowEventKind.MoveSizeEnded)
         {
             _overviewStale = true;
         }
@@ -422,6 +422,8 @@ internal sealed partial class DeskswapController : IDisposable
             {
                 Reconcile(ReconcileMode.Hold);
             }
+
+            DesktopsChanged?.Invoke(this, EventArgs.Empty); // The monitors themselves may be all that changed.
         });
     }
 
@@ -532,9 +534,9 @@ internal sealed partial class DeskswapController : IDisposable
         Apply(changes, slideFrom);
         LogOwnedChanges(_applier.ReconcileOwned());
         var handles = observed.Select(w => w.Id.Handle).ToHashSet();
-        if (IsOverviewOpen && changes == PoolChanges.None && (_overviewStale || !handles.SetEquals(_knownHandles)))
+        if (changes == PoolChanges.None && (_overviewStale || !handles.SetEquals(_knownHandles)))
         {
-            RefreshOverview(); // A window opened, closed, was minimized, restored or resized while the overview is up.
+            RefreshOverview(); // A window opened, closed, was minimized, restored or resized while the overview or the settings window is up.
         }
 
         _overviewStale = false;

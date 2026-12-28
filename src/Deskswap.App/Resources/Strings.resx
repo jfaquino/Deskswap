@@ -23,7 +23,7 @@
   <data name="NotifyLayoutReset" xml:space="preserve"><value>The saved desktop layout was damaged, so Deskswap started fresh. A backup was kept.</value></data>
   <data name="NotifySettingsFromBackup" xml:space="preserve"><value>Your settings file was damaged, so Deskswap went back to its last good copy. The damaged file was kept.</value></data>
   <data name="NotifySettingsReset" xml:space="preserve"><value>Your settings file was damaged and there was no good copy, so Deskswap is using the default settings. The damaged file was kept.</value></data>
-  <data name="NotifySettingsUnreadable" xml:space="preserve"><value>Deskswap couldn't read your settings file, so it is using the default settings until it starts again. Details are in the log.</value></data>
+  <data name="NotifySettingsUnreadable" xml:space="preserve"><value>Deskswap couldn't read your settings file, so it is using the default settings until it starts again. Changes aren't saved until then. Details are in the log.</value></data>
   <data name="NotifyElevated" xml:space="preserve"><value>Some windows belong to apps running as administrator. Windows doesn't let Deskswap hide them, so they stay visible on every desktop.</value></data>
   <data name="ElevatedInFrontTitle" xml:space="preserve"><value>Shortcuts don't work over {0}</value></data>
   <data name="ElevatedInFrontDetail" xml:space="preserve"><value>It runs as administrator, and Windows keeps its keys from other apps.
@@ -49,4 +49,50 @@ To use shortcuts here, choose "Restart as administrator" in Deskswap's tray menu
   <data name="MonitorCenter" xml:space="preserve"><value>Center</value></data>
   <data name="MonitorNumber" xml:space="preserve"><value>Monitor {0}</value></data>
   <data name="AppWindowsThisMonitor" xml:space="preserve"><value>On this monitor</value></data>
+  <data name="MenuSettings" xml:space="preserve"><value>Settings…</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>Deskswap settings</value></data>
+  <data name="SettingsPages" xml:space="preserve"><value>Settings pages</value></data>
+  <data name="SettingsGeneral" xml:space="preserve"><value>General</value></data>
+  <data name="SettingsShortcuts" xml:space="preserve"><value>Shortcuts</value></data>
+  <data name="SettingsShortcutsLater" xml:space="preserve"><value>You will be able to see and change the shortcuts here in a coming version.</value></data>
+  <data name="SettingsAbout" xml:space="preserve"><value>About</value></data>
+  <data name="SettingsTagline" xml:space="preserve"><value>Swap desktops between your monitors.</value></data>
+  <data name="SettingsOn" xml:space="preserve"><value>On</value></data>
+  <data name="SettingsOff" xml:space="preserve"><value>Off</value></data>
+  <data name="SettingsToggleSwitch" xml:space="preserve"><value>toggle switch</value></data>
+  <data name="SettingsDesktopsSection" xml:space="preserve"><value>Desktops</value></data>
+  <data name="SettingsSlide" xml:space="preserve"><value>Slide animation</value></data>
+  <data name="SettingsSlideDetail" xml:space="preserve"><value>A monitor's content slides when a shortcut switches its desktop.</value></data>
+  <data name="SettingsMinimized" xml:space="preserve"><value>Minimized windows in the overview</value></data>
+  <data name="SettingsMinimizedDetail" xml:space="preserve"><value>For their last content, Deskswap keeps small pictures of the windows you use, only in memory.</value></data>
+  <data name="SettingsMinimizedLastContent" xml:space="preserve"><value>Last content</value></data>
+  <data name="SettingsMinimizedAppIcon" xml:space="preserve"><value>App icon</value></data>
+  <data name="SettingsRestartSection" xml:space="preserve"><value>After a restart</value></data>
+  <data name="SettingsRestore" xml:space="preserve"><value>Put windows back on their desktops after a restart</value></data>
+  <data name="SettingsRestoreDetail" xml:space="preserve"><value>Your desktops always come back. This also returns each window to its desktop when its app opens again.</value></data>
+  <data name="SettingsRestorePeriod" xml:space="preserve"><value>How long to put windows back</value></data>
+  <data name="SettingsRestorePeriodDetail" xml:space="preserve"><value>Counted from when Deskswap starts. After that, new windows open on the desktop you are on.</value></data>
+  <data name="SettingsRestoreLater" xml:space="preserve"><value>This version saves these two choices but doesn't put windows back yet. A coming version will.</value></data>
+  <data name="SettingsOneMinute" xml:space="preserve"><value>1 minute</value></data>
+  <data name="SettingsMinutes" xml:space="preserve"><value>{0} minutes</value></data>
+  <data name="SettingsSeconds" xml:space="preserve"><value>{0} seconds</value></data>
+  <data name="SettingsDesktops" xml:space="preserve"><value>Desktops</value></data>
+  <data name="SettingsAllDesktops" xml:space="preserve"><value>All desktops</value></data>
+  <data name="SettingsMonitorsHint" xml:space="preserve"><value>Choose a monitor, then a desktop to show there. Or drag one onto the other.</value></data>
+  <data name="SettingsOneMonitorHint" xml:space="preserve"><value>Choose a desktop to show it.</value></data>
+  <data name="SettingsPausedHint" xml:space="preserve"><value>Deskswap is paused, so every window is visible. Resume it from the tray icon to change desktops.</value></data>
+  <data name="SettingsMoveEarlier" xml:space="preserve"><value>Move earlier</value></data>
+  <data name="SettingsMoveLater" xml:space="preserve"><value>Move later</value></data>
+  <data name="SettingsManageDesktops" xml:space="preserve"><value>Manage desktops</value></data>
+  <data name="SettingsDesktopsNow" xml:space="preserve"><value>On your monitors now</value></data>
+  <data name="SettingsShowDesktop" xml:space="preserve"><value>Show {0}</value></data>
+  <data name="SettingsShowOn" xml:space="preserve"><value>Show on {0}</value></data>
+  <data name="SettingsChooseFor" xml:space="preserve"><value>Now choose a desktop for {0}.</value></data>
+  <data name="SettingsNameOf" xml:space="preserve"><value>Name of desktop {0}</value></data>
+  <data name="SettingsMoreFor" xml:space="preserve"><value>More options for {0}</value></data>
+  <data name="SettingsNowShowing" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="SettingsTradedPlaces" xml:space="preserve"><value>{0} and {1} traded places.</value></data>
+  <data name="SettingsNoWindows" xml:space="preserve"><value>No windows</value></data>
+  <data name="SettingsOneWindow" xml:space="preserve"><value>1 window</value></data>
+  <data name="SettingsWindows" xml:space="preserve"><value>{0} windows</value></data>
 </root>
