@@ -1,5 +1,4 @@
 using System.Globalization;
-using Deskswap.App.Resources;
 using Deskswap.Core;
 using Deskswap.Platform;
 
@@ -14,7 +13,15 @@ internal sealed partial class DeskswapController
     /// <summary>How soon to look again while a restore waits for something no window event announces.</summary>
     private const int RestoreCheckMs = 500;
 
+    /// <summary>
+    /// How often the mouse buttons and Enter are read while a restore needs them (<see cref="LayoutRestore.WantsPresses"/>:
+    /// about two minutes after signing in). A click is held longer than this. Reading them costs microseconds and holds up
+    /// nobody, unlike a mouse hook, which every movement of the mouse would wait for.
+    /// </summary>
+    private const int PressReadMs = 30;
+
     private readonly System.Windows.Forms.Timer _restoreTimer = new() { Interval = RestoreCheckMs };
+    private readonly System.Windows.Forms.Timer _pressTimer = new() { Interval = PressReadMs };
 
     /// <summary>The restore going on, or <see langword="null"/>.</summary>
     private LayoutRestore? _restore;
@@ -44,7 +51,7 @@ internal sealed partial class DeskswapController
             return;
         }
 
-        _ = UserInput.TakePresses(); // What was pressed before now, such as the password to sign in, opened nothing.
+        FollowPresses();
         Log.Info(string.Create(
             CultureInfo.InvariantCulture,
             $"Restore: the layout is from another sign-in; putting {_restore.Total} windows back as their apps open them, for {_settings.RestorePeriod.TotalSeconds:0} s."));
@@ -66,7 +73,6 @@ internal sealed partial class DeskswapController
         }
 
         var now = Uptime;
-        NoteInputForRestore();
 
         // New and renamed windows are read now, not at the next save: what they are decides where they go.
         _fingerprints.Refresh(observed.Select(w => w.Id).ToHashSet());
@@ -113,6 +119,7 @@ internal sealed partial class DeskswapController
         }
 
         _restoreTimer.Enabled = _restore.IsWaiting(now);
+        FollowPresses();
     }
 
     private string DescribePlace(RestorePlacement placement)
@@ -137,6 +144,7 @@ internal sealed partial class DeskswapController
     {
         _restore = null;
         _restoreTimer.Stop();
+        _pressTimer.Stop();
     }
 
     /// <summary>Exiting while windows may still come back: the log says how far the restore got.</summary>
@@ -151,15 +159,36 @@ internal sealed partial class DeskswapController
     /// <summary>Whether a window's new title may change where the restore puts it.</summary>
     private bool MayChangeRestore(nint window) => _restore?.FollowsTitle(window, Uptime) == true;
 
-    private void NoteInputForRestore()
+    /// <summary>Reads clicks and Enter while the restore needs them, and not otherwise.</summary>
+    private void FollowPresses()
     {
-        if (_restore is null)
+        bool wanted = _restore?.WantsPresses(Uptime) == true;
+        if (wanted && !_pressTimer.Enabled)
+        {
+            _ = UserInput.ReadPresses(); // What was pressed before now, such as Enter after the password to sign in, opened nothing.
+        }
+
+        _pressTimer.Enabled = wanted;
+    }
+
+    private void OnPressTick()
+    {
+        var (clicked, pressedEnter) = UserInput.ReadPresses();
+        if (_restore is null || !(clicked || pressedEnter))
         {
             return;
         }
 
-        var (clicked, pressedEnter) = UserInput.TakePresses();
-        _restore.NoteInput(clicked, pressedEnter, WindowInspector.TryGetId(WindowInspector.ForegroundWindow, out var id) ? id : null, Uptime);
+        WindowId? clickedOn = clicked && WindowInspector.TryGetId(WindowInspector.WindowUnderCursor(), out var id) ? id : null;
+        _restore.NotePress(clickedOn, Uptime);
+    }
+
+    private void NoteForegroundForRestore(nint window)
+    {
+        if (_restore is not null && WindowInspector.TryGetId(window, out var id))
+        {
+            _restore.NoteForeground(id, Uptime);
+        }
     }
 
     /// <summary>The user switched desktops: an app they opened before isn't followed any more.</summary>

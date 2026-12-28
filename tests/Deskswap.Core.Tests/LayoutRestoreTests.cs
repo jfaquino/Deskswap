@@ -201,7 +201,7 @@ public class LayoutRestoreTests
     {
         var scene = new Scene([On(3, Chrome("Inbox"))]);
         scene.Pass(0, ReconcileMode.Enforce);
-        scene.Press(pressedAt, enter: followed);
+        scene.Press(pressedAt);
         scene.Open(1, Chrome("Inbox"), Left);
         scene.Foreground = W(1);
 
@@ -340,26 +340,56 @@ public class LayoutRestoreTests
     }
 
     [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 3)]
-    public void A_window_the_user_clicked_stays_but_the_click_that_opened_it_does_not_count(bool clickedAfterwards, int desktop)
+    [InlineData("on it", 1)]
+    [InlineData("on its taskbar button", 1)]
+    [InlineData("somewhere else", 3)]
+    [InlineData("only to open it", 3)]
+    [InlineData("its app brings it to the front", 3)]
+    public void A_window_the_user_clicked_stays_but_the_click_that_opened_it_does_not_count(string click, int desktop)
     {
         var scene = new Scene([On(1, Chrome("Inbox")), On(3, Chrome("News"))]);
         scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(0.9);
         scene.Open(1, Chrome("New Tab"), Left);
-        scene.Foreground = W(1);
-        scene.Press(1);
         scene.Pass(1);
+        scene.Restore.NoteForeground(W(1), scene.At(1.1));
 
-        if (clickedAfterwards)
+        switch (click)
         {
-            scene.Press(2);
+            case "on it":
+                scene.Press(2, on: 1);
+                break;
+            case "on its taskbar button":
+                scene.Press(2);
+                scene.Restore.NoteForeground(W(1), scene.At(2.1));
+                break;
+            case "somewhere else":
+                scene.Press(2);
+                break;
+            case "its app brings it to the front":
+                scene.Restore.NoteForeground(W(1), scene.At(2.1));
+                break;
         }
 
         scene.Rename(1, "News");
         scene.Pass(3);
 
         Assert.Equal(desktop, scene.DesktopOf(1));
+    }
+
+    [Fact]
+    public void Presses_matter_during_the_period_and_while_a_window_is_new()
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+
+        Assert.True(scene.Restore.WantsPresses(scene.At(119)));
+        Assert.False(scene.Restore.WantsPresses(scene.At(120)));
+
+        scene.Open(1, Chrome("Inbox"), Left);
+        scene.Pass(300);
+        Assert.True(scene.Restore.WantsPresses(scene.At(309)));
+        Assert.False(scene.Restore.WantsPresses(scene.At(310)));
     }
 
     [Fact]
@@ -493,13 +523,13 @@ public class LayoutRestoreTests
 
         public void ShowsItself(int n) => _windows[W(n)] = _windows[W(n)] with { IsVisible = true };
 
-        public void Press(double seconds, bool enter = false) => Restore.NoteInput(clicked: !enter, enter, Foreground, At(seconds));
+        /// <summary>A click, on a window or somewhere else (the taskbar, the Start menu), or Enter.</summary>
+        public void Press(double seconds, int? on = null) => Restore.NotePress(on is { } n ? W(n) : null, At(seconds));
 
         /// <summary>One reconcile, as the app does it, with its changes applied to the windows.</summary>
         public PoolChanges Pass(double seconds, ReconcileMode mode = ReconcileMode.FollowActivation)
         {
             var now = At(seconds);
-            Restore.NoteInput(clicked: false, pressedEnter: false, Foreground, now);
             List<ObservedWindow> observed = [.. _windows.Select(w => new ObservedWindow(w.Key, w.Value.Monitor, w.Value.IsVisible))];
             var step = Restore.Next(observed, w => (_windows[w].Fingerprint, _windows[w].IsAppKnown), Pool, mode, Foreground, now);
             var changes = Pool.Reconcile(observed, mode, Foreground, Restore.NotToFollow(now), step);

@@ -41,15 +41,10 @@ public sealed class LayoutRestore
     private readonly Dictionary<WindowId, Opened> _open = [];
     private (WindowId Window, TimeSpan Since)? _launch;
     private TimeSpan? _lastPress;
-    private TimeSpan _inputReadAt;
     private bool _started;
     private int? _reported;
 
-    private LayoutRestore(RestoreMatcher matcher, TimeSpan now)
-    {
-        _matcher = matcher;
-        _inputReadAt = now;
-    }
+    private LayoutRestore(RestoreMatcher matcher) => _matcher = matcher;
 
     /// <summary>Gets how long before a window appears a click or Enter may have opened it.</summary>
     public static TimeSpan LaunchTime { get; } = TimeSpan.FromSeconds(10);
@@ -59,6 +54,9 @@ public sealed class LayoutRestore
     /// on screen: if that one comes, nothing needs to switch.
     /// </summary>
     public static TimeSpan LaunchWait { get; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Gets how soon after a click a window coming to the front was chosen by it.</summary>
+    public static TimeSpan ClickTime { get; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Gets the number of saved windows that can be recognized.</summary>
     public int Total => _matcher.Summarize().Total;
@@ -87,32 +85,45 @@ public sealed class LayoutRestore
             return null;
         }
 
-        var restore = new LayoutRestore(new RestoreMatcher(saved, settings.RestorePeriod, now), now);
+        var restore = new LayoutRestore(new RestoreMatcher(saved, settings.RestorePeriod, now));
         return restore.Total == 0 ? null : restore;
     }
 
     /// <summary>
-    /// Notes what the user pressed since the last call. Call it before each <see cref="Next"/> and when a window comes to
-    /// the front. A click that leaves a window in front that was open already is the user choosing it: it stays where it is.
+    /// Notes a click or Enter as it happens. Clicking a restored window is the user choosing it: it stays where it is.
     /// </summary>
-    /// <param name="clicked">Whether a mouse button was pressed since the last call.</param>
-    /// <param name="pressedEnter">Whether Enter was pressed since the last call.</param>
-    /// <param name="foreground">The window in front, if known.</param>
+    /// <param name="clickedOn">The window clicked, if it was a click on one.</param>
     /// <param name="now">The current time.</param>
-    public void NoteInput(bool clicked, bool pressedEnter, WindowId? foreground, TimeSpan now)
+    public void NotePress(WindowId? clickedOn, TimeSpan now)
     {
-        if (clicked && foreground is { } front && _open.TryGetValue(front, out var opened) && opened.At <= _inputReadAt)
+        _lastPress = now;
+        if (clickedOn is { } window && _open.ContainsKey(window))
         {
-            NoteUserAction(front);
+            NoteUserAction(window);
         }
-
-        if (clicked || pressedEnter)
-        {
-            _lastPress = now;
-        }
-
-        _inputReadAt = now;
     }
+
+    /// <summary>
+    /// Notes that a window came to the front. If it was open before a click a moment ago, that click chose it (its taskbar
+    /// button). One that opened after the click was opened by it, which says nothing about where it belongs.
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <param name="now">The current time.</param>
+    public void NoteForeground(WindowId window, TimeSpan now)
+    {
+        if (_lastPress is { } press && now - press <= ClickTime && _open.TryGetValue(window, out var opened) && opened.At < press)
+        {
+            NoteUserAction(window);
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="NotePress"/> matters now: during the restore period, and while a window is
+    /// new. The app reads the mouse and Enter only then.
+    /// </summary>
+    /// <param name="now">The current time.</param>
+    /// <returns><see langword="true"/> to follow presses.</returns>
+    public bool WantsPresses(TimeSpan now) => now < PeriodEndsAt || _open.Values.Any(o => IsNew(o, now));
 
     /// <summary>Notes that the user moved, pinned or unpinned a window, or chose it: the restore doesn't move it any more.</summary>
     /// <param name="window">The window.</param>

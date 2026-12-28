@@ -17,16 +17,17 @@ public static class UserInput
     }
 
     /// <summary>
-    /// Reads whether the user pressed a mouse button or Enter since the last call, from Windows' "pressed since the last
-    /// time anyone asked" bit. Another app that asks too may take a press away, so it is only good for a hint.
+    /// Reads whether a mouse button or Enter is down, or was pressed since the last call. Call it every few tens of ms:
+    /// Windows' "pressed since then" bit is shared by every app that asks, so another one may take a press away, and only
+    /// what is down now is certain.
     /// </summary>
     /// <returns>Whether a mouse button was pressed, and whether Enter was.</returns>
-    public static (bool Clicked, bool PressedEnter) TakePresses()
+    public static (bool Clicked, bool PressedEnter) ReadPresses()
     {
-        bool left = WasPressed(VIRTUAL_KEY.VK_LBUTTON); // Every bit is read, so that none is left for the next call.
+        bool left = WasPressed(VIRTUAL_KEY.VK_LBUTTON); // Every key is read, so that no old press is left for the next call.
         bool right = WasPressed(VIRTUAL_KEY.VK_RBUTTON);
         return (left || right, WasPressed(VIRTUAL_KEY.VK_RETURN));
     }
 
-    private static bool WasPressed(VIRTUAL_KEY key) => PInvoke.GetAsyncKeyState((int)key) != 0; // Down now, or since then.
+    private static bool WasPressed(VIRTUAL_KEY key) => PInvoke.GetAsyncKeyState((int)key) != 0;
 }

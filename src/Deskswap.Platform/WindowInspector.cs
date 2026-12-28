@@ -64,6 +64,11 @@ public sealed class WindowInspector
     /// <returns><see langword="true"/> if the window has the visible style.</returns>
     public static bool IsVisible(nint window) => PInvoke.IsWindowVisible(new HWND(window));
 
+    /// <summary>Gets the top-level window under the mouse cursor.</summary>
+    /// <returns>The window handle; 0 if there is none.</returns>
+    public static nint WindowUnderCursor() =>
+        PInvoke.GetCursorPos(out var point) ? ToNint(PInvoke.GetAncestor(PInvoke.WindowFromPoint(point), GET_ANCESTOR_FLAGS.GA_ROOT)) : 0;
+
     /// <summary>
     /// Gets a value indicating whether a window accepts input. A window with a modal dialog open is disabled until the
     /// dialog closes.

@@ -81,6 +81,7 @@ internal sealed partial class DeskswapController : IDisposable
         _applier.MovesCompleted += (_, result) => _ui?.Post(_ => Guard(() => OnMovesCompleted(result)), null);
         _pictureTimer.Tick += (_, _) => Guard(TakeActiveWindowPicture);
         _restoreTimer.Tick += (_, _) => OnRestoreTick();
+        _pressTimer.Tick += (_, _) => OnPressTick();
     }
 
     /// <summary>Raised with a message for the user (shown as a tray notification).</summary>
@@ -297,6 +298,7 @@ internal sealed partial class DeskswapController : IDisposable
         _settleTimer.Stop();
         _pictureTimer.Stop();
         _restoreTimer.Stop();
+        _pressTimer.Stop();
         SaveLayoutNow();
         LogRestoreCutShort();
         int shown = _applier.ShowAll();
@@ -312,6 +314,7 @@ internal sealed partial class DeskswapController : IDisposable
         _trimTimer.Dispose();
         _pictureTimer.Dispose();
         _restoreTimer.Dispose();
+        _pressTimer.Dispose();
         _indicators.Dispose();
         _overview?.Dispose();
         _slideAnimator?.Dispose();
@@ -358,7 +361,7 @@ internal sealed partial class DeskswapController : IDisposable
 
         if (e.Kind == WindowEventKind.Foreground)
         {
-            NoteInputForRestore();
+            NoteForegroundForRestore(e.Window);
             ShowElevatedForegroundTipOnce(e.Window);
             FollowIfBroughtForwardWhileHidden(e.Window);
         }
