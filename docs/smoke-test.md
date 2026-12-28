@@ -283,9 +283,9 @@ show the same as the log, `layout.json` and the window state.
 | A2 | S2.19: Explorer ended once, as administrator | **pass** | Explorer was back by itself after 0.6 s, the tray icon after 1.7 s, both overview buttons after 2.0 s. Open question: Calculator, hidden then, lost its taskbar button (issue M4-5) | Agrees for the taskbars and the buttons. The tray icon is in the hidden part of the tray: data only |
 | A2 | Both start settings off | **pass** | No task, no Run value, nothing left in Windows' list of startup apps | Agrees: both switches off |
 
-No errors in the log in any of them, and no blank or undrawn window, stray title bar or error box in any picture.
-Afterwards Deskswap's data was put back, checked by hash. The last picture showed a test Calculator that the script had
-reported as closed (issue M4-5); it was then ended by its process id.
+No errors in the log in any of them, and no blank or undrawn window, stray title bar or error box in any picture
+taken while Deskswap ran. Afterwards Deskswap's data was put back, checked by hash. The last picture showed a test Calculator that the script had
+reported as closed (issue M4-5); it was then ended by its process id, and the frame it left was hidden.
 
 **Not covered:** few of the owner's apps were open, so the restart says little about a full desk. Opening a new window
 after the restore period was not tried.
@@ -408,9 +408,10 @@ Severity: **to check** (seen once; not known to be Deskswap's fault).
 **Expected:** Calculator has its taskbar button and closes normally.
 
 **Actual:** It had no button from the Explorer restart on. Shown again, it was drawn and its processes were alive, but it
-ignored the close message; its process had to be ended. Sticky Notes, which was visible during the restart, was fine.
+ignored the close message and the title bar's close command. Ending its process left an empty window frame, which belongs
+to Windows' host for all Store apps and had to be hidden. Sticky Notes, which was visible during the restart, was fine.
 
-**Not known:** Whether it happens every time, whether the X button works, and whether Windows does the same to a window
+**Not known:** Whether it happens every time, whether a real click on the X works, and whether Windows does the same to a window
 that any other program hides. Deskswap ran as administrator; the same case without that wasn't looked at.
 
 ## Results of the M3 run
