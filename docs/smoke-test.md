@@ -337,9 +337,11 @@ The pictures are private and are not in the repository.
 
 ### Issue drafts from the M4 run
 
-Not filed.
+Filed on 2026-12-28 with the owner's OK, as #73 (M4-1), #74 (M4-2), #75 (M4-3), #76 (M4-4), #77 (M4-5), #78 (M4-6), #79 (M4-7).
 
 #### Issue M4-1: The first switches after a start take more than 50 ms
+
+Filed as #73.
 
 Severity: **fix soon** (§12 asks for under 50 ms; nothing is lost and it passes after a few switches).
 
@@ -363,6 +365,8 @@ it. Four of the 19 later ones with the slide took 50–68 ms; the others 37 ms (
 
 #### Issue M4-2: "Minimized windows: app icon" still shows their last content
 
+Filed as #74.
+
 Severity: **fix soon** (a setting that does nothing for these windows).
 
 **Steps**
@@ -379,6 +383,8 @@ window whenever that has content, and doesn't look at the setting. Only `Picture
 `DeskswapController.Overview.cs` does, and it isn't reached then.
 
 #### Issue M4-3: A cancelled sign-out leaves Deskswap closed
+
+Filed as #75.
 
 Severity: **fix soon** (no window is lost, but Deskswap must be started by hand). Design §8.5 promises the opposite.
 
@@ -406,6 +412,8 @@ millisecond. Deskswap asks to be first, so it has always exited before another a
 
 #### Issue M4-4: A Windows permission prompt can switch a monitor to a hidden Store app's desktop
 
+Filed as #76.
+
 Severity: **to decide** (a surprise, nothing is lost).
 
 **Steps**
@@ -422,6 +430,8 @@ Severity: **to decide** (a surprise, nothing is lost).
 app that shows its own window (design §5.4). Not known: whether other Store apps, `Win+L` or answering No do the same.
 
 #### Issue M4-5: A Store app that is hidden while Explorer restarts may lose its taskbar button
+
+Filed as #77.
 
 Severity: **to check** (seen once; not known to be Deskswap's fault).
 
@@ -440,6 +450,8 @@ to Windows' host for all Store apps and had to be hidden. Sticky Notes, which wa
 that any other program hides. Deskswap ran as administrator; the same case without that wasn't looked at.
 
 #### Issue M4-6: After a start with a monitor missing, desktops shown on that monitor leave their windows behind
+
+Filed as #78.
 
 Severity: **fix soon** (nothing is lost, but the monitor looks empty and the windows change desktop).
 
@@ -462,6 +474,8 @@ changed. A plain `SetWindowPos` by the test script moved another hidden Chrome w
 already running when the monitor went away (M3's S2.12 didn't switch desktops afterwards).
 
 #### Issue M4-7: A window that waited for a missing monitor doesn't come back where it was
+
+Filed as #79.
 
 Severity: **to decide** (cosmetic; measured once).
 
