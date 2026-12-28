@@ -17,6 +17,9 @@ Each item is in one of four buckets:
 | Run | Date | Commit | Machine | Who |
 |---|---|---|---|---|
 | M3 | 2026-12-10 | `505c155` (main), Release | Windows 11 Pro 26300, two 1920×1080 monitors (left `\\.\DISPLAY2`, right `\\.\DISPLAY1`, primary), both pacing about 8.3 ms (no 60 Hz monitor), RTX 4060 Ti, taskbar "combine: always", "show apps on the taskbar where the window is open" | A Claude session drove every on-screen step by script, judged from the log and window state. Owner: started Deskswap, approved the UAC prompt, one real key press (focus check) and one real click (S1.15). |
+| M4, part 1 of 3 | 2026-12-28 | `1c6601a` (main), Release | The same PC and monitors, Windows 11 Pro build 26300, keyboard US-International, taskbar as before, with Deskswap's overview button pinned | A Claude session, by script, judged from the log, the files, UI Automation and window positions. Owner: approved the run and one Explorer restart. Results: [M4 run](#results-of-the-m4-run). |
+| M4, part 2 of 3 | 2026-12-28 | `1c6601a` (main), Release | The same | A Claude session, by script, judged from the same data **and from screenshots of both monitors that it looked at**. Owner: approved and signed in for each sign-out and the restart, answered Windows' permission prompts. Results: [Part 2](#part-2-sign-out-restart-administrator-start). |
+| M4, part 3 of 3 | 2026-12-28 | `1c6601a` (main), Release | The same | As part 2. Owner: unplugged the left monitor's cable and plugged it back in when asked. Results: [Part 3](#part-3-starting-with-a-monitor-missing). |
 
 Result: **pass**, **fail** (with an issue draft below), **partial**, or **skipped** (with the reason).
 
@@ -64,9 +67,13 @@ The M3 run was driven this way, so the steps are repeatable and judged by the lo
 - **Window state:** `IsWindowVisible` together with the DWM cloaked flag, `GetWindowRect`, `MonitorFromWindow`, the
   owner, and the foreground window. Taskbar buttons are read through UI Automation (buttons whose AutomationId starts
   with "Appid: ").
-- **Screenshots** (BitBlt with CAPTUREBLT) **don't show Deskswap's slide, overview or pills**: they are left out of
-  screen captures. A screenshot taken during a slide shows the real desktop under it. That's useful to see what a
-  slide has to wait for, but not what the user saw.
+- **Screenshots** (`CopyFromScreen`) **do show** the settled overview, the desktop indicator, the paused message and the
+  Settings window (seen in the M4 run). Windows of Deskswap's are left out of captures only for moments. A picture of a
+  slide in progress was not tried again: in the M3 run it showed the real desktop under it. Windows' "apps are preventing
+  you from signing out" page and its permission prompts can't be captured, and no program can be started while the
+  first one is up.
+- **A Store app's window** belongs to `ApplicationFrameHost`: `Get-Process CalculatorApp` has no window title even while
+  Calculator is open. Look for the window itself.
 - **Windows PowerShell 5.1** compiles only C# 5 in `Add-Type`: no `=>` members, no `$"..."`, no `out var`.
 
 ## (a) Unit tests
@@ -154,21 +161,336 @@ needs to be away for at least 5 minutes.
 | S2.12 | Monitor unplug (optional): with windows on both monitors' desktops, unplug the right monitor's cable (or Win+P → "PC screen only"), wait 10 s, plug it back (Win+P → "Extend"). | The right monitor's windows don't pile onto the left; they come back on the right with their desktop on reconnect. Log: "Displays are changing …", "Monitors changed: now 1/2". | **fail** | `DisplaySwitch.exe /internal` (turns off the left, non-primary monitor), 10 s, then `/extend`. The 4 left-monitor windows didn't pile onto the right; Deskswap hid them. But after reconnect they came back **minimized**, and restoring them put them on the right monitor. With Deskswap paused, Windows alone brought all 4 back in place, restored. Issue 3. |
 | S2.13 | Dock/undock a laptop (optional; needs a laptop). | Monitor count and names change; desktops follow their monitors. | skipped | No laptop. Monitor count changes: S2.12. |
 | S2.14 | Exit from the tray, copy the log. | "Exited; showed n hidden windows." Every window visible. | pass | With desktop 3 hidden: "Exited; showed 10 hidden windows.", 7 of 7 visible, no Deskswap process left. |
-| S2.15 | Sign out (since M4, #49): draw something in Paint, don't save, and put it on a hidden desktop. Start menu → your account → **Sign out**. When Paint asks to save, cancel (if Windows shows "This app is preventing you from signing out", press **Cancel** there first). | Paint and its "Save?" prompt are visible. After cancelling, the desktops are as before and Paint is hidden again. Log: "Session ending: saved the layout, showed n hidden windows (sign-out).", then "Session end cancelled; resumed." | not run | Added after the M3 run. Simulated on 2026-12-28 by sending the messages to Deskswap's own window (title "Deskswap session end"); never broadcast them. |
+| S2.15 | Sign out (since M4, #49): draw something in Paint, don't save, and put it on a hidden desktop. Start menu → your account → **Sign out**. When Paint asks to save, cancel (if Windows shows "This app is preventing you from signing out", press **Cancel** there first). | Paint and its "Save?" prompt are visible. After cancelling, the desktops are as before and Paint is hidden again. Log: "Session ending: saved the layout, showed n hidden windows (sign-out).", then "Session end cancelled; resumed." | **fail** | 2026-12-28, for real, twice: the hidden windows are shown, but Deskswap exits before the sign-out is cancelled and doesn't come back (issue M4-3). Simulated before that by sending the messages to Deskswap's own window (title "Deskswap session end"); never broadcast them. |
 | S2.16 | Start with Windows (since M4, #51), without signing out. Settings → General → turn on "Start Deskswap with Windows"; look at `Deskswap` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Turn it off for Deskswap in Windows' Settings → Apps → Startup and go back to Deskswap's settings. Turn it on again there, then off in Deskswap. | The value is the quoted path and `--startup`. Off in Windows: General shows it off, says why, and has a button to that page; no restart or reopening needed. Off in Deskswap: the value is gone, and other apps' values are untouched. | **pass** | Added after the M3 run. 2026-12-28, by script, with other apps' entries unchanged. Start Deskswap by WMI: from inside the Claude app it sees a private copy of the registry. Go back to Settings with a real click: a scripted focus change isn't always seen, and the page then catches up within 2 s. |
-| S2.17 | A real sign-in: turn it on, check that the monitors have a desktop to switch to, sign out and back in. | Deskswap runs with its icon in the tray, and shortcuts work. Log: "Started by Windows at sign-in." If Explorer was slow: "Tray icon: … adding it again until it does.", then "on the taskbar at check n". | not run | Together with S2.15. |
-| S2.18 | Start as administrator (since M4, #55), without signing out. Settings → General: turn on "Start as administrator", say **No** to Windows; turn it on again and say **Yes**. Look at the task `Deskswap startup <SID>` and the Run value. Disable the task in Task Scheduler (as administrator) and go back to Settings. Turn it on again, then off. | No: the switch goes back to off, with "Nothing changed". Yes: one question; the task is there, the Run value is gone, both switches are on. Disabled: the switch is off within 2 s and the text says why. Off: no task, and the Run value is back. Log: "Start as administrator: not turned on, the user declined…", "turned on.", "turned off." | not run | The owner has to answer Windows' question. |
-| S2.19 | A real sign-in as administrator: with S2.18's option on, sign out and in. Open Terminal as administrator and press `Win+Ctrl+→` in it. Restart Explorer from Task Manager. | Tray icon there, without "Restart as administrator"; the shortcut works; the desktops are back; Deskswap has normal priority. The icon comes back after Explorer restarts. Log: "Started by Windows at sign-in, as administrator (by the scheduled task)." | not run | A script needs to run as administrator to see Deskswap's windows or send keys then. |
+| S2.17 | A real sign-in: turn it on, check that the monitors have a desktop to switch to, sign out and back in. | Deskswap runs with its icon in the tray, and shortcuts work. Log: "Started by Windows at sign-in." If Explorer was slow: "Tray icon: … adding it again until it does.", then "on the taskbar at check n". | **pass** | 2026-12-28, after a sign-out (O2) and after a restart (B1). The tray icon was found by UI Automation; it is in the hidden part of the tray. After a third start of the PC that part happened to be open, and the picture shows the icon. |
+| S2.18 | Start as administrator (since M4, #55), without signing out. Settings → General: turn on "Start as administrator", say **No** to Windows; turn it on again and say **Yes**. Look at the task `Deskswap startup <SID>` and the Run value. Disable the task in Task Scheduler (as administrator) and go back to Settings. Turn it on again, then off. | No: the switch goes back to off, with "Nothing changed". Yes: one question; the task is there, the Run value is gone, both switches are on. Disabled: the switch is off within 2 s and the text says why. Off: no task, and the Run value is back. Log: "Start as administrator: not turned on, the user declined…", "turned on.", "turned off." | **partial** | 2026-12-28: turned on with **Yes**, and off, pass (A1, A2). Saying No and disabling the task were not repeated; they passed by script at `b3611f0`. The owner has to answer Windows' question. |
+| S2.19 | A real sign-in as administrator: with S2.18's option on, sign out and in. Open Terminal as administrator and press `Win+Ctrl+→` in it. Restart Explorer from Task Manager. | Tray icon there, without "Restart as administrator"; the shortcut works; the desktops are back; Deskswap has normal priority. The icon comes back after Explorer restarts. Log: "Started by Windows at sign-in, as administrator (by the scheduled task)." | **pass** | 2026-12-28 (A1, A2), with Character Map as the administrator window. A script needs to run as administrator to see Deskswap's windows or send keys then. |
 | S2.20 | A standard user opens Settings → General. | No "Start as administrator". | not run | The rule has unit tests (`StartupChoicesTests`). |
 
 ## (d) Later milestones
 
-| § 13 item | Milestone | M3 result |
+These were M4's when the list was made. They ran in the [M4 run](#results-of-the-m4-run).
+
+| § 13 item | How | M3 result | M4 result |
+|---|---|---|---|
+| Reboot: layout restores within the restore period | Restart the PC with the owner's apps on several desktops | skipped: M4 | **pass**: passes after a simulated restart (R1–R7). After the real restart (B1) every window that was opened again went back. A new window after the restore period stays where it opened (C3, without a restart). Few of the owner's apps were open |
+| Two windows of the same app with different titles restore to their own desktops | Three Chrome windows on desktops 3, 4 and 5 | skipped: M4 | **pass**: after a simulated restart (R1, R4), a sign-out (O2), a real restart (B1) and an administrator sign-in (A1) |
+| Corrupt `settings.json`: backup and defaults; shortcuts not lost on upgrade | Garbage in `settings.json` → the last good copy; garbage in its `.bak` too → the defaults. Unit tests: `BackedUpFileTests.*`, `SettingsJsonTests.*`, `ShortcutBindingsTests.*` | skipped: M4 | **pass** (G9–G10). The upgrade merge by unit tests |
+| A shortcut already registered by another app: report the conflict in Settings | A test tool holds `Ctrl+Alt+K`; record it in Settings → Shortcuts | skipped: M4 | **pass** (K3) |
+
+## Results of the M4 run
+
+**M4 can't be closed yet:** three checks fail. All three parts ran on 2026-12-28 at `1c6601a`.
+
+- **Fail:** a cancelled sign-out leaves Deskswap closed (S2.15, issue M4-3).
+- **Fail:** "Minimized windows: app icon" still shows their last content (G2, issue M4-2).
+- **Fail:** started with a monitor missing and that monitor connected later, desktops shown on it leave their windows on the
+  other monitor (C5, issue M4-6).
+- **Missed target:** some switches take over 50 ms, mostly the first after a start (issue M4-1).
+- **To decide:** a Windows permission prompt can make a monitor switch to a hidden Store app's desktop (issue M4-4).
+- **Open question:** a Store app hidden while Explorer restarted lost its taskbar button (seen once, issue M4-5).
+- **To decide:** a window that waited for its monitor comes back on it, but not where it was (C4, issue M4-7).
+- **Not proved:** a monitor that is missing when the PC itself starts.
+- **Skipped:** the check with Telegram on the main taskbar (T1).
+
+Deskswap's data was backed up before and put back after each script, checked by hash. Every window of the owner's was
+where it had been after each script (not compared after the Explorer restart).
+
+### Settings: General and `settings.json` (#47, #50, #51)
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| G1 | Slide animation off | **pass** | No slide logged from the next switch on; 2 slides in the 2 switches before. |
+| G2 | Minimized windows: app icon | **fail** | The choice is saved at once and kept after a start, but in the overview a minimized window still shows its last content, the same as with "Last content" (seen in a picture; issue M4-2). |
+| G3 | Overview button off and on | **pass** | Off: gone from both taskbars in 31 ms, only the owner's pin left. On: back in 47 ms. |
+| G4 | Restore period, and putting windows back off | **pass** for the setting | Saved at once, and the period is grayed out while it is off. A restore with these values was not run. |
+| G5 | Start with Windows on and off | **pass** | The Run value is the quoted path and `--startup`; off removes it. A real sign-in: O2 and B1. |
+| G6 | Start as administrator | see part 2 | A1 and A2 below. At `b3611f0` a script passed 23 of 23 checks without signing out. |
+| G7 | Exit and start with every choice changed | **pass** | The page and the file say the same as before; no slide and no overview button after the start. |
+| G8 | `Esc` closes Settings; opened again from the tray while covered, the same window comes forward | **pass** | |
+| G9 | Garbage in `settings.json` | **pass** | Log: "Settings file was corrupt and was moved to …", "Settings were loaded from the last good copy". The choices and shortcuts are back, the damaged file is kept, and Settings says so on Desktops and General. The tray notice was not checked: Do Not Disturb hides it on this PC. |
+| G10 | Garbage in `settings.json` and its `.bak` | **pass** | Log: "Settings were reset to the defaults: no good copy was left." Settings says so and the default shortcuts work. |
+
+### Shortcut editor (#54)
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| K1 | Change "Next desktop" to `Win+Alt+→` | **pass** | The new one works at once and after an exit and a start; the old one no longer does. |
+| K2 | Refusals: another command's shortcut, a key alone, removing the last pause shortcut | **pass** | Each with its reason, and none of them ran. `Esc` ends the recording and leaves Settings open. |
+| K3 | A shortcut another app holds (`Ctrl+Alt+K`) | **pass** | "Another app uses this shortcut"; pressed, it runs Deskswap's command and not the tool's. |
+| K4 | `Ctrl+Alt+E` for a command, then right Alt+E in a text box | **pass** | Types é (U+00E9) and runs nothing. Left Ctrl+left Alt+E runs the command. Right Alt+E can't be recorded. |
+| K5 | "Reset all" and "Undo reset" | **pass** | The file's shortcuts are the defaults again, letter for letter. |
+| K6 | What Narrator would read | **partial** | By UI Automation: every control that takes the keyboard has a name (General 14, Shortcuts 91, Desktops 26, About 5), such as "Change Win+Ctrl+Right arrow: Next desktop", "Replaces a Windows shortcut". Nobody listened to Narrator itself. |
+| K7 | `Win+L` while recording | skipped | It locks the PC. Unit tests cover it. |
+
+### Restore after a restart, simulated (#49, #52, #53)
+
+The saved layout was given another sign-in's time and other window ids, and Deskswap was started as Windows starts it
+(`--startup`). Test windows: three of Chrome's on desktops 3–5, Calculator on 6, Character Map pinned.
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| R1 | A click and `Enter` in another app, then Chrome comes back by itself | **pass** | Its windows went to desktops 3, 4 and 5; both monitors stayed. |
+| R2 | A click on the taskbar, then Chrome opens | **pass** | The monitor followed: "click in explorer (Shell_TrayWnd) 1.3 s before". |
+| R3 | Calculator opened from Start, `Enter` held for 1 s | **pass** | Followed to desktop 6: "Enter in SearchHost … 0.4 s before". |
+| R4 | Chrome comes back right after R3 | **pass** | Back on its desktops, not followed: one press opens one app. |
+| R5 | Calculator opened from Command Palette | **pass** | Skipped until now. Followed: "Enter in Microsoft.CmdPal.UI … 0.5 s before". |
+| R6 | A shortcut double-clicked in File Explorer | **pass** | Followed: "click in explorer (CabinetWClass) 0.5 s before". |
+| R7 | Paused in the middle of a restore | **pass** | Pausing showed every window; Calculator, opened meanwhile, was left alone. Resumed: all five windows went to their desktops or pin and were hidden again, and the monitors stayed. |
+
+### Taskbar order and the overview button (#68)
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| T1 | Telegram on the main taskbar beside idle pins | **skipped** | It means moving Telegram's window to the main screen, and the owner said no. Only tested on the left taskbar, which has no idle pins. |
+| T2 | The owner's other apps beside the idle pins (File Explorer, Visual Studio Code, To Do): switch away and back once | **pass** | Every button was back in its place. This doesn't stand in for T1: Telegram is the app whose ID can't be read. |
+| T3 | A click opens the overview, a second closes it, the keyboard goes back | **pass** | 3 of 3 on each taskbar, open in 82–128 ms. |
+| T4 | Not in `Alt+Tab` | **pass** | Judged by pixels: 0 rows of its icon, 9 with a test window that has the same icon. |
+| T5 | No helper window seen on any monitor | **pass** | Just started, turned on, overview opened and closed from each taskbar, another desktop, back, paused, and after an Explorer restart. Looked at every few ms: 4,625 and 3,022 looks, 0 sightings. |
+| T6 | Paused, a click on it | **pass** | A message after 48 ms, and no overview. |
+| T7 | One Explorer restart, not as administrator | **pass** | See below. |
+
+**Explorer restart.** The script ended Explorer and waited for it to be gone (114 ms). Windows started it again by
+itself, and the script started none. Both taskbars were back 0.3 s after the end, and the tray icon and both overview
+buttons after 2.1 s. Clicks and switching worked. The taskbars answered every time in the next 8 s, so nothing froze.
+In an earlier script the taskbar froze for about 90 s when a second Explorer was started before the first had closed.
+With Deskswap running and one Explorer at a time it didn't happen, so nothing here points to Deskswap; the cause of that
+freeze isn't proved. Windows itself put the buttons of the left taskbar in another order after the restart.
+
+### Timing against § 12
+
+Key to switch applied, in ms, from the logs that were kept (34 switches by injected keys, 16 starts).
+
+| | Switches | Median | Max | Over 50 ms |
+|---|---|---|---|---|
+| Slide on, after the first switch | 19 | 37 | 68 | **4** (50.4, 51.4, 65.3, 67.7) |
+| Slide off, after the first switch | 4 | 18 | 27 | 0 |
+| The first switch after a start, slide on | 9 | 86 | 113 | **9** |
+| The first switch after a start, slide off | 2 | 62 | 64 | **2** |
+
+The slow first switch is known (52–94 ms before). The scripts started Deskswap often, so most switches here come soon
+after a start. In normal use the share over 50 ms should be smaller, but that wasn't measured.
+
+### Part 2: sign-out, restart, administrator start
+
+Test windows: three of Chrome's on desktops 3-5, Calculator on 6, Character Map pinned. After each sign-in the script
+opened them again and compared everything with what was saved before. "Agrees" means the pictures of both monitors
+show the same as the log, `layout.json` and the window state.
+
+| # | Check | Result | Data | Pictures |
+|---|---|---|---|---|
+| O1 | S2.15: a sign-out that is cancelled, with an unsaved Paint drawing on a hidden desktop | **fail** | Asked at 18:01:25.688. Both hidden windows were visible within 0.4 s, which is right. But Deskswap was told that the session ends in the same 10 ms, and exited. The app that refused was only asked 2.6 s later. After the cancel at 18:02:26 nothing hides the windows again and there is no "Session end cancelled; resumed." | Agrees after the cancel: the drawing is intact and on screen. While Windows waits no picture is possible |
+| O2 | S2.17: sign out and in | **pass** | Layout saved, started by Windows, all 5 test windows and the owner's 2 open ones back on their desktops, both monitors on the same desktops | Agrees, each desktop looked at |
+| B1 | S2.17 and Reboot: a real restart of the PC | **pass** | The boot time changed; 17 of 17: the same as O2. "Restored 7 of 8 windows (7 by title)"; the eighth is an app that wasn't opened | Agrees, each desktop looked at |
+| A1 | S2.18, S2.19: "Start as administrator" on, then sign out and in | **pass** | The task is there and the Run value is gone. "Started by Windows at sign-in, as administrator (by the scheduled task)." Every window is back. The script marked the right monitor's desktop as wrong (6, not 2), but it was on 6 when the user signed out: see issue M4-4 | Agrees: the picture before the sign-out already shows desktop 6 |
+| A2 | S2.19: rights, tray menu, administrator window | **pass** | Both processes at normal priority; no "Restart as administrator"; with an administrator window in front the shortcut works and hides that window with its desktop. That it comes back was not proved here: the script returned to another desktop | Agrees: the menu, and the window there and gone |
+| A2 | S2.19: Explorer ended once, as administrator | **pass** | Explorer was back by itself after 0.6 s, the tray icon after 1.7 s, both overview buttons after 2.0 s. Open question: Calculator, hidden then, lost its taskbar button (issue M4-5) | Agrees for the taskbars and the buttons. The tray icon is in the hidden part of the tray: data only |
+| A2 | Both start settings off | **pass** | No task, no Run value, nothing left in Windows' list of startup apps | Agrees: both switches off |
+
+No errors in the log in any of them, and no blank or undrawn window, stray title bar or error box in any picture
+taken while Deskswap ran. Afterwards Deskswap's data was put back, checked by hash. The last picture showed a test Calculator that the script had
+reported as closed (issue M4-5); it was then ended by its process id, and the frame it left was hidden.
+
+**Not covered:** few of the owner's apps were open, so the restart says little about a full desk. Opening a new window
+after the restore period was only tried in part 3.
+
+**Timing (§ 12)** in O2, B1, A1 and A2, slide on: the first switch after each sign-in took 52, 53 and 62 ms. The other 15
+took 22-35 ms, 28 ms in the middle.
+
+### Part 3: starting with a monitor missing
+
+The plan was to unplug the left monitor while the PC was off. At that start both monitors were connected, so it tested
+nothing, and the owner chose to go on without another shutdown. Instead the layout was saved with both monitors and given
+another sign-in's time, Deskswap was exited, the test windows were closed and the left monitor's cable was pulled. Then
+Deskswap was started as Windows starts it, with a restore period of 30 s. The left monitor showed desktop 1 and the
+right one desktop 2.
+
+| # | Check | Result | Data | Pictures |
+|---|---|---|---|---|
+| C1 | Started with one monitor | **pass** | "Started with 1 monitors and 6 desktops", every test window on its desktop, the right monitor still on desktop 2, tray icon there. Desktop 1's three windows wait hidden, and the log says so: "3 hidden until their monitor is connected" | Agrees: nothing of desktop 1 piles up on the right monitor |
+| C2 | Overview and switching with one monitor | **pass** | Desktop 3 and back | Agrees: the overview lists all 6 desktops |
+| C3 | A new window after the restore period | **pass** | Stays on desktop 2, where it opened | Agrees |
+| C4 | The left monitor plugged back in | **partial** | Each monitor shows its desktop again and the overview button is on both taskbars. The test window is back on the left monitor, but at its left edge: 420 px from where it was (issue M4-7) | Agrees |
+| C5 | After that, another desktop shown on the left monitor | **fail** | Its window stays on the right monitor and is then taken as moved there by the user (issue M4-6) | Agrees: the left monitor is empty, the window is on the right one |
+| - | Touchpad gestures | skipped | This PC has no touchpad | - |
+
+The owner's Telegram was still minimized after the monitor came back. Windows minimizes windows when their monitor is
+unplugged, and Deskswap wasn't running then, so this says nothing about Deskswap.
+
+**Compared for C5**, with the left monitor turned off by `DisplaySwitch.exe` and each window's position read every few ms:
+
+| | Desktop 4's window | Desktop 5's window |
 |---|---|---|
-| Reboot: layout restores within the restore period | M4 (auto-remember and restore after reboot) | skipped: M4 |
-| Two windows of the same app with different titles restore to their own desktops | M4 (same) | skipped: M4 |
-| Corrupt `settings.json`: backup and defaults; shortcuts not lost on upgrade | M4. The file, its `.bak` and the upgrade merge came with #47: unit tests `BackedUpFileTests.*`, `SettingsJsonTests.*`, `ShortcutBindingsTests.*`. On screen in the M4 run: garbage in `settings.json` → a tray notice and the last good copy; garbage with no `.bak` → the defaults and a notice | skipped: M4 |
-| A shortcut already registered by another app: report the conflict in Settings | M4 (settings window with shortcut editor, #54). On screen in the M4 run: with a test tool holding `Ctrl+Alt+K`, record it in Settings → Shortcuts → "Another app uses this shortcut", and the shortcut runs Deskswap's command, not the tool's | skipped: M4 |
+| Both monitors connected all the time | moves to the left monitor | moves to the left monitor |
+| Deskswap started without the left monitor, which then came back | never moves | never moves |
+
+### What each result rests on
+
+| Evidence | Checks |
+|---|---|
+| Data and pictures | G2 (fails), G9, T3, T5, T6 (part 1's checks, repeated with pictures), O2, B1, A1, A2 as said above, O1 after the cancel, and C1-C5 |
+| Data only | Every other check of part 1; O1 while Windows waits; the tray icon |
+| Not proved | Narrator's speech (K6), the tray notice for a damaged file (G9), an administrator window coming back with its desktop (A2; passed at `b3611f0`), and a monitor missing when the PC itself starts |
+
+The pictures are private and are not in the repository.
+
+### Issue drafts from the M4 run
+
+Filed on 2026-12-28 with the owner's OK, as #73 (M4-1), #74 (M4-2), #75 (M4-3), #76 (M4-4), #77 (M4-5), #78 (M4-6), #79 (M4-7).
+
+#### Issue M4-1: The first switches after a start take more than 50 ms
+
+Filed as #73.
+
+Severity: **fix soon** (§12 asks for under 50 ms; nothing is lost and it passes after a few switches).
+
+**Steps**
+
+1. Exit Deskswap and start it.
+2. Press `Win+Ctrl+→`, then `Win+Ctrl+←`, on a monitor whose desktop has windows. Read the "ms after the key" values in the log.
+
+**Expected:** Under 50 ms from the key to the switch, the first time too.
+
+**Actual:** The first switch after a start took 60–113 ms with the slide (9 of 9 over 50 ms) and 59 and 64 ms without
+it. Four of the 19 later ones with the slide took 50–68 ms; the others 37 ms (median).
+
+**Where the time went** (the breakdown in the same log lines):
+
+- The first switch: the pictures took 21–42 ms, against about 20 ms later on, and the rest of the preparation was slower too.
+- The four later ones: showing the windows took 23–42 ms for 3–7 windows. These were the first times those windows came
+  back after the start. Windows that had come back once already took 2–6 ms.
+
+**Not known:** Why showing a window is slow the first time.
+
+#### Issue M4-2: "Minimized windows: app icon" still shows their last content
+
+Filed as #74.
+
+Severity: **fix soon** (a setting that does nothing for these windows).
+
+**Steps**
+
+1. Settings → General → "Minimized windows in the overview": choose the app icon.
+2. Minimize a window on a desktop that is shown (Character Map in the test) and open the overview.
+
+**Expected:** The window is shown with its icon (`overview-ux.md`).
+
+**Actual:** It is shown with its last content, exactly as with "Last content". The log says "4 windows, 4 live".
+
+**Cause (from the code, not tested with a fix):** `MonitorOverview.CreateThumbnail` uses Windows' live preview for a minimized
+window whenever that has content, and doesn't look at the setting. Only `PictureFor` in
+`DeskswapController.Overview.cs` does, and it isn't reached then.
+
+#### Issue M4-3: A cancelled sign-out leaves Deskswap closed
+
+Filed as #75.
+
+Severity: **fix soon** (no window is lost, but Deskswap must be started by hand). Design §8.5 promises the opposite.
+
+**Steps**
+
+1. Draw something in Paint, don't save, and move it to a hidden desktop.
+2. Sign out. When Windows says that an app is preventing it, cancel.
+
+**Expected:** The hidden windows are shown while Windows waits; after the cancel they are hidden again and Deskswap goes on.
+
+**Actual:** They are shown, but Deskswap exits at once. After the cancel it isn't running and everything stays on
+screen. 2 of 2 sign-outs that an app refused.
+
+```
+18:01:26.001 Session ending: saved the layout, showed 2 hidden windows (sign-out).
+18:01:26.011 Session ended (sign-out); exiting.
+18:01:28.625 (the test app that refuses is asked)
+18:02:26.096 (cancelled)
+```
+
+**Cause:** Windows doesn't wait for every app's answer before it says that the session ends. It sends each app
+`WM_ENDSESSION` with `TRUE` right after that app says yes, and only then asks the next one. A test window that said yes got it in the same
+millisecond. Deskswap asks to be first, so it has always exited before another app can refuse. The simulated test sent
+`FALSE` after the question, which Windows didn't do here.
+
+#### Issue M4-4: A Windows permission prompt can switch a monitor to a hidden Store app's desktop
+
+Filed as #76.
+
+Severity: **to decide** (a surprise, nothing is lost).
+
+**Steps**
+
+1. Put Calculator on a desktop that isn't shown.
+2. Do something that makes Windows ask for permission, and answer Yes.
+
+**Expected:** The monitors stay on their desktops.
+
+**Actual:** The monitor switches to Calculator's desktop. 2 of 2 prompts. The log only says "Taskbar order: to the end
+(shown by its app): Calculator.", with no reason for the switch.
+
+**Likely cause (not proved):** Windows shows the app's window again when the prompt closes, and Deskswap takes it for an
+app that shows its own window (design §5.4). Not known: whether other Store apps, `Win+L` or answering No do the same.
+
+#### Issue M4-5: A Store app that is hidden while Explorer restarts may lose its taskbar button
+
+Filed as #77.
+
+Severity: **to check** (seen once; not known to be Deskswap's fault).
+
+**Steps**
+
+1. Put Calculator on a desktop that isn't shown, and leave Sticky Notes on one that is.
+2. Restart Explorer. Then exit Deskswap, which shows every window.
+
+**Expected:** Calculator has its taskbar button and closes normally.
+
+**Actual:** It had no button from the Explorer restart on. Shown again, it was drawn and its processes were alive, but it
+ignored the close message and the title bar's close command. Ending its process left an empty window frame, which belongs
+to Windows' host for all Store apps and had to be hidden. Sticky Notes, which was visible during the restart, was fine.
+
+**Not known:** Whether it happens every time, whether a real click on the X works, and whether Windows does the same to a window
+that any other program hides. Deskswap ran as administrator; the same case without that wasn't looked at.
+
+#### Issue M4-6: After a start with a monitor missing, desktops shown on that monitor leave their windows behind
+
+Filed as #78.
+
+Severity: **fix soon** (nothing is lost, but the monitor looks empty and the windows change desktop).
+
+**Steps**
+
+1. With two monitors, have a Chrome window on desktop 4, last shown on the right monitor. Exit Deskswap.
+2. Unplug the left monitor (or `DisplaySwitch.exe /internal`) and start Deskswap.
+3. Connect the left monitor again and wait until its desktop is back.
+4. With the pointer on the left monitor, press `Win+Ctrl+4`.
+
+**Expected:** Desktop 4 and its window are on the left monitor (design §3.5).
+
+**Actual:** The left monitor is empty and the window appears on the right one, where it was. Deskswap then takes it for a window the user moved
+there: it joins desktop 2. 3 of 3 windows in two runs; 0 of 2 when the monitor had been connected all the time.
+
+**What is known:** The log counts one moved window for that switch ("move 2.5 (1)"), but the window's position never
+changed. A plain `SetWindowPos` by the test script moved another hidden Chrome window to the left monitor in the same session.
+
+**Not known:** The cause; whether other apps than Chrome are affected; whether it also happens when Deskswap was
+already running when the monitor went away (M3's S2.12 didn't switch desktops afterwards).
+
+#### Issue M4-7: A window that waited for a missing monitor doesn't come back where it was
+
+Filed as #79.
+
+Severity: **to decide** (cosmetic; measured once).
+
+**Steps**
+
+1. Have a window in the middle of the left monitor (its left edge at -1500). Exit Deskswap and unplug that monitor.
+2. Start Deskswap, open the app again and plug the monitor back in after the restore period.
+
+**Expected:** The saved position, since it is the same monitor as saved (`m4-plan.md` §2.1.3).
+
+**Actual:** The right monitor and size, but at the left edge (-1920).
+
+**Likely cause (from the code, not proved):** The app opened the window on the only monitor there was. When the other one came back,
+Deskswap moved it from there, keeping its relative position. The saved position is used only when a window is
+restored to a monitor that is connected.
 
 ## Results of the M3 run
 
