@@ -18,6 +18,7 @@ public sealed class SettingsHost : IDisposable
     private readonly Action<DeskswapSettings> _update;
     private readonly IDesktopActions _desktops;
     private readonly IStartWithWindows _startup;
+    private readonly IShortcutKeys _keys;
     private readonly BitmapSource? _icon;
     private SettingsWindow? _window;
 
@@ -27,14 +28,16 @@ public sealed class SettingsHost : IDisposable
     /// <param name="update">Applies and saves changed settings; called on every change.</param>
     /// <param name="desktops">What the Desktops page shows and does.</param>
     /// <param name="startup">Turns starting with Windows on and off.</param>
+    /// <param name="keys">Records shortcuts.</param>
     /// <param name="icon">The window's icon (an <c>HICON</c>, copied), or 0.</param>
-    public SettingsHost(SettingsText text, Func<DeskswapSettings> current, Action<DeskswapSettings> update, IDesktopActions desktops, IStartWithWindows startup, nint icon)
+    public SettingsHost(SettingsText text, Func<DeskswapSettings> current, Action<DeskswapSettings> update, IDesktopActions desktops, IStartWithWindows startup, IShortcutKeys keys, nint icon)
     {
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _current = current ?? throw new ArgumentNullException(nameof(current));
         _update = update ?? throw new ArgumentNullException(nameof(update));
         _desktops = desktops ?? throw new ArgumentNullException(nameof(desktops));
         _startup = startup ?? throw new ArgumentNullException(nameof(startup));
+        _keys = keys ?? throw new ArgumentNullException(nameof(keys));
         if (icon != 0)
         {
             _icon = Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
@@ -62,7 +65,7 @@ public sealed class SettingsHost : IDisposable
         }
 
         long asked = Stopwatch.GetTimestamp();
-        _window = new SettingsWindow(_text, _current, _update, _desktops, _startup, notice, Theme.Current()) { Icon = _icon };
+        _window = new SettingsWindow(_text, _current, _update, _desktops, _startup, _keys, notice, Theme.Current()) { Icon = _icon };
         _window.Closed += (_, _) => _window = null;
         _window.ContentRendered += (_, _) => Measured?.Invoke(
             this,

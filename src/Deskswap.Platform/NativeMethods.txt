@@ -60,6 +60,9 @@ GetModuleHandle
 GetMessage
 PostThreadMessage
 SendInput
+RegisterHotKey
+UnregisterHotKey
+MapVirtualKey
 WM_KEYDOWN
 WM_KEYUP
 WM_SYSKEYDOWN

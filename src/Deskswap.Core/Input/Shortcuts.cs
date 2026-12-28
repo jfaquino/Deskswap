@@ -255,7 +255,8 @@ public sealed class ShortcutMap
 /// <param name="SuppressStartMenu">
 /// Whether to inject a harmless key now, so that releasing the Windows key later doesn't open the Start menu.
 /// </param>
-public readonly record struct KeyDecision(bool Swallow, ShortcutAction? Action, bool SuppressStartMenu)
+/// <param name="Recorded">The chord that was pressed, if it was for the shortcut editor instead.</param>
+public readonly record struct KeyDecision(bool Swallow, ShortcutAction? Action, bool SuppressStartMenu, KeyChord? Recorded = null)
 {
     /// <summary>Gets a decision that lets the event through untouched.</summary>
     public static KeyDecision PassThrough { get; }
@@ -270,6 +271,7 @@ public sealed class ShortcutMatcher(ShortcutMap map)
 {
     private readonly HashSet<int> _heldModifierKeys = [];
     private readonly HashSet<int> _swallowedKeys = [];
+    private readonly HashSet<int> _recordedKeys = [];
 
     /// <summary>Gets or sets the bindings to match.</summary>
     public ShortcutMap Map { get; set; } = map ?? throw new ArgumentNullException(nameof(map));
@@ -296,8 +298,13 @@ public sealed class ShortcutMatcher(ShortcutMap map)
     /// The modifiers actually held according to the keyboard, if known. Preferred over the tracked state, which can
     /// go stale when key releases are missed (lock screen, UAC prompts, other hooks).
     /// </param>
+    /// <param name="recording">
+    /// Whether the shortcut editor is waiting for a chord. One with Win, Ctrl or Alt then goes to it
+    /// (<see cref="KeyDecision.Recorded"/>) and nowhere else, so neither Deskswap, Windows nor another app acts on it. The
+    /// pause toggle still works. Other keys pass, for the editor's window to handle: Esc, Tab, or a key alone.
+    /// </param>
     /// <returns>What to do with the event.</returns>
-    public KeyDecision OnKey(int virtualKey, bool isDown, KeyModifiers? physicalModifiers = null)
+    public KeyDecision OnKey(int virtualKey, bool isDown, KeyModifiers? physicalModifiers = null, bool recording = false)
     {
         if (VirtualKeys.ModifierOf(virtualKey) != KeyModifiers.None)
         {
@@ -308,11 +315,31 @@ public sealed class ShortcutMatcher(ShortcutMap map)
         if (!isDown)
         {
             // Swallow the release of a key whose press we swallowed, so apps never see half a keystroke.
+            _recordedKeys.Remove(virtualKey);
             return _swallowedKeys.Remove(virtualKey) ? new KeyDecision(true, null, false) : KeyDecision.PassThrough;
         }
 
         var held = physicalModifiers ?? HeldModifiers;
+        if (_recordedKeys.Contains(virtualKey) && held != KeyModifiers.None)
+        {
+            // Still held after it was recorded: whatever the chord does now, or does in Windows, waits for a new press.
+            return new KeyDecision(true, null, false);
+        }
+
         bool bound = Map.TryGetAction(new KeyChord(held, virtualKey), out var action);
+        if (recording && !(bound && action.Command == ShortcutCommand.TogglePause))
+        {
+            if ((held & ~KeyModifiers.Shift) == KeyModifiers.None)
+            {
+                return KeyDecision.PassThrough;
+            }
+
+            _recordedKeys.Add(virtualKey);
+            _swallowedKeys.Add(virtualKey);
+
+            // Alt released with no other key seen in between opens a window's menu, as Win does Start.
+            return new KeyDecision(true, null, (held & (KeyModifiers.Win | KeyModifiers.Alt)) != KeyModifiers.None, new KeyChord(held, virtualKey));
+        }
 
         if (_swallowedKeys.Contains(virtualKey))
         {
@@ -356,6 +383,7 @@ public sealed class ShortcutMatcher(ShortcutMap map)
         }
         else if (!isDown)
         {
+            _recordedKeys.Remove(virtualKey);
             _swallowedKeys.Remove(virtualKey);
         }
     }
@@ -364,6 +392,7 @@ public sealed class ShortcutMatcher(ShortcutMap map)
     public void Reset()
     {
         _heldModifierKeys.Clear();
+        _recordedKeys.Clear();
         _swallowedKeys.Clear();
     }
 }

@@ -59,6 +59,11 @@ public static class ShortcutText
             ? name
             : string.Create(CultureInfo.InvariantCulture, $"0x{virtualKey:X2}");
 
+    /// <summary>Gets the virtual-key code of a key by the name <see cref="Format"/> writes.</summary>
+    /// <param name="name">The name.</param>
+    /// <returns>The code.</returns>
+    internal static int KeyCode(string name) => KeysByName[name];
+
     /// <summary>
     /// Reads a chord. It must have at least one modifier and exactly one main key that is not itself a modifier, as
     /// every bindable shortcut does (<see cref="ShortcutMap"/>).

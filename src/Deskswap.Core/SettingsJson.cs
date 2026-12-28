@@ -13,11 +13,16 @@ namespace Deskswap.Core;
 /// <param name="Document">The document as read, which <see cref="SettingsJson.Write"/> merges changes into.</param>
 /// <param name="Problems">Values that couldn't be read and fell back to their defaults, in English, for the log.</param>
 /// <param name="LeftUnbound">Commands new to the file that start unbound because their default keys are taken.</param>
+/// <param name="PauseShortcutAdded">
+/// The chord the pause toggle got because the document left it without one that works (<see cref="ShortcutEditor.KeepPause"/>),
+/// or <see langword="null"/>. <see cref="SettingsJson.Write"/> saves it.
+/// </param>
 public sealed record SettingsRead(
     DeskswapSettings Settings,
     JsonObject Document,
     IReadOnlyList<string> Problems,
-    IReadOnlyList<ShortcutAction> LeftUnbound);
+    IReadOnlyList<ShortcutAction> LeftUnbound,
+    KeyChord? PauseShortcutAdded = null);
 
 /// <summary>
 /// The <c>settings.json</c> format (design §10, m4-plan §2.3): camelCase JSON with a <c>schemaVersion</c>, read field
@@ -108,6 +113,12 @@ public static class SettingsJson
             problems.Add($"Shortcut {Describe(action)} is new but its default keys are taken, so it starts unbound.");
         }
 
+        shortcuts = ShortcutEditor.KeepPause(shortcuts, out var pauseAdded);
+        if (pauseAdded is { } chord)
+        {
+            problems.Add($"No shortcut paused Deskswap, so {ShortcutText.Format(chord)} does now.");
+        }
+
         var settings = new DeskswapSettings
         {
             SlideAnimation = ReadBool(root, SlideAnimationKey, defaults.SlideAnimation, problems),
@@ -118,7 +129,7 @@ public static class SettingsJson
             Shortcuts = shortcuts,
         };
 
-        return new SettingsRead(settings, root, problems.AsReadOnly(), leftUnbound);
+        return new SettingsRead(settings, root, problems.AsReadOnly(), leftUnbound, pauseAdded);
     }
 
     /// <summary>
@@ -143,7 +154,7 @@ public static class SettingsJson
         Set(root, RestoreWindowsKey, settings.RestoreWindows != old.RestoreWindows, settings.RestoreWindows);
         Set(root, RestorePeriodKey, settings.RestorePeriod != old.RestorePeriod, (int)settings.RestorePeriod.TotalSeconds);
         Set(root, StartupOfferKey, settings.StartWithWindowsOffer != old.StartWithWindowsOffer, CamelCase(settings.StartWithWindowsOffer.ToString()));
-        WriteShortcuts(root, settings.Shortcuts, old.Shortcuts);
+        WriteShortcuts(root, settings.Shortcuts, old.Shortcuts, basis.PauseShortcutAdded);
         return root;
     }
 
@@ -271,11 +282,11 @@ public static class SettingsJson
         return bindings;
     }
 
-    private static void WriteShortcuts(JsonObject root, ShortcutBindings shortcuts, ShortcutBindings old)
+    private static void WriteShortcuts(JsonObject root, ShortcutBindings shortcuts, ShortcutBindings old, KeyChord? pauseAdded)
     {
         if (root[ShortcutsKey] is not JsonArray entries)
         {
-            if (root.ContainsKey(ShortcutsKey) && shortcuts.Equals(old))
+            if (root.ContainsKey(ShortcutsKey) && shortcuts.Equals(old) && pauseAdded is null)
             {
                 return; // Unreadable and unchanged: kept for the user to see.
             }
@@ -300,12 +311,16 @@ public static class SettingsJson
             {
                 entries.Add(ToEntry(binding)); // New to the file: written, so a binding left unbound stays so.
             }
-            else if (!Equals(old.Find(binding.Action), binding))
+            else if (!Equals(old.Find(binding.Action), binding) || (pauseAdded is { } chord && DiffersOver(chord, entries[index], binding)))
             {
                 entries[index] = ToEntry(binding);
             }
         }
     }
+
+    /// <summary>Tells whether an entry has a chord its binding lacks, or the other way around.</summary>
+    private static bool DiffersOver(KeyChord chord, JsonNode? entry, ShortcutBinding binding) =>
+        binding.Keys.Contains(chord) != (TryReadKeys(entry?[KeysKey], out var keys) && keys.Contains(chord));
 
     private static JsonObject ToEntry(ShortcutBinding binding)
     {

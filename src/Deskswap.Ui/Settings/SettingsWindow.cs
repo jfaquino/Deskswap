@@ -39,6 +39,7 @@ internal sealed class SettingsWindow : Window
     /// <param name="update">Applies and saves changed settings.</param>
     /// <param name="desktops">What the Desktops page shows and does.</param>
     /// <param name="startup">Turns starting with Windows on and off.</param>
+    /// <param name="keys">Records shortcuts.</param>
     /// <param name="notice">What went wrong with the settings file, if anything.</param>
     /// <param name="theme">The theme to open with.</param>
     public SettingsWindow(
@@ -47,6 +48,7 @@ internal sealed class SettingsWindow : Window
         Action<DeskswapSettings> update,
         IDesktopActions desktops,
         IStartWithWindows startup,
+        IShortcutKeys keys,
         string? notice,
         Theme theme)
     {
@@ -69,7 +71,7 @@ internal sealed class SettingsWindow : Window
         AutomationProperties.SetName(_pages, text.Pages);
         AddPage(text.Desktops, Icons.Desktops, () => new DesktopsPage(text, _theme, desktops, notice, _offeringStartup ? AnswerOffer : null));
         AddPage(text.General, Icons.Settings, () => new GeneralPage(text, current, update, desktops, startup, () => _pages.SelectedIndex = 0, notice));
-        AddPage(text.Shortcuts, Icons.Keyboard, () => SettingsPage.Shortcuts(text));
+        AddPage(text.Shortcuts, Icons.Keyboard, () => new ShortcutsPage(text, current, update, keys));
         AddPage(text.About, Icons.Info, () => SettingsPage.About(text));
         _pages.SelectionChanged += (_, _) => ShowPage();
 
@@ -137,6 +139,7 @@ internal sealed class SettingsWindow : Window
         Closed += (_, _) =>
         {
             _inFront.Stop();
+            keys.StopRecording();
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         };
 

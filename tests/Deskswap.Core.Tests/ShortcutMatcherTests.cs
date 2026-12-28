@@ -5,6 +5,8 @@ namespace Deskswap.Core.Tests;
 /// <summary>Design §6.1: default shortcuts and how the hook treats key events.</summary>
 public class ShortcutMatcherTests
 {
+    private const KeyModifiers WinCtrlHeld = KeyModifiers.Win | KeyModifiers.Ctrl;
+
     private readonly ShortcutMatcher _matcher = new(ShortcutMap.Defaults);
 
     [Fact]
@@ -268,6 +270,52 @@ public class ShortcutMatcherTests
         Assert.Equal(new ShortcutAction(ShortcutCommand.MoveWindowToDesktop, 3), _matcher.OnKey(VirtualKeys.Digit(3), isDown: true).Action);
         Assert.Equal(new ShortcutAction(ShortcutCommand.TogglePinWindow), _matcher.OnKey(VirtualKeys.P, isDown: true).Action);
     }
+
+    [Fact]
+    public void While_recording_a_shortcut_goes_to_the_editor_instead_of_running()
+    {
+        var decision = _matcher.OnKey(VirtualKeys.Right, isDown: true, WinCtrlHeld, recording: true);
+
+        Assert.True(decision.Swallow);
+        Assert.Null(decision.Action);
+        Assert.True(decision.SuppressStartMenu);
+        Assert.Equal(new KeyChord(WinCtrlHeld, VirtualKeys.Right), decision.Recorded);
+        Assert.True(_matcher.OnKey(VirtualKeys.Right, isDown: false).Swallow);
+    }
+
+    [Fact]
+    public void A_recorded_key_still_held_does_nothing_until_it_is_pressed_again()
+    {
+        const int K = 0x4B;
+        _matcher.OnKey(K, isDown: true, WinCtrlHeld, recording: true);
+
+        // Auto-repeat, while recording and after it ended: not recorded twice, and Windows doesn't get it either.
+        Assert.Equal(new KeyDecision(true, null, false), _matcher.OnKey(K, isDown: true, WinCtrlHeld, recording: true));
+        Assert.Equal(new KeyDecision(true, null, false), _matcher.OnKey(K, isDown: true, WinCtrlHeld));
+
+        _matcher.OnKey(K, isDown: false);
+        Assert.Equal(KeyDecision.PassThrough, _matcher.OnKey(K, isDown: true, WinCtrlHeld));
+    }
+
+    [Fact]
+    public void The_pause_toggle_works_while_recording()
+    {
+        var decision = _matcher.OnKey(VirtualKeys.F12, isDown: true, WinCtrlHeld | KeyModifiers.Shift, recording: true);
+
+        Assert.Equal(new ShortcutAction(ShortcutCommand.TogglePause), decision.Action);
+        Assert.Null(decision.Recorded);
+    }
+
+    [Theory]
+    [InlineData(VirtualKeys.Escape, KeyModifiers.None)]
+    [InlineData(VirtualKeys.Tab, KeyModifiers.Shift)]
+    [InlineData(0x4B, KeyModifiers.None)]
+    public void Keys_without_Win_Ctrl_or_Alt_reach_the_window_while_recording(int key, KeyModifiers held) =>
+        Assert.Equal(KeyDecision.PassThrough, _matcher.OnKey(key, isDown: true, held, recording: true));
+
+    [Fact]
+    public void Recording_with_Alt_keeps_the_windows_menu_closed() =>
+        Assert.True(_matcher.OnKey(0x4B, isDown: true, KeyModifiers.Ctrl | KeyModifiers.Alt, recording: true).SuppressStartMenu);
 
     private void Press(int key) => Assert.Equal(KeyDecision.PassThrough, _matcher.OnKey(key, isDown: true));
 }
