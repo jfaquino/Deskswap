@@ -302,7 +302,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         RestoreDetail = Strings.SettingsRestoreDetail,
         RestorePeriod = Strings.SettingsRestorePeriod,
         RestorePeriodDetail = Strings.SettingsRestorePeriodDetail,
-        RestoreLater = Strings.SettingsRestoreLater,
         FormatPeriod = Strings.Period,
     };
 

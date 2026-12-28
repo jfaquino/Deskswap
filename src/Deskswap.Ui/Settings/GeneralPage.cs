@@ -91,7 +91,6 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
             update(current() with { RestoreWindows = on });
         }));
         AddRow(Icons.Clock, text.RestorePeriod, text.RestorePeriodDetail, period);
-        Children.Add(Detail(text.RestoreLater));
 
         ToggleSwitch Switch(bool on, Action<bool> changed)
         {

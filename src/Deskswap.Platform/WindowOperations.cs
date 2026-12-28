@@ -99,17 +99,22 @@ public static class WindowOperations
     /// <param name="from">The monitor the window is on.</param>
     /// <param name="to">The monitor to move it to.</param>
     /// <param name="primary">The primary monitor (needed to convert placement coordinates).</param>
+    /// <param name="bounds">
+    /// Where to put it instead, for a maximized or minimized window when it is restored. Ignored if it isn't on
+    /// <paramref name="to"/>, whose size may have changed since.
+    /// </param>
     /// <returns><see langword="true"/> if the window was moved.</returns>
-    public static bool Relocate(WindowId window, DisplayMonitor from, DisplayMonitor to, DisplayMonitor primary)
+    public static bool Relocate(WindowId window, DisplayMonitor from, DisplayMonitor to, DisplayMonitor primary, ScreenRect? bounds = null)
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(primary);
 
+        bounds = bounds?.Intersect(to.WorkArea) is null ? null : bounds;
         var hwnd = new HWND((nint)window.Handle);
         if (PInvoke.IsZoomed(hwnd) || PInvoke.IsIconic(hwnd))
         {
-            return RelocateByPlacement(hwnd, from, to, primary);
+            return RelocateByPlacement(hwnd, from, to, primary, bounds);
         }
 
         if (!PInvoke.GetWindowRect(hwnd, out var rect))
@@ -117,7 +122,7 @@ public static class WindowOperations
             return false;
         }
 
-        var moved = WindowGeometry.Relocate(MonitorLayout.ToScreenRect(rect), from.WorkArea, to.WorkArea);
+        var moved = bounds ?? WindowGeometry.Relocate(MonitorLayout.ToScreenRect(rect), from.WorkArea, to.WorkArea);
         return PInvoke.SetWindowPos(
             hwnd,
             HWND.Null,
@@ -175,7 +180,7 @@ public static class WindowOperations
     /// Moves a maximized or minimized window by editing its restore rectangle. Placement rectangles use workspace
     /// coordinates, which are offset from screen coordinates by the primary monitor's taskbar.
     /// </summary>
-    private static bool RelocateByPlacement(HWND hwnd, DisplayMonitor from, DisplayMonitor to, DisplayMonitor primary)
+    private static bool RelocateByPlacement(HWND hwnd, DisplayMonitor from, DisplayMonitor to, DisplayMonitor primary, ScreenRect? bounds)
     {
         var placement = new WINDOWPLACEMENT { length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<WINDOWPLACEMENT>() };
         if (!PInvoke.GetWindowPlacement(hwnd, ref placement))
@@ -185,7 +190,7 @@ public static class WindowOperations
 
         var (dx, dy) = WorkspaceOffset(primary);
         var normal = MonitorLayout.ToScreenRect(placement.rcNormalPosition).Offset(dx, dy);
-        var moved = WindowGeometry.Relocate(normal, from.WorkArea, to.WorkArea).Offset(-dx, -dy);
+        var moved = (bounds ?? WindowGeometry.Relocate(normal, from.WorkArea, to.WorkArea)).Offset(-dx, -dy);
 
         placement.rcNormalPosition = new RECT(moved.Left, moved.Top, moved.Right, moved.Bottom);
 

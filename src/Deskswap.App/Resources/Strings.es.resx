@@ -154,7 +154,6 @@ Para usar los atajos aquí, elige «Reiniciar como administrador» en el menú d
   <data name="SettingsRestoreDetail" xml:space="preserve"><value>Tus escritorios siempre vuelven. Esto también devuelve cada ventana a su escritorio cuando su aplicación se abre de nuevo.</value></data>
   <data name="SettingsRestorePeriod" xml:space="preserve"><value>Cuánto tiempo devolver las ventanas</value></data>
   <data name="SettingsRestorePeriodDetail" xml:space="preserve"><value>Se cuenta desde que Deskswap se inicia. Después, las ventanas nuevas se abren en el escritorio en el que estás.</value></data>
-  <data name="SettingsRestoreLater" xml:space="preserve"><value>Esta versión guarda las dos últimas opciones, pero todavía no devuelve las ventanas. Una próxima versión lo hará.</value></data>
   <data name="SettingsOneMinute" xml:space="preserve"><value>1 minuto</value></data>
   <data name="SettingsMinutes" xml:space="preserve"><value>{0} minutos</value></data>
   <data name="SettingsSeconds" xml:space="preserve"><value>{0} segundos</value></data>

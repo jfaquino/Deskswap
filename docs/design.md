@@ -223,6 +223,22 @@ choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so 
   - **An app opened later:** within 30 minutes of Deskswap starting, an app's first launch whose windows still have
     unused entries gets its windows matched for 15 seconds from its first window (opening Chrome at minute 5 puts
     its restored windows back on desktops 3 and 4). Later launches of the same app don't.
+  - **Where a window goes** (`LayoutRestore` decides, `DesktopPool.Reconcile` applies it with everything else, so hides are
+    journaled as always): to its saved desktop, and pinned if it was pinned. If that desktop is on another monitor than
+    the one the window opened on, it travels there (§3.5), to its saved rectangle if that is on that monitor. A window
+    that loses its match goes back to where it opened.
+  - **The monitors keep the desktops they show** while windows come back. A window that shows itself again while it loads
+    doesn't switch its monitor (§5.4) for 10 s, unless the user opened it or has clicked or pressed Enter since.
+  - **An app the user just opened** is followed: if all its windows went to hidden desktops, its monitor switches to the
+    desktop of the one in front, or opening it would seem to do nothing. After the restore period, being in front is
+    enough. During it, Windows and startup apps open windows in front too, so the user must also have clicked or
+    pressed Enter in the 10 s before the window appeared. If the app may still open a window that belongs on screen,
+    the switch waits up to 2 s for it.
+  - **Clicks and Enter** are read every 30 ms, only during the restore period and for 10 s after a window appears. That
+    is often enough to see the button down: Windows' "pressed since you last asked" is shared by every app, so another
+    one can use it up, and asking only when a window appears missed clicks.
+  - **Log:** one line when a restore starts, or why it isn't needed; one for each window placed; "Restored n of m windows (k by title, j by
+    app only)" and the windows not seen when the period ends, or "Restore cut short" if Deskswap exits before.
   - Plan and details: [m4-plan.md](m4-plan.md) §2.1.
 - **Outside these periods, auto-remember is off.** A new Chrome window you open on desktop 1 stays
   on desktop 1, even though Chrome "lived" on desktop 3 before. Only explicit rules move new windows.

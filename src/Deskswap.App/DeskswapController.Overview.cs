@@ -268,6 +268,7 @@ internal sealed partial class DeskswapController : IOverviewActions
         {
             var before = _pool.GetDesktops();
             var changes = _pool.GoTo(monitor, _pool.GetNumber(desktop));
+            NoteSwitchedForRestore(changes);
             var zooms = OverviewMotion.Zooms(before, _pool.GetDesktops()).Where(z => _layout.TryGet(z.Monitor, out _)).ToList();
             Overview.HoldForZoom();
             bool zoomed = false;
@@ -288,7 +289,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     }
 
     /// <inheritdoc/>
-    public void MoveWindow(WindowId window, DesktopId desktop) => RunPoolOperation(() => _pool.MoveWindowToDesktop(window, desktop));
+    public void MoveWindow(WindowId window, DesktopId desktop) => RunPoolOperation(() => OnWindow(window, () => _pool.MoveWindowToDesktop(window, desktop)));
 
     /// <inheritdoc/>
     public void MoveDesktop(DesktopId desktop, int number) =>
@@ -300,14 +301,14 @@ internal sealed partial class DeskswapController : IOverviewActions
 
     /// <inheritdoc/>
     public void MoveWindowToNewDesktop(WindowId window, MonitorId monitor) =>
-        RunPoolOperation(() => _pool.MoveWindowToNewDesktop(window, monitor));
+        RunPoolOperation(() => OnWindow(window, () => _pool.MoveWindowToNewDesktop(window, monitor)));
 
     /// <inheritdoc/>
     public void AddDesktop(MonitorId monitor) => RunPoolOperation(() => _pool.AddDesktop(switchTarget: null));
 
     /// <inheritdoc/>
     public void RemoveDesktop(DesktopId desktop, MonitorId monitor) =>
-        RunPoolOperation(() => _pool.RemoveDesktop(_pool.GetNumber(desktop), monitor));
+        RunPoolOperation(() => RemoveFromPool(desktop, monitor));
 
     /// <inheritdoc/>
     public void RenameDesktop(DesktopId desktop, string? name) =>
@@ -318,7 +319,7 @@ internal sealed partial class DeskswapController : IOverviewActions
         });
 
     /// <inheritdoc/>
-    public void TogglePin(WindowId window, MonitorId monitor) => RunPoolOperation(() => _pool.TogglePin(window, monitor));
+    public void TogglePin(WindowId window, MonitorId monitor) => RunPoolOperation(() => OnWindow(window, () => _pool.TogglePin(window, monitor)));
 
     /// <inheritdoc/>
     public void Dismiss()
@@ -348,6 +349,7 @@ internal sealed partial class DeskswapController : IOverviewActions
         Guard(() =>
         {
             var changes = operation();
+            NoteSwitchedForRestore(changes);
             if (changes == PoolChanges.None)
             {
                 RefreshOverview();

@@ -9,7 +9,8 @@ namespace Deskswap.Platform;
 /// <param name="To">The monitor it goes to.</param>
 /// <param name="Primary">The primary monitor (window placements are relative to it).</param>
 /// <param name="Owned">Its owned windows on screen, moved right after it.</param>
-public sealed record QueuedMove(WindowId Window, DisplayMonitor From, DisplayMonitor To, DisplayMonitor Primary, IReadOnlyList<WindowId> Owned);
+/// <param name="Bounds">Where to put it (<see cref="WindowRelocation.Bounds"/>), or <see langword="null"/>.</param>
+public sealed record QueuedMove(WindowId Window, DisplayMonitor From, DisplayMonitor To, DisplayMonitor Primary, IReadOnlyList<WindowId> Owned, ScreenRect? Bounds = null);
 
 /// <summary>How a switch's moves after it went (design §12), for the log.</summary>
 /// <param name="InOrder">The windows, in the order they were moved (taskbar order).</param>
@@ -162,7 +163,7 @@ public sealed class MoveChain : IDisposable
             {
                 long started = Stopwatch.GetTimestamp();
                 var move = next.Move;
-                bool moved = WindowOperations.Relocate(move.Window, move.From, move.To, move.Primary);
+                bool moved = WindowOperations.Relocate(move.Window, move.From, move.To, move.Primary, move.Bounds);
                 foreach (var owned in move.Owned)
                 {
                     WindowOperations.Relocate(owned, move.From, move.To, move.Primary);

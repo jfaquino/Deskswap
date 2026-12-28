@@ -84,7 +84,8 @@ internal sealed partial class DeskswapController
             Log.Info(string.Create(CultureInfo.InvariantCulture, $"Layout: read {_fingerprints.LastReads} window fingerprints in {ms:0.0} ms ({managed.Count} windows managed)."));
         }
 
-        return snapshot.WithIdentity(FingerprintOf, _session);
+        snapshot = snapshot.WithIdentity(FingerprintOf, _session);
+        return _restore?.KeepUnused(snapshot) ?? snapshot;
     }
 
     private WindowFingerprint? FingerprintOf(WindowId window) =>

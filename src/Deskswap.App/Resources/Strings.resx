@@ -154,7 +154,6 @@ To use shortcuts here, choose "Restart as administrator" in Deskswap's tray menu
   <data name="SettingsRestoreDetail" xml:space="preserve"><value>Your desktops always come back. This also returns each window to its desktop when its app opens again.</value></data>
   <data name="SettingsRestorePeriod" xml:space="preserve"><value>How long to put windows back</value></data>
   <data name="SettingsRestorePeriodDetail" xml:space="preserve"><value>Counted from when Deskswap starts. After that, new windows open on the desktop you are on.</value></data>
-  <data name="SettingsRestoreLater" xml:space="preserve"><value>This version saves the last two choices but doesn't put windows back yet. A coming version will.</value></data>
   <data name="SettingsOneMinute" xml:space="preserve"><value>1 minute</value></data>
   <data name="SettingsMinutes" xml:space="preserve"><value>{0} minutes</value></data>
   <data name="SettingsSeconds" xml:space="preserve"><value>{0} seconds</value></data>
