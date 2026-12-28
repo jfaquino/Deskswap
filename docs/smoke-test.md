@@ -134,6 +134,7 @@ needs to be away for at least 5 minutes.
 | S1.20 | Pin: focus Notepad, `Win+Ctrl+Shift+P`; switch desktops on its monitor; unpin with the overview's pin button. | Pill "Window pinned to every desktop"; Notepad stays through switches; after unpinning it stays on the desktop shown. | pass | The overview showed the pin filled; Notepad stayed through switches; after unpinning it was hidden with its desktop. The taskbar check logs a mismatch for the pinned window (known, design §9; P3). |
 | S1.21 | `Win+Ctrl+D`, then `Win+Ctrl+F4` on that empty desktop. | Add slides to the new desktop; remove goes back without a slide. | pass | |
 | S1.22 | Copy the log (above). | | pass | |
+| S1.23 | Settings (since M4, #50): tray → **Settings…**. On Desktops, choose the right monitor and click the desktop the left one shows; drag it back; rename, move and remove a new desktop from its `…` menu. Turn the slide off on General and switch. `Esc`. | The two desktops trade places and Settings stays in front. The pictures show the real windows, never Settings itself. No slide while it is off, also after a restart. | not run | Added after the M3 run. Driven by script on 2026-12-28: pass. |
 
 ### Sitting 2: harder cases, then the disruptive ones (about 20 min)
 

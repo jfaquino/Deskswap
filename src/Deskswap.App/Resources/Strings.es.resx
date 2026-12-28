@@ -23,7 +23,7 @@
   <data name="NotifyLayoutReset" xml:space="preserve"><value>La distribución de escritorios guardada estaba dañada, así que Deskswap empezó de cero. Se guardó una copia de seguridad.</value></data>
   <data name="NotifySettingsFromBackup" xml:space="preserve"><value>El archivo de configuración estaba dañado, así que Deskswap volvió a su última copia buena. Se guardó el archivo dañado.</value></data>
   <data name="NotifySettingsReset" xml:space="preserve"><value>El archivo de configuración estaba dañado y no había una copia buena, así que Deskswap usa la configuración predeterminada. Se guardó el archivo dañado.</value></data>
-  <data name="NotifySettingsUnreadable" xml:space="preserve"><value>Deskswap no pudo leer el archivo de configuración, así que usa la configuración predeterminada hasta que vuelva a iniciarse. Los detalles están en el registro.</value></data>
+  <data name="NotifySettingsUnreadable" xml:space="preserve"><value>Deskswap no pudo leer el archivo de configuración, así que usa la configuración predeterminada hasta que vuelva a iniciarse. Hasta entonces los cambios no se guardan. Los detalles están en el registro.</value></data>
   <data name="NotifyElevated" xml:space="preserve"><value>Algunas ventanas pertenecen a aplicaciones que se ejecutan como administrador. Windows no permite que Deskswap las oculte, así que se quedan visibles en todos los escritorios.</value></data>
   <data name="ElevatedInFrontTitle" xml:space="preserve"><value>Los atajos no funcionan sobre {0}</value></data>
   <data name="ElevatedInFrontDetail" xml:space="preserve"><value>Se ejecuta como administrador, y Windows no deja que otras aplicaciones vean sus teclas.
@@ -49,4 +49,50 @@ Para usar los atajos aquí, elige «Reiniciar como administrador» en el menú d
   <data name="MonitorCenter" xml:space="preserve"><value>Centro</value></data>
   <data name="MonitorNumber" xml:space="preserve"><value>Monitor {0}</value></data>
   <data name="AppWindowsThisMonitor" xml:space="preserve"><value>En este monitor</value></data>
+  <data name="MenuSettings" xml:space="preserve"><value>Configuración…</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>Configuración de Deskswap</value></data>
+  <data name="SettingsPages" xml:space="preserve"><value>Páginas de configuración</value></data>
+  <data name="SettingsGeneral" xml:space="preserve"><value>General</value></data>
+  <data name="SettingsShortcuts" xml:space="preserve"><value>Atajos</value></data>
+  <data name="SettingsShortcutsLater" xml:space="preserve"><value>Aquí podrás ver y cambiar los atajos en una próxima versión.</value></data>
+  <data name="SettingsAbout" xml:space="preserve"><value>Acerca de</value></data>
+  <data name="SettingsTagline" xml:space="preserve"><value>Intercambia escritorios entre tus monitores.</value></data>
+  <data name="SettingsOn" xml:space="preserve"><value>Activado</value></data>
+  <data name="SettingsOff" xml:space="preserve"><value>Desactivado</value></data>
+  <data name="SettingsToggleSwitch" xml:space="preserve"><value>interruptor</value></data>
+  <data name="SettingsDesktopsSection" xml:space="preserve"><value>Escritorios</value></data>
+  <data name="SettingsSlide" xml:space="preserve"><value>Animación de deslizamiento</value></data>
+  <data name="SettingsSlideDetail" xml:space="preserve"><value>El contenido de un monitor se desliza cuando un atajo cambia su escritorio.</value></data>
+  <data name="SettingsMinimized" xml:space="preserve"><value>Ventanas minimizadas en la vista general</value></data>
+  <data name="SettingsMinimizedDetail" xml:space="preserve"><value>Para mostrar su último contenido, Deskswap guarda imágenes pequeñas de las ventanas que usas, solo en memoria.</value></data>
+  <data name="SettingsMinimizedLastContent" xml:space="preserve"><value>Último contenido</value></data>
+  <data name="SettingsMinimizedAppIcon" xml:space="preserve"><value>Icono de la aplicación</value></data>
+  <data name="SettingsRestartSection" xml:space="preserve"><value>Después de reiniciar</value></data>
+  <data name="SettingsRestore" xml:space="preserve"><value>Devolver las ventanas a sus escritorios después de reiniciar</value></data>
+  <data name="SettingsRestoreDetail" xml:space="preserve"><value>Tus escritorios siempre vuelven. Esto también devuelve cada ventana a su escritorio cuando su aplicación se abre de nuevo.</value></data>
+  <data name="SettingsRestorePeriod" xml:space="preserve"><value>Cuánto tiempo devolver las ventanas</value></data>
+  <data name="SettingsRestorePeriodDetail" xml:space="preserve"><value>Se cuenta desde que Deskswap se inicia. Después, las ventanas nuevas se abren en el escritorio en el que estás.</value></data>
+  <data name="SettingsRestoreLater" xml:space="preserve"><value>Esta versión guarda estas dos opciones, pero todavía no devuelve las ventanas. Una próxima versión lo hará.</value></data>
+  <data name="SettingsOneMinute" xml:space="preserve"><value>1 minuto</value></data>
+  <data name="SettingsMinutes" xml:space="preserve"><value>{0} minutos</value></data>
+  <data name="SettingsSeconds" xml:space="preserve"><value>{0} segundos</value></data>
+  <data name="SettingsDesktops" xml:space="preserve"><value>Escritorios</value></data>
+  <data name="SettingsAllDesktops" xml:space="preserve"><value>Todos los escritorios</value></data>
+  <data name="SettingsMonitorsHint" xml:space="preserve"><value>Elige un monitor y luego el escritorio que quieres ver en él. O arrastra uno sobre el otro.</value></data>
+  <data name="SettingsOneMonitorHint" xml:space="preserve"><value>Elige un escritorio para mostrarlo.</value></data>
+  <data name="SettingsPausedHint" xml:space="preserve"><value>Deskswap está en pausa y todas las ventanas están visibles. Reanúdalo desde el icono de la bandeja para cambiar de escritorio.</value></data>
+  <data name="SettingsMoveEarlier" xml:space="preserve"><value>Mover antes</value></data>
+  <data name="SettingsMoveLater" xml:space="preserve"><value>Mover después</value></data>
+  <data name="SettingsManageDesktops" xml:space="preserve"><value>Administrar escritorios</value></data>
+  <data name="SettingsDesktopsNow" xml:space="preserve"><value>Ahora en tus monitores</value></data>
+  <data name="SettingsShowDesktop" xml:space="preserve"><value>Mostrar {0}</value></data>
+  <data name="SettingsShowOn" xml:space="preserve"><value>Mostrar en {0}</value></data>
+  <data name="SettingsChooseFor" xml:space="preserve"><value>Ahora elige un escritorio para {0}.</value></data>
+  <data name="SettingsNameOf" xml:space="preserve"><value>Nombre del escritorio {0}</value></data>
+  <data name="SettingsMoreFor" xml:space="preserve"><value>Más opciones de {0}</value></data>
+  <data name="SettingsNowShowing" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="SettingsTradedPlaces" xml:space="preserve"><value>{0} y {1} intercambiaron su lugar.</value></data>
+  <data name="SettingsNoWindows" xml:space="preserve"><value>Sin ventanas</value></data>
+  <data name="SettingsOneWindow" xml:space="preserve"><value>1 ventana</value></data>
+  <data name="SettingsWindows" xml:space="preserve"><value>{0} ventanas</value></data>
 </root>

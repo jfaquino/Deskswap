@@ -70,6 +70,35 @@ public static class WindowStyling
             bounds.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
 
+    /// <summary>Moves and sizes one of Deskswap's own normal windows to exact physical-pixel bounds, in its place in the stack.</summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="bounds">The bounds, in screen pixels.</param>
+    /// <returns><see langword="true"/> if the window was moved.</returns>
+    public static bool Place(nint window, ScreenRect bounds) =>
+        PInvoke.SetWindowPos(
+            new HWND(window),
+            HWND.Null,
+            bounds.Left,
+            bounds.Top,
+            bounds.Width,
+            bounds.Height,
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER);
+
+    /// <summary>
+    /// Gives a window's title bar the light or dark look and, on Windows 11, a color, so it is one surface with the window.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <param name="dark">Whether the title and buttons are drawn for a dark background.</param>
+    /// <param name="color">The title bar's color, or <see langword="null"/> for the system's (high contrast).</param>
+    public static unsafe void SetTitleBar(nint window, bool dark, (byte Red, byte Green, byte Blue)? color)
+    {
+        const uint DefaultColor = 0xFFFFFFFF; // DWMWA_COLOR_DEFAULT
+        BOOL useDark = dark;
+        _ = PInvoke.DwmSetWindowAttribute(new HWND(window), DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, (uint)sizeof(BOOL));
+        uint caption = color is var (red, green, blue) ? (uint)(red | (green << 8) | (blue << 16)) : DefaultColor;
+        _ = PInvoke.DwmSetWindowAttribute(new HWND(window), DWMWINDOWATTRIBUTE.DWMWA_CAPTION_COLOR, &caption, sizeof(uint));
+    }
+
     /// <summary>Puts one of Deskswap's own windows on top of every other topmost window, where it is.</summary>
     /// <param name="window">The window handle.</param>
     /// <returns><see langword="true"/> if it was moved.</returns>

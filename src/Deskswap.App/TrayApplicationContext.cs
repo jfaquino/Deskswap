@@ -5,6 +5,7 @@ using Deskswap.App.Resources;
 using Deskswap.Core;
 using Deskswap.Core.Input;
 using Deskswap.Platform;
+using Deskswap.Ui.Settings;
 using Microsoft.Win32;
 
 namespace Deskswap.App;
@@ -33,6 +34,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _saveTimer = new() { Interval = SaveIntervalMs };
     private ShortcutMap _shortcuts;
     private Process? _watchdog;
+    private SettingsHost? _settingsWindow;
 
     public TrayApplicationContext()
     {
@@ -41,11 +43,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _showAllItem = new ToolStripMenuItem(Strings.MenuShowAllAndPause, null, (_, _) => _controller!.Pause());
         _resumeItem = new ToolStripMenuItem(Strings.MenuResume, null, (_, _) => _controller!.Resume()) { Visible = false };
         var menu = new ContextMenuStrip();
-        menu.Items.Add(new ToolStripMenuItem($"{ProductInfo.Name} {Application.ProductVersion.Split('+')[0]}") { Enabled = false });
+        menu.Items.Add(new ToolStripMenuItem(VersionLine) { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_showAllItem);
         menu.Items.Add(_resumeItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Strings.MenuSettings, null, (_, _) => ShowSettings());
         if (!Elevation.IsElevated)
         {
             menu.Items.Add(Strings.MenuRestartAsAdministrator, null, (_, _) => RestartAsAdministrator());
@@ -129,6 +132,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _reconcileTimer.Stop();
         _saveTimer.Stop();
         _keyboardHook.Dispose();
+        _settingsWindow?.Dispose();
         _controller.Shutdown();
         _controller.Dispose();
         _watchdog?.Dispose();
@@ -179,6 +183,78 @@ internal sealed class TrayApplicationContext : ApplicationContext
         Log.Info("Restarting as administrator.");
         ExitThread();
     }
+
+    private static string VersionLine => $"{ProductInfo.Name} {Application.ProductVersion.Split('+')[0]}";
+
+    private void ShowSettings()
+    {
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsHost(CreateSettingsText(), () => _settings.Current, _settings.Update, _controller, _icon.Handle);
+            _controller.SettingsWindow = () => _settingsWindow.Handle;
+            _controller.DesktopsChanged += (_, _) => _settingsWindow.RefreshDesktops();
+            _controller.PausedChanged += (_, _) => _settingsWindow.RefreshDesktops();
+            _settingsWindow.Measured += (_, line) => Log.Info(line);
+        }
+
+        if (!_settingsWindow.IsOpen)
+        {
+            _controller.PictureDesktopsForSettings();
+        }
+
+        _settingsWindow.Show(_settings.Notice);
+    }
+
+    private static SettingsText CreateSettingsText() => new()
+    {
+        Title = Strings.SettingsTitle,
+        Pages = Strings.SettingsPages,
+        General = Strings.SettingsGeneral,
+        Shortcuts = Strings.SettingsShortcuts,
+        ShortcutsLater = Strings.SettingsShortcutsLater,
+        About = Strings.SettingsAbout,
+        Version = VersionLine,
+        Tagline = Strings.SettingsTagline,
+        On = Strings.SettingsOn,
+        Off = Strings.SettingsOff,
+        ToggleSwitch = Strings.SettingsToggleSwitch,
+        Desktops = Strings.SettingsDesktops,
+        AllDesktops = Strings.SettingsAllDesktops,
+        MonitorsHint = Strings.SettingsMonitorsHint,
+        OneMonitorHint = Strings.SettingsOneMonitorHint,
+        PausedHint = Strings.SettingsPausedHint,
+        MoveEarlier = Strings.SettingsMoveEarlier,
+        MoveLater = Strings.SettingsMoveLater,
+        ManageDesktops = Strings.SettingsManageDesktops,
+        DesktopsNow = Strings.SettingsDesktopsNow,
+        ShowDesktop = Strings.SettingsShowDesktop,
+        ShowOn = Strings.SettingsShowOn,
+        ChooseFor = Strings.SettingsChooseFor,
+        NameOf = Strings.SettingsNameOf,
+        MoreFor = Strings.SettingsMoreFor,
+        NowShowing = Strings.SettingsNowShowing,
+        TradedPlaces = Strings.SettingsTradedPlaces,
+        NewDesktop = Strings.OverviewNewDesktop,
+        Rename = Strings.OverviewRename,
+        Remove = Strings.OverviewRemove,
+        ShownOn = Strings.ShownOn,
+        DesktopNumber = Strings.DesktopNumber,
+        CountWindows = Strings.WindowCount,
+        DesktopsSection = Strings.SettingsDesktopsSection,
+        Slide = Strings.SettingsSlide,
+        SlideDetail = Strings.SettingsSlideDetail,
+        Minimized = Strings.SettingsMinimized,
+        MinimizedDetail = Strings.SettingsMinimizedDetail,
+        MinimizedLastContent = Strings.SettingsMinimizedLastContent,
+        MinimizedAppIcon = Strings.SettingsMinimizedAppIcon,
+        RestartSection = Strings.SettingsRestartSection,
+        Restore = Strings.SettingsRestore,
+        RestoreDetail = Strings.SettingsRestoreDetail,
+        RestorePeriod = Strings.SettingsRestorePeriod,
+        RestorePeriodDetail = Strings.SettingsRestorePeriodDetail,
+        RestoreLater = Strings.SettingsRestoreLater,
+        FormatPeriod = Strings.Period,
+    };
 
     private static string Truncate(string text) => text.Length <= 63 ? text : text[..62] + "…";
 
@@ -248,7 +324,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     }
 }
 
-/// <summary>Draws the tray icon: two screens side by side.</summary>
+/// <summary>Draws the tray icon, Deskswap's mark: four desktops in the first four desktop colors (docs/design-language.md).</summary>
 internal static class TrayIconArt
 {
     public static Icon Create()
@@ -257,10 +333,15 @@ internal static class TrayIconArt
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var left = new SolidBrush(Color.FromArgb(0, 120, 212));
-            using var right = new SolidBrush(Color.FromArgb(96, 205, 255));
-            graphics.FillRectangle(left, 1, 7, 14, 18);
-            graphics.FillRectangle(right, 17, 7, 14, 18);
+            for (int i = 0; i < 4; i++)
+            {
+                // The dark theme's colors: they show on light and dark taskbars alike.
+                var (red, green, blue) = DesktopPalette.ColorOf(i + 1, onDark: true);
+                using var brush = new SolidBrush(Color.FromArgb(red, green, blue));
+                using var tile = new System.Drawing.Drawing2D.GraphicsPath();
+                tile.AddRoundedRectangle(new Rectangle(1 + (i % 2 * 16), 4 + (i / 2 * 13), 14, 11), new Size(5, 5));
+                graphics.FillPath(brush, tile);
+            }
         }
 
         nint handle = bitmap.GetHicon();

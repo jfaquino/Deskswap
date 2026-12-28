@@ -269,6 +269,8 @@ desktop**, on the monitor of the focused window.
 
 ## 6. Visual design (Fluent)
 
+New screens follow [design-language.md](design-language.md); the overview and the indicator move to it later.
+
 - **Theme:** follows Windows light/dark (`AppsUseLightTheme`) and the system **accent color**; high
   contrast themes use system colors and drop translucency.
 - **Typography:** Segoe UI Variable. Card names: Body (14 px). Window titles: Caption (12 px).

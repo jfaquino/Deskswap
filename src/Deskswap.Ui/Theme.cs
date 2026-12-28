@@ -113,6 +113,21 @@ internal sealed class Theme
         return new Theme(dark, SystemParameters.HighContrast, accent);
     }
 
+    /// <summary>Reads how much larger the user wants text (Windows Settings, Accessibility, Text size).</summary>
+    /// <returns>The scale, from 1 to 2.25.</returns>
+    public static double TextScale()
+    {
+        try
+        {
+            using var accessibility = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Accessibility");
+            return accessibility?.GetValue("TextScaleFactor") is int percent ? Math.Clamp(percent, 100, 225) / 100.0 : 1;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return 1;
+        }
+    }
+
     private static SolidColorBrush Frozen(Color color)
     {
         var brush = new SolidColorBrush(color);

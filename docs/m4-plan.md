@@ -517,6 +517,9 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
    **Decided (owner, 2026-12-14): off, with a one-time tray tip on first run that offers it**, and on by default once the installer can offer it during setup.
 5. **The settings window's look.** WPF's own Fluent theme (`ThemeMode`) is still experimental in .NET 10: using it from code raises WPF0001, which the build treats as an error, and Microsoft says the styles are in progress. The overview already has its own Fluent look in code (`Theme.cs`).
    **Decided (owner, 2026-12-14):** merge WPF's Fluent resource dictionary (`PresentationFramework.Fluent`, by its pack URI, which is not the experimental API) into the settings window only, with `Theme.cs`'s colors on top. Fall back to hand-made styles for the few controls it gets wrong. Decide after a one-day spike at the start of issue 4.
+   **Changed (owner, 2026-12-28), after seeing the spike:** plain Fluent had no identity. Fluent stays for the controls, under Deskswap's own
+   look, a color per desktop ([design-language.md](design-language.md)), instead of `Theme.cs`'s colors. The window opens on a **Desktops page** (miniatures of the monitors and of every desktop:
+   show, trade, name, add, remove, reorder), added to #50; General keeps the settings.
 6. **Language override: live, or after a restart?** Switching every open string (tray, indicator, overview, settings) live is a lot of plumbing for a rare action.
    **Decided (owner, 2026-12-14): no language setting in M4.** The app stays in English and Spanish and keeps following the Windows display
    language, as today; new screens get both languages. An override can come later if anyone asks for it.

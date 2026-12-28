@@ -612,7 +612,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
 
 | File | Contents | Written |
 |---|---|---|
-| `settings.json` | Shortcuts, animation, indicator, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
+| `settings.json` | Shortcuts, animation, restore period, minimized windows in the overview (last content or app icon), whether windows go back to their desktops after a restart (`DeskswapSettings`) | On change; the previous good copy is kept as `settings.json.bak` |
 | `rules.json` | User rules (§5.2), once rules exist | On change; previous good copy as `rules.json.bak` |
 | `layout.json` | Pool, monitor mapping, window snapshot with fingerprints (§5.3); schema 2 since M4 (a schema 1 file loads, without fingerprints) | Within 2 s of a change to the pool; at most once a minute when only titles or placements changed; at session end, on pause and on exit |
 | `journal.dat` | Hidden windows (§8) | Before every hide, and after a switch that showed windows, through a mapped view (§8.1); kept, empty, after a clean exit |
@@ -659,6 +659,21 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (which Windows' Startup apps page can turn off; Deskswap
   shows that, and doesn't override it) or, started as administrator, the scheduled task (§6.4). Settings reads them
   when it opens.
+
+- **The settings window** (`SettingsHost` in Ui) opens from "Settings…" in the tray menu, one at a time, on the monitor
+  under the mouse. Every change applies and saves at once; `Esc` closes it. It is Deskswap's own window, so it belongs to
+  no desktop (§7) and stays on screen when a monitor switches. If the settings file was damaged or couldn't be read at
+  startup, its Desktops and General pages say so until the next start: Windows' Do Not Disturb hides the tray notice. Its look is
+  Deskswap's own ([design-language.md](design-language.md)): WPF's Fluent styles for the controls, merged into this
+  window only.
+  - **Desktops**, its first page, shows each monitor with a miniature of its desktop, and every desktop below in order.
+    Choosing a monitor and then a desktop, or dragging the desktop there, shows it (trading places if another monitor has
+    it, §3.3); the focus stays in Settings, which
+    stays in front of the windows shown. Desktops are also named, added, removed and moved here, with the same
+    operations as in the overview. It follows switches made elsewhere, and says so when Deskswap is paused.
+  - The miniatures are the overview's window pictures (§12, overview-ux.md §9). Fresh ones are taken right before the
+    window opens. A window under it keeps the picture it has, since a new one would show the settings window.
+  - **General** has the desktops at a glance and the settings. The restore settings are saved but do nothing until #53.
 
 ## 11. Localization
 
