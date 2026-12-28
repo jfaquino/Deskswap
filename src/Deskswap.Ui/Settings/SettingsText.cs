@@ -138,6 +138,30 @@ public sealed record SettingsText
     /// <summary>Gets the function that describes it while Windows starts another copy, given that copy's path.</summary>
     public required Func<string, string> StartupOtherCopy { get; init; }
 
+    /// <summary>Gets the name of the setting that starts Deskswap as administrator.</summary>
+    public required string StartupAdmin { get; init; }
+
+    /// <summary>Gets what that does and costs.</summary>
+    public required string StartupAdminDetail { get; init; }
+
+    /// <summary>Gets the warning when any program can change Deskswap's folder.</summary>
+    public required string StartupAdminFolder { get; init; }
+
+    /// <summary>Gets what is wrong when its task was turned off or changed in Task Scheduler.</summary>
+    public required string StartupAdminChanged { get; init; }
+
+    /// <summary>Gets the function that says the copy its task starts, at a path, is gone.</summary>
+    public required Func<string, string> StartupAdminCopyGone { get; init; }
+
+    /// <summary>Gets what to say when Windows didn't say whether it is on.</summary>
+    public required string StartupAdminUnknown { get; init; }
+
+    /// <summary>Gets what to say after the user said no to Windows' question.</summary>
+    public required string StartupAdminDeclined { get; init; }
+
+    /// <summary>Gets what to say after a change that didn't work.</summary>
+    public required string StartupAdminFailed { get; init; }
+
     /// <summary>Gets the button that opens Windows' Startup apps page.</summary>
     public required string OpenStartupApps { get; init; }
 

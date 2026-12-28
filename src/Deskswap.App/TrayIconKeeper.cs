@@ -36,7 +36,11 @@ internal sealed class TrayIconKeeper(NotifyIcon icon)
             return;
         }
 
-        _checks++;
+        if (_checks++ == 0 && Elevation.IsElevated && !TrayIconCheck.AllowTaskbarCreated(window.Handle))
+        {
+            Log.Info("Tray icon: running as administrator, it won't come back if Explorer restarts.");
+        }
+
         if (TrayIconCheck.IsInTaskbar(window.Handle, id))
         {
             _done = true;

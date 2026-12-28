@@ -145,6 +145,15 @@ Para usar los atajos aquí, elige «Reiniciar como administrador» en el menú d
   <data name="SettingsStartupDetail" xml:space="preserve"><value>Deskswap se abre solo cuando inicias sesión, para que tus escritorios estén listos.</value></data>
   <data name="SettingsStartupOffInWindows" xml:space="preserve"><value>Desactivado en las aplicaciones de inicio de Windows, así que Deskswap no se abre cuando inicias sesión. Puedes activarlo allí.</value></data>
   <data name="SettingsStartupOtherCopy" xml:space="preserve"><value>Windows abre otra copia de Deskswap: {0}. Para usar esta, desactiva esta opción y actívala de nuevo.</value></data>
+  <data name="NotifyStartupCopyGone" xml:space="preserve"><value>Deskswap cambió de carpeta, así que Windows ya no lo inicia como administrador. Haz clic aquí para arreglarlo.</value></data>
+  <data name="SettingsStartupAdmin" xml:space="preserve"><value>Iniciar como administrador</value></data>
+  <data name="SettingsStartupAdminDetail" xml:space="preserve"><value>Tus atajos también funcionan sobre las ventanas de administrador, y Deskswap las gestiona. El costo: se ejecuta con todos los permisos sobre este equipo. Se aplica la próxima vez que inicies sesión, y Windows puede pedirte permiso para cambiarlo.</value></data>
+  <data name="SettingsStartupAdminFolder" xml:space="preserve"><value>Cualquier programa puede cambiar la carpeta donde está Deskswap y obtener así todos los permisos. Muévelo a Archivos de programa antes de activar esto.</value></data>
+  <data name="SettingsStartupAdminChanged" xml:space="preserve"><value>Su tarea se desactivó o se cambió en el Programador de tareas, así que Deskswap no se inicia como administrador. Activa esto para configurarla de nuevo.</value></data>
+  <data name="SettingsStartupAdminCopyGone" xml:space="preserve"><value>La copia de Deskswap que inicia ya no está: {0}. Activa esto para iniciar esta copia como administrador.</value></data>
+  <data name="SettingsStartupAdminUnknown" xml:space="preserve"><value>Windows no indicó si esto está activado. El motivo está en el registro.</value></data>
+  <data name="SettingsStartupAdminDeclined" xml:space="preserve"><value>No cambió nada: Windows no recibió tu permiso.</value></data>
+  <data name="SettingsStartupAdminFailed" xml:space="preserve"><value>El cambio no funcionó. El motivo está en el registro.</value></data>
   <data name="SettingsOpenStartupApps" xml:space="preserve"><value>Abrir aplicaciones de inicio</value></data>
   <data name="SettingsStartupOffer" xml:space="preserve"><value>¿Iniciar Deskswap con Windows?</value></data>
   <data name="SettingsStartupOfferDetail" xml:space="preserve"><value>Se abre solo cuando inicias sesión, para que tus escritorios estén listos. Puedes cambiarlo después en General.</value></data>

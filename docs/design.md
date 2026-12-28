@@ -434,7 +434,8 @@ low-level keyboard hook.
     mouse.
   - On by default; it can be turned off (`DeskswapSettings.SlideAnimation`, in Settings from M4). With Windows
     "Animation effects" off, the picture fades instead, in half the time.
-- **Desktop names:** set in the overview, or in the tray (M4). Shown in the indicator, overview and tray menu (M4).
+- **Desktop names:** set in the overview or in the settings window (§10). Shown in the indicator, the overview and the
+  settings window. The tray menu has no desktops (dropped, #8).
 
 ### 6.3 Overview (`Win+Tab`)
 
@@ -459,8 +460,7 @@ its window area. Thumbnails are captured **only while the overview is open**, us
 Deskswap runs as a normal user, so Windows won't let it hide windows of apps running at a higher
 integrity level (as administrator, or system processes). Such windows are detected by comparing the
 process's integrity level with Deskswap's (a process whose level can't be read counts as higher) and are
-left **unmanaged**: always visible, never moved. A one-time tray tip per session explains why. No option to
-run Deskswap elevated for now.
+left **unmanaged**: always visible, never moved. A one-time tray tip per session explains why.
 
 The same rule (User Interface Privilege Isolation) keeps the keys typed into an elevated window from Deskswap's
 keyboard hook, so **Deskswap's shortcuts don't work while an elevated window is in front** (Task Manager runs
@@ -468,16 +468,45 @@ elevated on Windows 11). This is Windows' security boundary, not something a nor
 first time an elevated window comes to the front, a message on that monitor says so for a few seconds (on
 screen, not as a notification, which Windows may silence). The tray menu has **Restart as administrator**
 (Windows asks first; hidden when already elevated), which lasts until Deskswap is next started normally. Ways
-to make it permanent, later:
+to make it permanent:
 
-- **M4:** an opt-in "Start with Windows as administrator" (a scheduled task with highest privileges), so
+- **M4:** an opt-in "Start as administrator" (Settings → General; a scheduled task with highest privileges), so
   shortcuts work everywhere and elevated windows can be managed too; the cost is that Deskswap runs with full
   rights. A Run-key entry can't do it: Windows blocks elevation in the sign-in path. Registering the task needs
   administrator rights, so turning the option on asks once (UAC). It is offered only to administrator accounts
   (for a standard user, "highest privileges" are the normal ones). The task starts Deskswap at normal priority
   (Task Scheduler's default, 7, is a background priority: below-normal CPU, low I/O and memory priority), with no
   time limit (the default stops a task after 3 days), on battery too. While it is on, the normal Run-key start is
-  off.
+  off; turning it off puts that back, and turning "Start Deskswap with Windows" off removes both.
+  - **The change** is made by `Deskswap.exe --startup-task register|unregister <user SID>`, run through `runas`, with
+    `schtasks`; its exit code says how it ended (`StartupTaskExit`). It refuses to register for another account than the
+    one it runs as. When Deskswap itself runs as administrator, it makes the change without a question. The Run value
+    changes only once the task was read back, so saying no, or a failure, changes nothing. At startup, a Run value found
+    beside a working task is removed: it could start first and leave Deskswap without its rights.
+  - **The task** is `Deskswap startup <user SID>`, one per user. The user may read it (Settings shows what it does without
+    asking for rights); only administrators may change it. Its definition goes to `schtasks` in a folder only
+    administrators can write to: in the user's temp folder, another program could change it before it is read.
+    Task Scheduler's "End" may not kill Deskswap, because that would take the watchdog, in the same job, with it.
+  - **Settings shows what the task does now**, read every 2 s with the normal start: on only if the task and its sign-in
+    trigger are enabled, it has the highest rights, and the copy it starts is there. Otherwise it is off, and the text says
+    why (turned off or changed in Task Scheduler; copy gone; Windows said no). Turning it on sets the task up again.
+    A moved copy can't fix the task by itself as it does the Run value, so a tray notice says so at start.
+  - **Who sees it:** an administrator with a filtered token, also while Deskswap runs as administrator (their token is
+    then the full one of the pair, and the taskbar's process must be theirs), and anyone who has a working or broken task.
+    A standard user doesn't, nor does anyone with UAC off, whose apps all have full rights already.
+  - **The folder matters.** Windows starts the copy with full rights without asking, so whoever can write to its folder
+    can get those rights. When an account other than Administrators, SYSTEM or TrustedInstaller can change the folder, a
+    file in it or a folder above (`FileTampering`), the setting warns and says to move Deskswap to Program Files. It
+    doesn't refuse: until the installer (M5) every copy is a portable one. M5 must install per machine, in Program Files,
+    and can then refuse elsewhere; it should register the task for the installed path, remove it when uninstalling, and
+    ship self-contained, since a user's environment variables (`DOTNET_ROOT`, startup hooks, profilers) also reach an
+    elevated .NET app.
+  - **Running as administrator otherwise:** the watchdog gets the same rights, so it can show administrator windows
+    again. The sign-in time in the layout is the session's, not the token's, so restore works the same. Windows keeps
+    Explorer's "new taskbar" message from elevated windows, so Deskswap asks for it (`TrayIconCheck.AllowTaskbarCreated`);
+    otherwise its icon would be lost when Explorer restarts. A copy started by hand meanwhile may not open the running
+    one's mutex, which counts as "already running". Deskswap opens nothing but Windows' Settings page, by its
+    `ms-settings:` address, which Windows starts with normal rights.
 - **M5:** UI Access (`uiAccess="true"` in the manifest), which lets a normal-rights app receive input over
   elevated windows. Windows grants it only to signed apps installed in a secure location (Program Files), so it
   comes with the signed installer.
@@ -728,7 +757,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
     defaults and doesn't save over it until the next start.
 - **Start with Windows** isn't stored in a file of Deskswap's: it is the Run value under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (which Windows' Startup apps page can turn off; Deskswap
-  shows that, and doesn't override it) or, started as administrator, the scheduled task (§6.4, #55).
+  shows that, and doesn't override it) or, started as administrator, the scheduled task (§6.4). Never both.
   - The value is named `Deskswap` and holds `"<full path>\Deskswap.exe" --startup`. General → "Start Deskswap with
     Windows" adds and removes it.
   - Windows' own switch is the first byte of the value of the same name under
@@ -973,7 +1002,7 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 | **M1** | Pool model with go to / next / previous / swap / add / remove; show/hide per monitor; eligibility; journal, watchdog and startup recovery; keyboard hook with default shortcuts; indicator; tray menu (Show all windows, Pause, Exit); restore pool and monitor mapping after a Deskswap restart; English and Spanish resources | Replace your current app for daily use |
 | **M2** | Event-driven new-window placement; activation switches desktop; move-window shortcuts; pinning; elevated windows left unmanaged; monitor connect/disconnect; windows travel with their desktop | Work without ever placing windows by hand |
 | **M3** | Overview (`Win+Tab`) with live previews and drag and drop, add/remove/rename/reorder; Fluent UI in WPF; restyled indicator; slide animation ([overview-ux.md](overview-ux.md)) | Manage desktops visually |
-| **M4** | Restore after a restart: desktops, and each reopened window back on its desktop (§5.3); settings window with shortcut editor (same Fluent UI); `settings.json`; start with Windows, and as administrator (§6.4); sign-out and shutdown handled as an exit (§8); desktops in the tray menu, with rename (§6.2). Plan: [m4-plan.md](m4-plan.md) | Restart and find your desktops where they were |
+| **M4** | Restore after a restart: desktops, and each reopened window back on its desktop (§5.3); settings window with shortcut editor (same Fluent UI); `settings.json`; start with Windows, and as administrator (§6.4); sign-out and shutdown handled as an exit (§8). Plan: [m4-plan.md](m4-plan.md) | Restart and find your desktops where they were |
 | **M5** | Installer, code signing, auto-update | Share it with others |
 
 M1–M5 are the core. The features come after it, in this order unless decided otherwise:
@@ -990,6 +1019,6 @@ M1–M5 are the core. The features come after it, in this order unless decided o
   Moving a window to another desktop is done with the move-window shortcuts (§3.4) and by dragging it in the
   overview (overview-ux.md §5).
 - **Reordering desktops by most recent use** (a macOS option): not planned.
-- **Running elevated to manage admin windows:** opt-in startup task in M4, UI Access with the signed installer
+- **Running elevated to manage admin windows:** opt-in startup task since M4, UI Access with the signed installer
   in M5 (§6.4).
 - **Distribution** (MSIX/Store vs installer), **code signing** and the **license** are decided before M5.

@@ -102,6 +102,10 @@ internal static class Icons
     public static Geometry Lock { get; } = Create(
         "M 4,7 H 12 A 1,1 0 0 1 13,8 V 13 A 1,1 0 0 1 12,14 H 4 A 1,1 0 0 1 3,13 V 8 A 1,1 0 0 1 4,7 Z M 5,7 V 5 A 3,3 0 0 1 11,5 V 7");
 
+    /// <summary>Gets a shield, for starting as administrator.</summary>
+    public static Geometry Shield { get; } = Create(
+        "M 8,1.5 L 13.5,3.5 V 7.5 C 13.5,11 11.2,13.3 8,14.5 C 4.8,13.3 2.5,11 2.5,7.5 V 3.5 Z");
+
     /// <summary>Gets a warning triangle.</summary>
     public static Geometry Warning { get; } = Create("M 8,2 L 14.5,13.5 H 1.5 Z M 8,6.2 V 9.6 M 8,11.5 V 11.6");
 

@@ -75,7 +75,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _trayIconKeeper = new TrayIconKeeper(_trayIcon);
         if (startedByWindows)
         {
-            Log.Info("Started by Windows at sign-in.");
+            // Windows blocks elevation for Run values, so only the task can have done that (design §6.4).
+            Log.Info(Elevation.IsRaised
+                ? "Started by Windows at sign-in, as administrator (by the scheduled task)."
+                : "Started by Windows at sign-in.");
         }
 
         // Read once, before the hooks start (m4-plan §2.3).
@@ -86,7 +89,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
             Notify(notice, ToolTipIcon.Warning);
         }
 
-        _startup = new StartupSwitch(new RunKeyStartup(Environment.ProcessPath ?? Application.ExecutablePath), _settings);
+        string executable = Environment.ProcessPath ?? Application.ExecutablePath;
+        _startup = new StartupSwitch(new RunKeyStartup(executable), new ScheduledTaskStartup(executable, Log.Info), _settings);
         _controller = new DeskswapController { Settings = EffectiveSettings(_settings.Current) };
         _settings.Changed += (_, _) => OnSettingsChanged();
         _controller.Notify += (_, message) => Notify(message, ToolTipIcon.Info);
@@ -140,9 +144,25 @@ internal sealed class TrayApplicationContext : ApplicationContext
         SystemEvents.SessionSwitch += OnSessionSwitch;
         OnPausedChanged();
 
+        CheckStartup(startedByWindows);
+    }
+
+    private async void CheckStartup(bool startedByWindows)
+    {
+        var view = await _startup.CheckAsync();
+
         // Last, so that a notice about something that went wrong comes first; the offer then waits for the next start.
-        _startup.FixStalePath();
-        if (!_notified && _startup.TakeTrayOffer(startedByWindows))
+        if (_notified)
+        {
+            return;
+        }
+
+        if (view is { Task.Status: StartupTaskStatus.CopyGone, IsTaskAvailable: true })
+        {
+            Log.Info("Start as administrator: told in a tray notice that the copy the task starts is gone.");
+            Notify(Strings.NotifyStartupCopyGone, ToolTipIcon.Warning, ShowSettings);
+        }
+        else if (_startup.TakeTrayOffer(startedByWindows))
         {
             Log.Info("Start with Windows: offered in a tray notice.");
             Notify(Strings.NotifyStartupOffer, ToolTipIcon.Info, ShowSettings);
@@ -293,6 +313,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         StartupDetail = Strings.SettingsStartupDetail,
         StartupOffInWindows = Strings.SettingsStartupOffInWindows,
         StartupOtherCopy = Strings.SettingsStartupOtherCopy,
+        StartupAdmin = Strings.SettingsStartupAdmin,
+        StartupAdminDetail = Strings.SettingsStartupAdminDetail,
+        StartupAdminFolder = Strings.SettingsStartupAdminFolder,
+        StartupAdminChanged = Strings.SettingsStartupAdminChanged,
+        StartupAdminCopyGone = Strings.SettingsStartupAdminCopyGone,
+        StartupAdminUnknown = Strings.SettingsStartupAdminUnknown,
+        StartupAdminDeclined = Strings.SettingsStartupAdminDeclined,
+        StartupAdminFailed = Strings.SettingsStartupAdminFailed,
         OpenStartupApps = Strings.SettingsOpenStartupApps,
         StartupOffer = Strings.SettingsStartupOffer,
         StartupOfferDetail = Strings.SettingsStartupOfferDetail,

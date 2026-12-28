@@ -1,6 +1,7 @@
 # M4 plan: Settings and restore
 
 Status: proposal v2 (2026-12-14). The owner answered every question in §5. The issues are filed: #47–#56, and #8 for the tray (§3, §4).
+**#8 was dropped (owner, 2026-12-28):** names can already be changed in the settings window and in the overview.
 v2: M4 is trimmed to the core. App rules and group by app (#7) move to the features after it (§7), and workspaces
 become the first of those ([workspaces.md](workspaces.md)).
 
@@ -19,7 +20,7 @@ M4's goal (design §14) is **"Restart and find your desktops where they were."**
 - a settings window with a shortcut editor, in the same Fluent UI;
 - start with Windows, plus an opt-in "start as administrator";
 - `settings.json` with a corrupt-file backup and defaults;
-- desktops in the tray menu, with rename (#8).
+- ~~desktops in the tray menu, with rename (#8)~~: dropped (owner, 2026-12-28), because names can already be changed in the settings window and in the overview.
 
 Out of M4, now features: app rules (design §5.2) and group by app in the overview (#7, still in the GitHub
 milestone "M4: Settings and restore" until the owner moves it).
@@ -44,7 +45,7 @@ This document:
 | **Session end** | Nothing handles `WM_QUERYENDSESSION`/`WM_ENDSESSION`. At sign-out or shutdown, Deskswap is ended like any app: the layout may be up to 2 s stale, and hidden windows stay hidden. | §2.6 |
 | **Window identity** | `WindowInspector.GetTitle`, `GetClassName`, `GetAppPath` (image path). `AppIds.Of` returns the taskbar's app: the window's AppUserModelID, else the hosted Store app's (`ApplicationFrameWindow`), else the package's app ID, else the exe path. It is cached per window and per process. | §2.1. Note: `AppIds` caches a Store frame's id even when the hosted app isn't there yet, so it gets `ApplicationFrameHost.exe`'s path. |
 | **Shortcuts** | `ShortcutMap.Defaults` (Core) is the only map. `KeyboardHook` (WH_KEYBOARD_LL) matches with `ShortcutMatcher`. `TrayApplicationContext.UpdateShortcutMap` switches between the defaults, pause-only (`Only(TogglePause)`) and overview (`WhileOverviewOpen`, which adds bare Esc). `KeyChord` is (`KeyModifiers`, virtual key), and a command can have several chords (`ToggleOverview`: `Win+Tab` and `Win+Ctrl+↑`). | A user map, its persistence, and a conflict check. |
-| **Tray menu** | Built in `TrayApplicationContext`: a version line, Show all windows and pause / Resume, Restart as administrator (hidden when elevated), Exit. Left click opens the overview. | Desktops with rename (#8), Settings…. |
+| **Tray menu** | Built in `TrayApplicationContext`: a version line, Show all windows and pause / Resume, Restart as administrator (hidden when elevated), Exit. Left click opens the overview. | Settings…. (Desktops with rename, #8, was dropped on 2026-12-28.) |
 | **UI** | `Deskswap.Ui` is WPF written in code, with no XAML, and its own Fluent look (`Theme.cs`, Segoe Fluent Icons). It runs on the app's UI thread. Renaming exists (`DesktopPool.Rename`, `DeskswapController.RenameDesktop`). | A settings window and a rename dialog. |
 
 ## 2. Research and decisions
@@ -230,6 +231,7 @@ Rules are no longer in M4. What was settled about them is kept here, and in desi
     - `ExecutionTimeLimit` `PT0S` (the default stops it after 3 days);
     - starts and keeps running on battery;
     - `MultipleInstancesPolicy` `IgnoreNew`.
+  - One task per user, `Deskswap startup <SID>`; design §6.4 has the details settled in #55.
   - While the task is on, the Run value is removed, and turning the task off puts it back: they are exclusive, and the single-instance mutex covers a race anyway.
   - "Restart as administrator" in the tray stays as it is.
 
@@ -458,9 +460,9 @@ Sizes: **S** is about a day; **M** a few days; **L** a week or more, or several 
 - **Design:** §6.4 (updated), §15.
 - **Depends on:** 5.
 
-### 10. Desktops in the tray menu, with rename (#8) (S–M)
+### 10. Desktops in the tray menu, with rename (#8): dropped
 
-#8's scope is settled (Q7). Text to add:
+**Dropped (owner, 2026-12-28):** names can already be changed in the settings window and in the overview. What it would have been:
 
 - **The menu:** a "Desktops" submenu with one item per desktop, showing its number and name, with a check on those shown and the monitor name beside a desktop shown on another monitor.
 - **Clicking a desktop:** goes to it on the monitor the tray is on, swapping as `Win+Ctrl+N` does.
@@ -493,14 +495,14 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 | 6 | #52 Restore 1: matcher | M | 4, 5, 8 |
 | 7 | #53 Restore 2: apply at startup | M | 8 |
 | 8 | #54 Shortcut editor | L | 6, 7, 9 |
-| 9 | #55 Start as administrator | M | 8, 10 |
-| 10 | #8 Tray desktops and rename | S–M | 8, 9 |
+| 9 | #55 Start as administrator | M | 8 |
+| — | #8 Tray desktops and rename: dropped (2026-12-28) | — | — |
 | 11 | #56 M4 smoke test | M | — |
 
 - **Why this order:** plumbing first (1, 2). Then the cheap safety fix (3), the window (4), and start with Windows (5), so the restore work (6, 7) can be checked at a real logon early: restore is the goal and needs the most on-screen rounds.
-- **Then the rest:** the shortcut editor, the elevated start and #8 are independent and can fill gaps.
+- **Then the rest:** the shortcut editor and the elevated start are independent and can fill gaps.
 - **Parallel work:** "Can run beside" pairs touch different files. Issues 8 and 9 both touch `TrayApplicationContext` lightly, so run them in separate worktrees and merge one after the other.
-- **Total:** 2 S, 6 M, 1 L, 1 S–M and 1 M with several rounds, about 3–4 weeks of sessions.
+- **Total:** 2 S, 6 M, 1 L and 1 M with several rounds, about 3–4 weeks of sessions.
 
 ## 5. Questions for the owner (all decided)
 
@@ -525,6 +527,7 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
    language, as today; new screens get both languages. An override can come later if anyone asks for it.
 7. **Tray desktops (#8): what a click does.**
    **Decided (owner, 2026-12-14): go to the desktop on the monitor the tray is on**, with Rename in each desktop's submenu (§3, issue 10). The alternative, a submenu with only renames, makes the tray list less useful.
+   **Dropped (owner, 2026-12-28):** names can already be changed in the settings window and in the overview, so the tray menu gets no desktops.
 8. **Should Deskswap relaunch apps after a reboot?** On macOS the operating system reopens apps (the "Reopen windows
    when logging back in" checkbox); Windows has its own "Restart apps" setting, and browsers restore themselves.
    **Decided (owner, 2026-12-14): no, as on macOS.** Deskswap restores where windows go, not which apps run. The help and README say to turn on
