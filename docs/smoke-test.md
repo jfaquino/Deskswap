@@ -17,6 +17,7 @@ Each item is in one of four buckets:
 | Run | Date | Commit | Machine | Who |
 |---|---|---|---|---|
 | M3 | 2026-12-10 | `505c155` (main), Release | Windows 11 Pro 26300, two 1920×1080 monitors (left `\\.\DISPLAY2`, right `\\.\DISPLAY1`, primary), both pacing about 8.3 ms (no 60 Hz monitor), RTX 4060 Ti, taskbar "combine: always", "show apps on the taskbar where the window is open" | A Claude session drove every on-screen step by script, judged from the log and window state. Owner: started Deskswap, approved the UAC prompt, one real key press (focus check) and one real click (S1.15). |
+| M4, part 1 of 3 | 2026-12-28 | `1c6601a` (main), Release | The same PC and monitors, Windows 11 Pro build 26300, keyboard US-International, taskbar as before, with Deskswap's overview button pinned | A Claude session, by script, judged from the log, the files, UI Automation and window positions. Owner: approved the run and one Explorer restart. Results: [M4 run](#results-of-the-m4-run). |
 
 Result: **pass**, **fail** (with an issue draft below), **partial**, or **skipped** (with the reason).
 
@@ -163,12 +164,134 @@ needs to be away for at least 5 minutes.
 
 ## (d) Later milestones
 
-| § 13 item | Milestone | M3 result |
+These were M4's when the list was made. They ran in the [M4 run](#results-of-the-m4-run).
+
+| § 13 item | How | M3 result | M4 result |
+|---|---|---|---|
+| Reboot: layout restores within the restore period | Restart the PC with the owner's apps on several desktops | skipped: M4 | **partial**: passes after a simulated restart (R1–R7); the real one is part 2 |
+| Two windows of the same app with different titles restore to their own desktops | Three Chrome windows on desktops 3, 4 and 5 | skipped: M4 | **partial**: passes after a simulated restart (R1, R4); the real one is part 2 |
+| Corrupt `settings.json`: backup and defaults; shortcuts not lost on upgrade | Garbage in `settings.json` → the last good copy; garbage in its `.bak` too → the defaults. Unit tests: `BackedUpFileTests.*`, `SettingsJsonTests.*`, `ShortcutBindingsTests.*` | skipped: M4 | **pass** (G9–G10). The upgrade merge by unit tests |
+| A shortcut already registered by another app: report the conflict in Settings | A test tool holds `Ctrl+Alt+K`; record it in Settings → Shortcuts | skipped: M4 | **pass** (K3) |
+
+## Results of the M4 run
+
+**M4 can't be closed yet:** parts 2 and 3 haven't run. Part 1, everything that needs no restart of the PC, ran on
+2026-12-28 at `1c6601a`. Nothing Deskswap does in it failed. Two things are open: the check with Telegram was skipped,
+and some switches took over 50 ms (issue M4-1 below).
+
+Deskswap's data was backed up before and put back after each script, checked by hash. Every window of the owner's was
+where it had been after each script (not compared after the Explorer restart).
+
+### Settings: General and `settings.json` (#47, #50, #51)
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| G1 | Slide animation off | **pass** | No slide logged from the next switch on; 2 slides in the 2 switches before. |
+| G2 | Minimized windows: app icon | **pass** for the setting | Saved at once and kept after a start. What the overview shows was not checked. |
+| G3 | Overview button off and on | **pass** | Off: gone from both taskbars in 31 ms, only the owner's pin left. On: back in 47 ms. |
+| G4 | Restore period, and putting windows back off | **pass** for the setting | Saved at once, and the period is grayed out while it is off. A restore with these values was not run. |
+| G5 | Start with Windows on and off | **pass** | The Run value is the quoted path and `--startup`; off removes it. A real sign-in is part 2. |
+| G6 | Start as administrator | not run | Part 2 (S2.18, S2.19). At `b3611f0` a script passed 23 of 23 checks without signing out. |
+| G7 | Exit and start with every choice changed | **pass** | The page and the file say the same as before; no slide and no overview button after the start. |
+| G8 | `Esc` closes Settings; opened again from the tray while covered, the same window comes forward | **pass** | |
+| G9 | Garbage in `settings.json` | **pass** | Log: "Settings file was corrupt and was moved to …", "Settings were loaded from the last good copy". The choices and shortcuts are back, the damaged file is kept, and Settings says so on Desktops and General. The tray notice was not checked: Do Not Disturb hides it on this PC. |
+| G10 | Garbage in `settings.json` and its `.bak` | **pass** | Log: "Settings were reset to the defaults: no good copy was left." Settings says so and the default shortcuts work. |
+
+### Shortcut editor (#54)
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| K1 | Change "Next desktop" to `Win+Alt+→` | **pass** | The new one works at once and after an exit and a start; the old one no longer does. |
+| K2 | Refusals: another command's shortcut, a key alone, removing the last pause shortcut | **pass** | Each with its reason, and none of them ran. `Esc` ends the recording and leaves Settings open. |
+| K3 | A shortcut another app holds (`Ctrl+Alt+K`) | **pass** | "Another app uses this shortcut"; pressed, it runs Deskswap's command and not the tool's. |
+| K4 | `Ctrl+Alt+E` for a command, then right Alt+E in a text box | **pass** | Types é (U+00E9) and runs nothing. Left Ctrl+left Alt+E runs the command. Right Alt+E can't be recorded. |
+| K5 | "Reset all" and "Undo reset" | **pass** | The file's shortcuts are the defaults again, letter for letter. |
+| K6 | What Narrator would read | **partial** | By UI Automation: every control that takes the keyboard has a name (General 14, Shortcuts 91, Desktops 26, About 5), such as "Change Win+Ctrl+Right arrow: Next desktop", "Replaces a Windows shortcut". Nobody listened to Narrator itself. |
+| K7 | `Win+L` while recording | skipped | It locks the PC. Unit tests cover it. |
+
+### Restore after a restart, simulated (#49, #52, #53)
+
+The saved layout was given another sign-in's time and other window ids, and Deskswap was started as Windows starts it
+(`--startup`). Test windows: three of Chrome's on desktops 3–5, Calculator on 6, Character Map pinned.
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| R1 | A click and `Enter` in another app, then Chrome comes back by itself | **pass** | Its windows went to desktops 3, 4 and 5; both monitors stayed. |
+| R2 | A click on the taskbar, then Chrome opens | **pass** | The monitor followed: "click in explorer (Shell_TrayWnd) 1.3 s before". |
+| R3 | Calculator opened from Start, `Enter` held for 1 s | **pass** | Followed to desktop 6: "Enter in SearchHost … 0.4 s before". |
+| R4 | Chrome comes back right after R3 | **pass** | Back on its desktops, not followed: one press opens one app. |
+| R5 | Calculator opened from Command Palette | **pass** | Skipped until now. Followed: "Enter in Microsoft.CmdPal.UI … 0.5 s before". |
+| R6 | A shortcut double-clicked in File Explorer | **pass** | Followed: "click in explorer (CabinetWClass) 0.5 s before". |
+| R7 | Paused in the middle of a restore | **pass** | Pausing showed every window; Calculator, opened meanwhile, was left alone. Resumed: all five windows went to their desktops or pin and were hidden again, and the monitors stayed. |
+
+### Taskbar order and the overview button (#68)
+
+| # | Check | Result | Note |
+|---|---|---|---|
+| T1 | Telegram on the main taskbar beside idle pins | **skipped** | It means moving Telegram's window to the main screen, and the owner said no. Only tested on the left taskbar, which has no idle pins. |
+| T2 | The owner's other apps beside the idle pins (File Explorer, Visual Studio Code, To Do): switch away and back once | **pass** | Every button was back in its place. This doesn't stand in for T1: Telegram is the app whose ID can't be read. |
+| T3 | A click opens the overview, a second closes it, the keyboard goes back | **pass** | 3 of 3 on each taskbar, open in 82–128 ms. |
+| T4 | Not in `Alt+Tab` | **pass** | Judged by pixels: 0 rows of its icon, 9 with a test window that has the same icon. |
+| T5 | No helper window seen on any monitor | **pass** | Just started, turned on, overview opened and closed from each taskbar, another desktop, back, paused, and after an Explorer restart. Looked at every few ms: 4,625 and 3,022 looks, 0 sightings. |
+| T6 | Paused, a click on it | **pass** | A message after 48 ms, and no overview. |
+| T7 | One Explorer restart, not as administrator | **pass** | See below. |
+
+**Explorer restart.** The script ended Explorer and waited for it to be gone (114 ms). Windows started it again by
+itself, and the script started none. Both taskbars were back 0.3 s after the end, and the tray icon and both overview
+buttons after 2.1 s. Clicks and switching worked. The taskbars answered every time in the next 8 s, so nothing froze.
+In an earlier script the taskbar froze for about 90 s when a second Explorer was started before the first had closed.
+With Deskswap running and one Explorer at a time it didn't happen, so nothing here points to Deskswap; the cause of that
+freeze isn't proved. Windows itself put the buttons of the left taskbar in another order after the restart.
+
+### Timing against § 12
+
+Key to switch applied, in ms, from the logs that were kept (34 switches by injected keys, 16 starts).
+
+| | Switches | Median | Max | Over 50 ms |
+|---|---|---|---|---|
+| Slide on, after the first switch | 19 | 37 | 68 | **4** (50.4, 51.4, 65.3, 67.7) |
+| Slide off, after the first switch | 4 | 18 | 27 | 0 |
+| The first switch after a start, slide on | 9 | 86 | 113 | **9** |
+| The first switch after a start, slide off | 2 | 62 | 64 | **2** |
+
+The slow first switch is known (52–94 ms before). The scripts started Deskswap often, so most switches here come soon
+after a start. In normal use the share over 50 ms should be smaller, but that wasn't measured.
+
+### Still to run
+
+| Part | Check | Result |
 |---|---|---|
-| Reboot: layout restores within the restore period | M4 (auto-remember and restore after reboot) | skipped: M4 |
-| Two windows of the same app with different titles restore to their own desktops | M4 (same) | skipped: M4 |
-| Corrupt `settings.json`: backup and defaults; shortcuts not lost on upgrade | M4. The file, its `.bak` and the upgrade merge came with #47: unit tests `BackedUpFileTests.*`, `SettingsJsonTests.*`, `ShortcutBindingsTests.*`. On screen in the M4 run: garbage in `settings.json` → a tray notice and the last good copy; garbage with no `.bak` → the defaults and a notice | skipped: M4 |
-| A shortcut already registered by another app: report the conflict in Settings | M4 (settings window with shortcut editor, #54). On screen in the M4 run: with a test tool holding `Ctrl+Alt+K`, record it in Settings → Shortcuts → "Another app uses this shortcut", and the shortcut runs Deskswap's command, not the tool's | skipped: M4 |
+| 2 | A real restart of the PC with the owner's apps, compared with a layout saved just before. At `2ddc3da` a test set passed 20 of 21; the one failure led to #67 | not run |
+| 2 | S2.17–S2.19: a real sign-in, also as administrator, and the tray icon after Explorer restarts while elevated (what #55 is open for) | not run |
+| 2 | S2.15: a sign-out, and one that is cancelled | not run |
+| 3 | Starting with a monitor unplugged | not run |
+| 3 | Touchpad gestures, if there is a touchpad (none was found on this PC in #54) | not run |
+
+### Issue drafts from the M4 run
+
+Not filed.
+
+#### Issue M4-1: The first switches after a start take more than 50 ms
+
+Severity: **fix soon** (§12 asks for under 50 ms; nothing is lost and it passes after a few switches).
+
+**Steps**
+
+1. Exit Deskswap and start it.
+2. Press `Win+Ctrl+→`, then `Win+Ctrl+←`, on a monitor whose desktop has windows. Read the "ms after the key" values in the log.
+
+**Expected:** Under 50 ms from the key to the switch, the first time too.
+
+**Actual:** The first switch after a start took 60–113 ms with the slide (9 of 9 over 50 ms) and 59 and 64 ms without
+it. Four of the 19 later ones with the slide took 50–68 ms; the others 37 ms (median).
+
+**Where the time went** (the breakdown in the same log lines):
+
+- The first switch: the pictures took 21–42 ms, against about 20 ms later on, and the rest of the preparation was slower too.
+- The four later ones: showing the windows took 23–42 ms for 3–7 windows. These were the first times those windows came
+  back after the start. Windows that had come back once already took 2–6 ms.
+
+**Not known:** Why showing a window is slow the first time.
 
 ## Results of the M3 run
 
