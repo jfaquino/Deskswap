@@ -58,6 +58,7 @@ public sealed class TaskbarReader : IDisposable
     private IUIAutomationCondition? _buttons;
     private readonly Dictionary<nint, IUIAutomationElement> _taskbars = [];
     private readonly Dictionary<Guid, string?> _knownFolders = [];
+    private readonly AppTargets _targets = new();
 
     /// <summary>Initializes a new instance of the <see cref="TaskbarReader"/> class and starts its thread.</summary>
     public TaskbarReader()
@@ -223,7 +224,7 @@ public sealed class TaskbarReader : IDisposable
                 }
             }
 
-            return Done([.. buttons.OrderBy(b => b.Position).Select(b => b.Button)], null);
+            return Done([.. buttons.OrderBy(b => b.Position).Select(b => b.Button with { Target = _targets.Of(b.Button.AppId) })], null);
         }
         catch (COMException ex)
         {

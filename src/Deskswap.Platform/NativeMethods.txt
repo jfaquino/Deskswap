@@ -188,6 +188,9 @@ PropVariantToStringAlloc
 PropVariantClear
 GetApplicationUserModelId
 SHGetKnownFolderPath
+SHCreateItemFromParsingName
+IShellItem2
+PKEY_Link_TargetParsingPath
 EVENT_SYSTEM_CAPTUREEND
 GetAncestor
 WindowFromPoint
