@@ -164,6 +164,7 @@ internal sealed class OverviewButtonWindows(Action clicked) : IDisposable
 
         protected override void WndProc(ref Message m)
         {
+            TaskbarTab.KeepOffScreen(Handle, m.Msg, m.LParam);
             switch (TaskbarTab.Read(m.Msg, m.WParam, m.LParam))
             {
                 case TaskbarTabSignal.Clicked:

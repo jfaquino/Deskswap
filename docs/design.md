@@ -524,6 +524,10 @@ name, apart from the settings window's button.
     That is the one kind of window found that has a button but isn't in `Alt+Tab` or Task View. `WS_EX_APPWINDOW`, a
     hidden owner and cloaking all give a button and an `Alt+Tab` entry. Nothing documents the difference, so a Windows
     update may change it; then the button would also show in `Alt+Tab`, and nothing else would break.
+  - It is never seen. Windows parks other minimized windows at -32000, but gives a minimized `WS_EX_NOACTIVATE` window a
+    place at the bottom left of the main monitor, where its title bar shows. So the window changes that place to -32000 as
+    Windows asks about it (`WM_WINDOWPOSCHANGING`), before it is drawn. `SetWindowPlacement` can't: Windows moves such a
+    place back onto the screen. Its normal place stays on its monitor, which decides the taskbar its button is on.
   - A click asks the window to open (`WM_SYSCOMMAND`), which it refuses. The first click with an administrator's window in
     front sometimes only brings it to the front (`WM_ACTIVATE`), so that counts too when the mouse is on a taskbar. Both
     usually come, a millisecond apart, and count once.

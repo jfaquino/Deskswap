@@ -46,6 +46,9 @@ public static class TaskbarTab
     /// <summary>The window's extended style: <c>WS_EX_NOACTIVATE</c>.</summary>
     public const int ExtendedStyle = 0x08000000;
 
+    /// <summary>Where Windows parks other minimized windows, in both directions.</summary>
+    private const int Parked = -32000;
+
     private const uint RestoreCommand = 0xF120; // SC_RESTORE
     private const uint MinimizeCommand = 0xF020; // SC_MINIMIZE
     private const string ExplorerSettings = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
@@ -87,6 +90,27 @@ public static class TaskbarTab
             area.Height / 2,
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOZORDER);
         PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE);
+    }
+
+    /// <summary>
+    /// Keeps the minimized window off every screen. Call it with each message, before Windows handles it. Windows parks
+    /// other minimized windows out of sight, but gives one with <c>WS_EX_NOACTIVATE</c> a place at the bottom of the main
+    /// monitor, where its title bar shows. Changing the place as Windows asks about it means it never shows, not even
+    /// for a frame. Its normal place, which decides the taskbar its button is on, stays on its monitor.
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <param name="message">The message number.</param>
+    /// <param name="lParam">Its second parameter.</param>
+    public static unsafe void KeepOffScreen(nint window, int message, nint lParam)
+    {
+        if ((uint)message != PInvoke.WM_WINDOWPOSCHANGING || lParam == 0 || !PInvoke.IsIconic(new HWND(window)))
+        {
+            return;
+        }
+
+        var position = (WINDOWPOS*)lParam;
+        position->x = Parked;
+        position->y = Parked;
     }
 
     /// <summary>Sets the window's icons, which its button shows.</summary>
