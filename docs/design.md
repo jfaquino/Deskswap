@@ -540,6 +540,8 @@ name, apart from the settings window's button.
   off, or the button was clicked with the middle button), the new copy passes the click on and exits (`OverviewRequest`), also to
   a copy that runs as administrator. The pin's icon is `Overview.ico`, next to the program. Turning the setting off
   leaves the pin, which still works.
+- **Unpinned, it doesn't keep its place:** a switch takes the windows' buttons off and puts them back at the end (§9), and
+  the overview button stays, so it ends up to their left. Deskswap never moves it; pinning it is what fixes its place.
 - **In each state:**
   - *Paused* (also by "Show all windows and pause"): the button stays, and a click says on screen that Deskswap is paused and how to
     resume. It doesn't resume by itself, because that hides windows.
@@ -690,8 +692,8 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
       app's), else its executable's path, which is how the taskbar names apps without an ID (`AppIds`). One button
       and one app left without a match are matched to each other (an app can set an ID for its whole process that
       no API can read). A button of an app whose windows Deskswap hid doesn't count: Windows keeps a button for a
-      hidden Store app's frame. Nor do Deskswap's own buttons (§6.5). The matched windows then take, among themselves, the places they had, in the order read
-      (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
+      hidden Store app's frame. Nor do Deskswap's own buttons (§6.5). The matched windows then take, among themselves,
+      the places they had, in the order read (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
       Deskswap hid or showed windows); it is tried again, 3 times at most.
     - **An app with windows on both desktops** of a monitor keeps its button in place: Windows takes an app's button
       off only when its last window there is hidden, so one of its incoming windows is shown before the switch's

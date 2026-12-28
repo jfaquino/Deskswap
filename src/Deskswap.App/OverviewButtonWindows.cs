@@ -38,6 +38,7 @@ internal sealed class OverviewButtonWindows(Action clicked) : IDisposable
             }
         }
 
+        bool failed = false;
         foreach (var monitor in wanted)
         {
             if (!_windows.TryGetValue(monitor.Id, out var window))
@@ -46,14 +47,15 @@ internal sealed class OverviewButtonWindows(Action clicked) : IDisposable
                 Log.Info($"Overview button: added on {monitor.DeviceName}.");
             }
 
-            bool ok = window.EnsureAdded();
-            if (!ok && !_failed)
-            {
-                Log.Info("Overview button: no taskbar takes it yet; trying again until one does.");
-            }
-
-            _failed = !ok;
+            failed |= !window.EnsureAdded();
         }
+
+        if (failed && !_failed)
+        {
+            Log.Info("Overview button: a taskbar doesn't take it yet; trying again until it does.");
+        }
+
+        _failed = failed;
 
         if (!on)
         {
