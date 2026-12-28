@@ -54,6 +54,12 @@ public sealed record DeskswapSettings
     /// </summary>
     public TimeSpan RestorePeriod { get; init; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>
+    /// Gets how far the one-time offer to start with Windows got. Whether Deskswap does start with Windows isn't kept
+    /// here: Windows' own registration is the truth (design §10).
+    /// </summary>
+    public StartupOffer StartWithWindowsOffer { get; init; } = StartupOffer.NotYet;
+
     /// <summary>Gets the shortcuts (design §6.1).</summary>
     public ShortcutBindings Shortcuts { get; init; } = ShortcutBindings.Defaults;
 }

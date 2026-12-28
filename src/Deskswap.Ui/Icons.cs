@@ -57,6 +57,9 @@ internal static class Icons
     /// <summary>Gets a clock.</summary>
     public static Geometry Clock { get; } = Create("M 1.5,8 A 6.5,6.5 0 1 0 14.5,8 A 6.5,6.5 0 1 0 1.5,8 M 8,4.3 V 8.2 L 10.6,9.8");
 
+    /// <summary>Gets a power mark, for starting with Windows.</summary>
+    public static Geometry Power { get; } = Create("M 8,1.5 V 7.5 M 4.7,3.7 A 5.6,5.6 0 1 0 11.3,3.7");
+
     /// <summary>Gets a warning triangle.</summary>
     public static Geometry Warning { get; } = Create("M 8,2 L 14.5,13.5 H 1.5 Z M 8,6.2 V 9.6 M 8,11.5 V 11.6");
 

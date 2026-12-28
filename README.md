@@ -86,7 +86,8 @@ dotnet run --project src/Deskswap.App
 ```
 
 Deskswap runs in the system tray. Left-click the tray icon to open the overview; right-click it for
-*Show all windows and pause*, *Resume* and *Exit*.
+*Show all windows and pause*, *Resume*, *Settings…* and *Exit*. To open it when you sign in, turn on *Settings… →
+General → Start Deskswap with Windows*.
 
 **Before you try it:** close other tools that use `Win+Ctrl+arrow` shortcuts or manage virtual
 desktops, so they don't fight over the same keys. Keep a single Windows desktop; Deskswap manages
@@ -97,10 +98,12 @@ The UI is in English and Spanish and follows your Windows display language.
 ## Data and privacy
 
 Deskswap works offline. It has no account, no telemetry and makes no network requests. Everything it
-stores stays in `%LOCALAPPDATA%\Deskswap\`:
+stores stays in `%LOCALAPPDATA%\Deskswap\`, apart from one value in your Windows startup apps if you turn on *Start
+Deskswap with Windows* in its settings:
 
 | File | Contents |
 |---|---|
+| `settings.json` | Your settings (and `settings.json.bak`, the last good copy) |
 | `layout.json` | Desktops, which desktop each monitor shows, and window assignments |
 | `journal.dat` | Windows currently hidden (empty when none are; kept open and written through a memory-mapped view) |
 | `deskswap.log` | A small diagnostic log, rotated at 1 MB |

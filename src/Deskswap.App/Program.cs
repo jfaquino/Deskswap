@@ -35,6 +35,7 @@ internal static class Program
             WaitForExit(previousProcessId);
         }
 
+        bool startedByWindows = args is [StartWithWindows.Switch];
         using var singleInstance = new Mutex(initiallyOwned: true, $@"Local\{ProductInfo.Name}.SingleInstance", out bool isFirstInstance);
         if (!isFirstInstance)
         {
@@ -58,7 +59,7 @@ internal static class Program
             }
         };
 
-        using (context = new TrayApplicationContext())
+        using (context = new TrayApplicationContext(startedByWindows))
         {
             Application.Run(context);
         }

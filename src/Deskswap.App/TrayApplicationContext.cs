@@ -25,7 +25,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly Control _dispatcher = new();
     private readonly DeskswapController _controller;
     private readonly SettingsStore _settings = new(AppPaths.Settings, AppFiles.Writer);
+    private readonly StartupSwitch _startup;
     private readonly NotifyIcon _trayIcon;
+    private readonly TrayIconKeeper _trayIconKeeper;
     private readonly Icon _icon;
     private readonly ToolStripMenuItem _showAllItem;
     private readonly ToolStripMenuItem _resumeItem;
@@ -36,8 +38,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly SessionEndWindow _sessionEnd;
     private Process? _watchdog;
     private SettingsHost? _settingsWindow;
+    private Action? _noticeClicked;
+    private bool _notified;
 
-    public TrayApplicationContext()
+    /// <summary>Initializes a new instance of the <see cref="TrayApplicationContext"/> class: Deskswap starts working.</summary>
+    /// <param name="startedByWindows">Whether Windows started this instance at sign-in.</param>
+    public TrayApplicationContext(bool startedByWindows)
     {
         _ = _dispatcher.Handle; // Create the handle now so the hook thread can post to the UI thread.
 
@@ -65,18 +71,25 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
+        _trayIcon.BalloonTipClicked += (_, _) => _noticeClicked?.Invoke();
+        _trayIconKeeper = new TrayIconKeeper(_trayIcon);
+        if (startedByWindows)
+        {
+            Log.Info("Started by Windows at sign-in.");
+        }
 
         // Read once, before the hooks start (m4-plan §2.3).
         _settings.Load();
         _shortcuts = _settings.Current.Shortcuts.ToMap();
         if (_settings.Notice is { } notice)
         {
-            _trayIcon.ShowBalloonTip(5000, ProductInfo.Name, notice, ToolTipIcon.Warning);
+            Notify(notice, ToolTipIcon.Warning);
         }
 
+        _startup = new StartupSwitch(new RunKeyStartup(Environment.ProcessPath ?? Application.ExecutablePath), _settings);
         _controller = new DeskswapController { Settings = EffectiveSettings(_settings.Current) };
         _settings.Changed += (_, _) => OnSettingsChanged();
-        _controller.Notify += (_, message) => _trayIcon.ShowBalloonTip(5000, ProductInfo.Name, message, ToolTipIcon.Info);
+        _controller.Notify += (_, message) => Notify(message, ToolTipIcon.Info);
         _controller.PausedChanged += (_, _) => OnPausedChanged();
         _controller.OverviewOpenChanged += (_, _) => UpdateShortcutMap();
         _controller.Initialize();
@@ -103,12 +116,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Win32Exception ex)
         {
             Log.Error("Keyboard hook failed to start.", ex);
-            _trayIcon.ShowBalloonTip(5000, ProductInfo.Name, Strings.NotifyHookFailed, ToolTipIcon.Warning);
+            Notify(Strings.NotifyHookFailed, ToolTipIcon.Warning);
         }
 
         StartWatchdog();
 
-        _reconcileTimer.Tick += (_, _) => _controller.Tick();
+        _reconcileTimer.Tick += (_, _) =>
+        {
+            _controller.Tick();
+            _trayIconKeeper.Check();
+        };
         _saveTimer.Tick += (_, _) => _controller.SaveLayout();
         _reconcileTimer.Start();
         _saveTimer.Start();
@@ -122,6 +139,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         OnPausedChanged();
+
+        // Last, so that a notice about something that went wrong comes first; the offer then waits for the next start.
+        _startup.FixStalePath();
+        if (!_notified && _startup.TakeTrayOffer(startedByWindows))
+        {
+            Log.Info("Start with Windows: offered in a tray notice.");
+            Notify(Strings.NotifyStartupOffer, ToolTipIcon.Info, ShowSettings);
+        }
     }
 
     /// <summary>Shows every window if the UI thread hits an unhandled exception.</summary>
@@ -153,6 +178,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _saveTimer.Dispose();
         _dispatcher.Dispose();
         base.ExitThreadCore();
+    }
+
+    /// <summary>Shows a tray notice. Windows drops it without a trace while Do Not Disturb is on.</summary>
+    private void Notify(string message, ToolTipIcon icon, Action? clicked = null)
+    {
+        _notified = true;
+        _noticeClicked = clicked;
+        _trayIcon.ShowBalloonTip(5000, ProductInfo.Name, message, icon);
     }
 
     /// <summary>
@@ -198,7 +231,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsHost(CreateSettingsText(), () => _settings.Current, _settings.Update, _controller, _icon.Handle);
+            _settingsWindow = new SettingsHost(CreateSettingsText(), () => _settings.Current, _settings.Update, _controller, _startup, _icon.Handle);
             _controller.SettingsWindow = () => _settingsWindow.Handle;
             _controller.DesktopsChanged += (_, _) => _settingsWindow.RefreshDesktops();
             _controller.PausedChanged += (_, _) => _settingsWindow.RefreshDesktops();
@@ -256,6 +289,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         MinimizedLastContent = Strings.SettingsMinimizedLastContent,
         MinimizedAppIcon = Strings.SettingsMinimizedAppIcon,
         RestartSection = Strings.SettingsRestartSection,
+        Startup = Strings.SettingsStartup,
+        StartupDetail = Strings.SettingsStartupDetail,
+        StartupOffInWindows = Strings.SettingsStartupOffInWindows,
+        StartupOtherCopy = Strings.SettingsStartupOtherCopy,
+        OpenStartupApps = Strings.SettingsOpenStartupApps,
+        StartupOffer = Strings.SettingsStartupOffer,
+        StartupOfferDetail = Strings.SettingsStartupOfferDetail,
+        TurnOn = Strings.SettingsTurnOn,
+        NotNow = Strings.SettingsNotNow,
         Restore = Strings.SettingsRestore,
         RestoreDetail = Strings.SettingsRestoreDetail,
         RestorePeriod = Strings.SettingsRestorePeriod,

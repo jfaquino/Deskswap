@@ -31,12 +31,14 @@ internal sealed class SettingsWindow : Window
     private readonly DispatcherTimer _inFront = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private Theme _theme;
     private bool _refreshing;
+    private bool _offeringStartup;
 
     /// <summary>Initializes a new instance of the <see cref="SettingsWindow"/> class.</summary>
     /// <param name="text">Localized text.</param>
     /// <param name="current">Reads the current settings.</param>
     /// <param name="update">Applies and saves changed settings.</param>
     /// <param name="desktops">What the Desktops page shows and does.</param>
+    /// <param name="startup">Turns starting with Windows on and off.</param>
     /// <param name="notice">What went wrong with the settings file, if anything.</param>
     /// <param name="theme">The theme to open with.</param>
     public SettingsWindow(
@@ -44,9 +46,12 @@ internal sealed class SettingsWindow : Window
         Func<DeskswapSettings> current,
         Action<DeskswapSettings> update,
         IDesktopActions desktops,
+        IStartWithWindows startup,
         string? notice,
         Theme theme)
     {
+        // One thing at a time: with a problem to tell, the offer waits for another opening.
+        _offeringStartup = notice is null && startup.TakeOffer();
         _theme = theme;
         SettingsTheme.Apply(this, theme);
         Title = text.Title;
@@ -62,8 +67,8 @@ internal sealed class SettingsWindow : Window
         _pages = new ListBox { Margin = new Thickness(8, 0, 8, 8) };
         _pages.SetResourceReference(StyleProperty, "SettingsNavigation");
         AutomationProperties.SetName(_pages, text.Pages);
-        AddPage(text.Desktops, Icons.Desktops, () => new DesktopsPage(text, _theme, desktops, notice));
-        AddPage(text.General, Icons.Settings, () => new GeneralPage(text, current, update, desktops, () => _pages.SelectedIndex = 0, notice));
+        AddPage(text.Desktops, Icons.Desktops, () => new DesktopsPage(text, _theme, desktops, notice, _offeringStartup ? AnswerOffer : null));
+        AddPage(text.General, Icons.Settings, () => new GeneralPage(text, current, update, desktops, startup, () => _pages.SelectedIndex = 0, notice));
         AddPage(text.Shortcuts, Icons.Keyboard, () => SettingsPage.Shortcuts(text));
         AddPage(text.About, Icons.Info, () => SettingsPage.About(text));
         _pages.SelectionChanged += (_, _) => ShowPage();
@@ -122,6 +127,7 @@ internal sealed class SettingsWindow : Window
                 Close();
             }
         };
+        Activated += (_, _) => (_page.Content as GeneralPage)?.RefreshStartup(); // Back from Windows' Startup apps page, perhaps.
         _inFront.Tick += (_, _) =>
         {
             _inFront.Stop();
@@ -133,6 +139,20 @@ internal sealed class SettingsWindow : Window
             _inFront.Stop();
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         };
+
+        // Turned on, the General page shows that it is, or what keeps it off. The button pressed is gone, so the list of
+        // pages gets the keyboard.
+        void AnswerOffer(bool turnOn)
+        {
+            _offeringStartup = false;
+            if (turnOn)
+            {
+                startup.Switch(true);
+                _pages.SelectedIndex = 1;
+            }
+
+            FocusPages();
+        }
 
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
         ColorTitleBar();
@@ -159,7 +179,7 @@ internal sealed class SettingsWindow : Window
         ContentRendered += (_, _) => WindowStyling.SetCloaked(_hwnd, false);
         Show();
         BringToFront();
-        (_pages.ItemContainerGenerator.ContainerFromIndex(_pages.SelectedIndex) as ListBoxItem)?.Focus();
+        FocusPages();
     }
 
     /// <summary>Restores the window if it was minimized and gives it the keyboard.</summary>
@@ -223,6 +243,8 @@ internal sealed class SettingsWindow : Window
     // Windows announces it before WPF has read the new system colors.
     private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () => UseTheme(Theme.Current()));
+
+    private void FocusPages() => (_pages.ItemContainerGenerator.ContainerFromIndex(_pages.SelectedIndex) as ListBoxItem)?.Focus();
 
     private void ColorTitleBar()
     {
