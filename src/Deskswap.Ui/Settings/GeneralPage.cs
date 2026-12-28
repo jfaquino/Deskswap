@@ -34,8 +34,17 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
     /// <param name="desktops">Reads where the desktops are.</param>
     /// <param name="startup">Turns starting with Windows on and off.</param>
     /// <param name="openDesktops">Opens the Desktops page.</param>
+    /// <param name="openTaskbarSettings">Opens Windows' taskbar settings.</param>
     /// <param name="notice">What went wrong with the settings file, if anything.</param>
-    public GeneralPage(SettingsText text, Func<DeskswapSettings> current, Action<DeskswapSettings> update, IDesktopActions desktops, IStartWithWindows startup, Action openDesktops, string? notice)
+    public GeneralPage(
+        SettingsText text,
+        Func<DeskswapSettings> current,
+        Action<DeskswapSettings> update,
+        IDesktopActions desktops,
+        IStartWithWindows startup,
+        Action openDesktops,
+        Action openTaskbarSettings,
+        string? notice)
         : base(text.General)
     {
         if (notice is not null)
@@ -61,6 +70,11 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
                 [(MinimizedWindowPreview.LastContent, text.MinimizedLastContent), (MinimizedWindowPreview.AppIcon, text.MinimizedAppIcon)],
                 settings.MinimizedWindows,
                 preview => update(current() with { MinimizedWindows = preview })));
+        AddRow(Icons.Taskbar, text.OverviewButton, text.OverviewButtonDetail, Switch(settings.OverviewButton, on => update(current() with { OverviewButton = on })));
+        var openTaskbar = new Button { Content = text.OpenTaskbarSettings, Padding = new Thickness(12, 5, 12, 6) };
+        openTaskbar.Click += (_, _) => openTaskbarSettings();
+        AddRow(Icons.AppWindows, text.TaskView, text.TaskViewDetail, (FrameworkElement)openTaskbar);
+        AutomationProperties.SetHelpText(openTaskbar, text.TaskViewDetail); // Its name is what is on it.
 
         AddSection(text.RestartSection);
         _startupSwitch = Switch(false, on =>

@@ -29,6 +29,14 @@
   <data name="ElevatedInFrontDetail" xml:space="preserve"><value>Se ejecuta como administrador, y Windows no deja que otras aplicaciones vean sus teclas.
 Para usar los atajos aquí, elige «Reiniciar como administrador» en el menú de Deskswap en la bandeja.</value></data>
   <data name="ElevatedAppFallback" xml:space="preserve"><value>esta aplicación</value></data>
+  <data name="OverviewButtonName" xml:space="preserve"><value>Vista general de Deskswap</value></data>
+  <data name="PausedTitle" xml:space="preserve"><value>Deskswap está en pausa</value></data>
+  <data name="PausedDetail" xml:space="preserve"><value>Para usar la vista general, elige «Reanudar» en el menú de Deskswap en la bandeja.</value></data>
+  <data name="SettingsOverviewButton" xml:space="preserve"><value>Mostrar el botón de la vista general en la barra de tareas</value></data>
+  <data name="SettingsOverviewButtonDetail" xml:space="preserve"><value>Un clic abre la vista general. Para que el botón se quede en su sitio, haz clic derecho en él y elige «Anclar a la barra de tareas». Anclado, también inicia Deskswap.</value></data>
+  <data name="SettingsTaskView" xml:space="preserve"><value>El botón Vista de tareas de Windows</value></data>
+  <data name="SettingsTaskViewDetail" xml:space="preserve"><value>Puedes ocultarlo en la configuración de la barra de tareas de Windows, para tener un solo botón de vista general.</value></data>
+  <data name="SettingsOpenTaskbarSettings" xml:space="preserve"><value>Abrir configuración de la barra de tareas</value></data>
   <data name="MenuRestartAsAdministrator" xml:space="preserve"><value>Reiniciar como administrador</value></data>
   <data name="IndicatorPinned" xml:space="preserve"><value>Ventana fijada en todos los escritorios</value></data>
   <data name="IndicatorUnpinned" xml:space="preserve"><value>Ventana desfijada</value></data>

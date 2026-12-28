@@ -43,6 +43,7 @@ public static class SettingsJson
     private const string SchemaVersionKey = "schemaVersion";
     private const string SlideAnimationKey = "slideAnimation";
     private const string MinimizedWindowsKey = "minimizedWindows";
+    private const string OverviewButtonKey = "overviewButton";
     private const string RestoreWindowsKey = "restoreWindows";
     private const string RestorePeriodKey = "restorePeriodSeconds";
     private const string StartupOfferKey = "startWithWindowsOffer";
@@ -123,6 +124,7 @@ public static class SettingsJson
         {
             SlideAnimation = ReadBool(root, SlideAnimationKey, defaults.SlideAnimation, problems),
             MinimizedWindows = ReadEnum(root, MinimizedWindowsKey, defaults.MinimizedWindows, problems),
+            OverviewButton = ReadBool(root, OverviewButtonKey, defaults.OverviewButton, problems),
             RestoreWindows = ReadBool(root, RestoreWindowsKey, defaults.RestoreWindows, problems),
             RestorePeriod = ReadRestorePeriod(root, defaults.RestorePeriod, problems),
             StartWithWindowsOffer = ReadEnum(root, StartupOfferKey, defaults.StartWithWindowsOffer, problems),
@@ -151,6 +153,7 @@ public static class SettingsJson
         root[SchemaVersionKey] = Math.Max(savedVersion, SchemaVersion); // Never claim an older format than a newer build wrote.
         Set(root, SlideAnimationKey, settings.SlideAnimation != old.SlideAnimation, settings.SlideAnimation);
         Set(root, MinimizedWindowsKey, settings.MinimizedWindows != old.MinimizedWindows, CamelCase(settings.MinimizedWindows.ToString()));
+        Set(root, OverviewButtonKey, settings.OverviewButton != old.OverviewButton, settings.OverviewButton);
         Set(root, RestoreWindowsKey, settings.RestoreWindows != old.RestoreWindows, settings.RestoreWindows);
         Set(root, RestorePeriodKey, settings.RestorePeriod != old.RestorePeriod, (int)settings.RestorePeriod.TotalSeconds);
         Set(root, StartupOfferKey, settings.StartWithWindowsOffer != old.StartWithWindowsOffer, CamelCase(settings.StartWithWindowsOffer.ToString()));

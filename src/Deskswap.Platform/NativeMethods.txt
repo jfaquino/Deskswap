@@ -226,3 +226,22 @@ TOKEN_ELEVATION_TYPE
 TOKEN_USER
 ChangeWindowMessageFilterEx
 RegisterWindowMessage
+
+// The overview button on the taskbar (design §6.5)
+ITaskbarList
+TaskbarList
+PKEY_AppUserModel_RelaunchCommand
+PKEY_AppUserModel_RelaunchDisplayNameResource
+PKEY_AppUserModel_RelaunchIconResource
+WM_SYSCOMMAND
+WM_ACTIVATE
+WM_QUERYOPEN
+WM_CLOSE
+WM_SETICON
+ICON_BIG
+ICON_SMALL
+SendMessage
+PostMessage
+FindWindow
+GetDpiForWindow
+AllowSetForegroundWindow

@@ -26,6 +26,7 @@ overview looks, moves and responds. Where they disagree, update both.
 | `Win+Tab` | Toggles. Replaces Windows Task View while Deskswap runs (design §6.1). |
 | `Win+Ctrl+↑` | Same as `Win+Tab` (macOS `Control+↑`). |
 | Tray icon left-click | Right-click keeps the tray menu. |
+| Overview button on the taskbar | Off by default; can be pinned, and then also starts Deskswap (design §6.5). |
 | 4-finger swipe up | Via Windows' custom gesture → `Win+Tab` (documented in the help screen). |
 
 - Opens on **every monitor at once**. Keyboard focus starts on the monitor under the mouse.

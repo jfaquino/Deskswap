@@ -143,7 +143,13 @@ internal sealed partial class DeskswapController : IOverviewActions
     }
 
     /// <summary>Opens the overview on every monitor (<c>Win+Tab</c>, tray click), or closes it.</summary>
-    public void ToggleOverview()
+    public void ToggleOverview() => ToggleOverview(cameFrom: null);
+
+    /// <summary>Opens or closes the overview.</summary>
+    /// <param name="cameFrom">
+    /// The window that gets the keyboard back when it is closed; <see langword="null"/> for the one in front now.
+    /// </param>
+    private void ToggleOverview(nint? cameFrom)
     {
         FinishSlides("the overview"); // Win+Tab during a slide: the overview's first frame is the screen as it really is.
         if (IsOverviewOpen && !Overview.IsAppView)
@@ -174,7 +180,7 @@ internal sealed partial class DeskswapController : IOverviewActions
 
             if (_appView is null)
             {
-                _foregroundBeforeOverview = WindowInspector.ForegroundWindow;
+                _foregroundBeforeOverview = cameFrom ?? WindowInspector.ForegroundWindow;
             }
 
             _appView = null;
@@ -327,14 +333,17 @@ internal sealed partial class DeskswapController : IOverviewActions
         Guard(() =>
         {
             // Give the keyboard back to the window that had it, while the overview can still pass it on.
-            nint previous = _foregroundBeforeOverview;
-            if (previous != 0 && WindowInspector.IsVisible(previous) && !WindowInspector.IsMinimized(previous))
-            {
-                WindowOperations.Focus(previous);
-            }
-
+            GiveKeyboardTo(_foregroundBeforeOverview);
             Overview.Close(animate: true);
         });
+    }
+
+    private static void GiveKeyboardTo(nint window)
+    {
+        if (window != 0 && WindowInspector.IsVisible(window) && !WindowInspector.IsMinimized(window))
+        {
+            WindowOperations.Focus(window);
+        }
     }
 
     // ------------------------------------------------------------------ internals

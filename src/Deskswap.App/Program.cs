@@ -48,8 +48,15 @@ internal static class Program
 
         bool startedByWindows = args is [StartWithWindows.Switch];
         using var singleInstance = SingleInstance.TryTake($@"Local\{ProductInfo.Name}.SingleInstance");
+        bool openOverview = args is [OverviewRequest.Switch]; // The pinned overview button (design §6.5).
         if (singleInstance is null)
         {
+            if (openOverview)
+            {
+                OverviewRequest.Send();
+                AppFiles.Flush();
+            }
+
             return 0;
         }
 
@@ -70,7 +77,7 @@ internal static class Program
             }
         };
 
-        using (context = new TrayApplicationContext(startedByWindows))
+        using (context = new TrayApplicationContext(startedByWindows, openOverview))
         {
             Application.Run(context);
         }

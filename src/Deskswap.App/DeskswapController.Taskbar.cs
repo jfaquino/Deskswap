@@ -105,6 +105,8 @@ internal sealed partial class DeskswapController
             return;
         }
 
+        reading = reading with { Buttons = TaskbarButtons.WithoutOwn(reading.Buttons) };
+
         // Buttons still moving after a switch would teach Deskswap a half-done order: wait until they settle.
         long settledAt = _taskbarSettledAt;
         if (reading.Purpose == TaskbarReadPurpose.Learn && (_applier.IsShowing || reading.StartedAt < settledAt))

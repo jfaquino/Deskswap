@@ -20,6 +20,10 @@ coral, 2 is violet, wherever they appear. So color here is information first and
 Four rounded tiles, two by two: desktops 1 to 4 in their colors (`Logo`, 32 × 25 units; tiles 14.5 × 11, corners 3). The
 tray icon is the same mark. In high contrast it is drawn in the system's highlight color.
 
+The **overview button** on the taskbar has an icon of its own (`Overview.ico`, 16 to 256 px): a dark screen (`#242229`) with
+a gray edge (`#9A94AB`), and on it three desktops in coral, violet and teal above two white windows, as the overview
+looks. The screen makes it show on light and dark taskbars alike, since a pinned icon can't follow the theme.
+
 ## 3. Colors
 
 Desktop colors come from the desktop's **number** and repeat after eight (`DesktopPalette` in Core). Removing or moving a

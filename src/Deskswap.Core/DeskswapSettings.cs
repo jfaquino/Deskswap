@@ -42,6 +42,9 @@ public sealed record DeskswapSettings
     /// </summary>
     public bool SlideAnimation { get; init; } = true;
 
+    /// <summary>Gets a value indicating whether the taskbar has a button that opens the overview (design §6.5; off by default).</summary>
+    public bool OverviewButton { get; init; }
+
     /// <summary>
     /// Gets a value indicating whether windows go back to their desktops after a restart (design §5.3; on by default,
     /// m4-plan Q1). Off, every reopened window lands on the desktop shown where it opens.

@@ -40,6 +40,7 @@ internal sealed class SettingsWindow : Window
     /// <param name="desktops">What the Desktops page shows and does.</param>
     /// <param name="startup">Turns starting with Windows on and off.</param>
     /// <param name="keys">Records shortcuts.</param>
+    /// <param name="openTaskbarSettings">Opens Windows' taskbar settings.</param>
     /// <param name="notice">What went wrong with the settings file, if anything.</param>
     /// <param name="theme">The theme to open with.</param>
     public SettingsWindow(
@@ -49,6 +50,7 @@ internal sealed class SettingsWindow : Window
         IDesktopActions desktops,
         IStartWithWindows startup,
         IShortcutKeys keys,
+        Action openTaskbarSettings,
         string? notice,
         Theme theme)
     {
@@ -70,7 +72,7 @@ internal sealed class SettingsWindow : Window
         _pages.SetResourceReference(StyleProperty, "SettingsNavigation");
         AutomationProperties.SetName(_pages, text.Pages);
         AddPage(text.Desktops, Icons.Desktops, () => new DesktopsPage(text, _theme, desktops, notice, _offeringStartup ? AnswerOffer : null));
-        AddPage(text.General, Icons.Settings, () => new GeneralPage(text, current, update, desktops, startup, () => _pages.SelectedIndex = 0, notice));
+        AddPage(text.General, Icons.Settings, () => new GeneralPage(text, current, update, desktops, startup, () => _pages.SelectedIndex = 0, openTaskbarSettings, notice));
         AddPage(text.Shortcuts, Icons.Keyboard, () => new ShortcutsPage(text, current, update, keys));
         AddPage(text.About, Icons.Info, () => SettingsPage.About(text));
         _pages.SelectionChanged += (_, _) => ShowPage();
@@ -158,6 +160,8 @@ internal sealed class SettingsWindow : Window
         }
 
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
+        TaskbarIdentity.Set(_hwnd, OverviewButton.SettingsAppId); // Or it would share the button of a pin that started Deskswap (design §6.5).
+        Closing += (_, _) => TaskbarIdentity.Clear(_hwnd);
         ColorTitleBar();
         Forms.Integration.ElementHost.EnableModelessKeyboardInterop(this); // The tray app runs WinForms' message loop.
     }

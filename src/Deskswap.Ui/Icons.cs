@@ -98,6 +98,10 @@ internal static class Icons
     public static Geometry Touchpad { get; } = Create(
         "M 3,2.5 H 13 A 1.5,1.5 0 0 1 14.5,4 V 12 A 1.5,1.5 0 0 1 13,13.5 H 3 A 1.5,1.5 0 0 1 1.5,12 V 4 A 1.5,1.5 0 0 1 3,2.5 Z M 1.5,10 H 14.5 M 8,10 V 13.5");
 
+    /// <summary>Gets a screen with a taskbar and a button on it.</summary>
+    public static Geometry Taskbar { get; } = Create(
+        "M 3,2.5 H 13 A 1.5,1.5 0 0 1 14.5,4 V 12 A 1.5,1.5 0 0 1 13,13.5 H 3 A 1.5,1.5 0 0 1 1.5,12 V 4 A 1.5,1.5 0 0 1 3,2.5 Z M 1.5,9.5 H 14.5 M 7,11.5 H 9");
+
     /// <summary>Gets a closed lock.</summary>
     public static Geometry Lock { get; } = Create(
         "M 4,7 H 12 A 1,1 0 0 1 13,8 V 13 A 1,1 0 0 1 12,14 H 4 A 1,1 0 0 1 3,13 V 8 A 1,1 0 0 1 4,7 Z M 5,7 V 5 A 3,3 0 0 1 11,5 V 7");

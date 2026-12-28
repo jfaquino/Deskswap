@@ -2,6 +2,7 @@
 
 Status: proposal v2 (2026-12-14). The owner answered every question in §5. The issues are filed: #47–#56, and #8 for the tray (§3, §4).
 **#8 was dropped (owner, 2026-12-28):** names can already be changed in the settings window and in the overview.
+**#68 was added (owner, 2026-12-28):** an overview button on the taskbar.
 v2: M4 is trimmed to the core. App rules and group by app (#7) move to the features after it (§7), and workspaces
 become the first of those ([workspaces.md](workspaces.md)).
 
@@ -483,6 +484,23 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 - Record the results in `docs/smoke-test.md` as for M3.
 - Depends on all.
 
+### 12. Overview button on the taskbar (M) — #68
+
+- **Problem:** Windows' Task View button can't open Deskswap's overview, and the tray icon is small and often hidden.
+- **Scope:**
+  - A setting on the General page, off by default: a taskbar button that opens and closes the overview.
+  - It can be pinned, keeps its place, and starts Deskswap if it isn't running.
+  - The page says how to pin it and opens Windows' taskbar settings, where Task View's button can be hidden.
+  - Out: changing Windows' taskbar, and pinning from code.
+- **Acceptance:**
+  - Unit tests: the setting (load, save, default); what a click does in each state; Deskswap's own buttons left out of the
+    taskbar order; a click on the button is no launch press.
+  - On screen: the setting adds and removes the button at once; a click opens the overview and closing it gives the
+    keyboard back; the button isn't in `Alt+Tab`; the other buttons keep their order after switching desktops; a pinned
+    button keeps its place after Deskswap restarts, and starts it; the button comes back when Explorer restarts.
+- **Design:** §6.5 (new), §5.3, §9, §10.
+- **Depends on:** 4.
+
 ## 4. Recommended order
 
 | # | Issue | Size | Can run beside |
@@ -497,6 +515,7 @@ Design: §6.2. Depends on 4 (the dialog's styles), or nothing if the dialog is s
 | 8 | #54 Shortcut editor | L | 6, 7, 9 |
 | 9 | #55 Start as administrator | M | 8 |
 | — | #8 Tray desktops and rename: dropped (2026-12-28) | — | — |
+| 10 | #68 Overview button on the taskbar | M | — |
 | 11 | #56 M4 smoke test | M | — |
 
 - **Why this order:** plumbing first (1, 2). Then the cheap safety fix (3), the window (4), and start with Windows (5), so the restore work (6, 7) can be checked at a real logon early: restore is the goal and needs the most on-screen rounds.

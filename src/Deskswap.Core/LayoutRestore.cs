@@ -133,6 +133,16 @@ public sealed class LayoutRestore
     }
 
     /// <summary>
+    /// Notes that the last press was on the overview button (design §6.5). It is on the taskbar, but it opened no app and
+    /// chose no window: neither what Windows opens next nor the window that gets the keyboard back is the user's choice.
+    /// </summary>
+    public void NotePressWasForOverview()
+    {
+        _lastPress = null;
+        _launchPress = null;
+    }
+
+    /// <summary>
     /// Notes that a window came to the front. If it was open before a click a moment ago, that click chose it (its taskbar
     /// button). One that opened after the click was opened by it, which says nothing about where it belongs.
     /// <para>A click that switched to an open window opened no app. The window that was in front before is no such switch:

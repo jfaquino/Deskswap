@@ -36,6 +36,7 @@ public class SettingsJsonTests
         {
             SlideAnimation = false,
             MinimizedWindows = MinimizedWindowPreview.AppIcon,
+            OverviewButton = true,
             RestoreWindows = false,
             RestorePeriod = TimeSpan.FromMinutes(5),
             StartWithWindowsOffer = StartupOffer.Done,
@@ -56,6 +57,7 @@ public class SettingsJsonTests
         Assert.Contains("\"schemaVersion\": 1", json, StringComparison.Ordinal);
         Assert.Contains("\"slideAnimation\": true", json, StringComparison.Ordinal);
         Assert.Contains("\"minimizedWindows\": \"lastContent\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"overviewButton\": false", json, StringComparison.Ordinal); // Off until the user wants it.
         Assert.Contains("\"restorePeriodSeconds\": 120", json, StringComparison.Ordinal);
         Assert.Contains("\"Win+Ctrl+Left\"", json, StringComparison.Ordinal);
         Assert.Contains("\"command\": \"goToDesktop\"", json, StringComparison.Ordinal);
@@ -77,6 +79,7 @@ public class SettingsJsonTests
     [InlineData("slideAnimation", "0")]
     [InlineData("minimizedWindows", "\"thumbnail\"")]
     [InlineData("minimizedWindows", "1")]
+    [InlineData("overviewButton", "1")]
     [InlineData("restoreWindows", "null")]
     [InlineData("restorePeriodSeconds", "5")]
     [InlineData("restorePeriodSeconds", "99999")]
@@ -90,6 +93,7 @@ public class SettingsJsonTests
         {
             ["slideAnimation"] = "false",
             ["minimizedWindows"] = "\"appIcon\"",
+            ["overviewButton"] = "true",
             ["restoreWindows"] = "false",
             ["restorePeriodSeconds"] = "300",
             ["startWithWindowsOffer"] = "\"inTray\"",
@@ -102,6 +106,7 @@ public class SettingsJsonTests
         {
             SlideAnimation = key == "slideAnimation",
             MinimizedWindows = key == "minimizedWindows" ? MinimizedWindowPreview.LastContent : MinimizedWindowPreview.AppIcon,
+            OverviewButton = key != "overviewButton",
             RestoreWindows = key == "restoreWindows",
             RestorePeriod = key == "restorePeriodSeconds" ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(5),
             StartWithWindowsOffer = key == "startWithWindowsOffer" ? StartupOffer.NotYet : StartupOffer.InTray,
