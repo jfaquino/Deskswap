@@ -199,3 +199,16 @@ WTSQuerySessionInformation
 WTSFreeMemory
 WTSINFOW
 SetWindowText
+
+// Session end (design §8.5)
+SetProcessShutdownParameters
+WM_QUERYENDSESSION
+WM_ENDSESSION
+ENDSESSION_CLOSEAPP
+ENDSESSION_LOGOFF
+ENDSESSION_CRITICAL
+GetSystemMetrics
+SYSTEM_METRICS_INDEX
+OpenInputDesktop
+CloseDesktop
+GetUserObjectInformation

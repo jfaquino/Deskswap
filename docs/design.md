@@ -528,6 +528,18 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
    every hidden window, so a "Save changes?" prompt of an app on a hidden desktop can be seen (hidden, it would block
    the shutdown with nothing to click) and apps save their windows as visible. If the sign-out is cancelled, the
    windows are hidden again.
+   - **On `WM_QUERYENDSESSION`** (it reaches a hidden top-level window of its own, `SessionEndWindow`; message-only
+     windows never get it): save the layout, wait at most 2 s for it to be on disk, show every hidden window, and
+     answer yes. From then on nothing is managed or saved: apps are closing, and the layout just saved is the one to
+     restore.
+   - **On `WM_ENDSESSION` with `FALSE`** (cancelled): the windows of hidden desktops are hidden again. If the user had
+     paused Deskswap, it stays paused.
+   - **On `WM_ENDSESSION` with `TRUE`:** exit. The Restart Manager (`ENDSESSION_CLOSEAPP`, an installer closing apps)
+     sends the same messages and waits for the app to exit by itself.
+   - **No answer:** if neither comes within 60 s, and Windows neither says it is shutting down nor shows anything but
+     the user's desktop, the session end counts as cancelled.
+   - **The watchdog** asks to be ended last, so it still shows the windows if Deskswap is ended without being asked.
+     It has no windows, so it is never asked itself, and it exits when Deskswap does.
 6. **Any unexpected error** in a switch or move: show all windows of the affected monitor, log the
    error, and keep running. Never crash with windows hidden.
 
@@ -851,6 +863,7 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
   monitor, and the arriving previews fade in smoothly (`CaptureBench overview`; a "Preview motion" line with 0 late).
 - [x] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
 - [x] Deskswap killed with windows hidden. The watchdog restores them; so does a restart.
+- [ ] Signing out with an unsaved document on a hidden desktop. Its prompt can be seen; cancelling hides it again (§8.5).
 - [ ] Reboot. Layout restores within the restore period; a new window afterwards stays where it opened.
 - [ ] Two windows of the same app with different titles restore to their own desktops.
 - [ ] Corrupt `settings.json`. Backup and defaults; shortcuts aren't silently lost on upgrade.

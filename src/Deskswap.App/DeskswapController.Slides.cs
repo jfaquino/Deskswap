@@ -203,7 +203,7 @@ internal sealed partial class DeskswapController
     /// </summary>
     private List<DesktopSlide> PlanSlides(IReadOnlyList<DesktopInfo>? before)
     {
-        if (before is null || IsOverviewOpen || IsPaused || _displaysSettling)
+        if (before is null || IsOverviewOpen || IsIdle || _displaysSettling)
         {
             return [];
         }
