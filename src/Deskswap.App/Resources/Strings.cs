@@ -159,6 +159,24 @@ internal static class Strings
 
     public static string SettingsStartupOtherCopy(string path) => Format(nameof(SettingsStartupOtherCopy), path);
 
+    public static string NotifyStartupCopyGone => Get(nameof(NotifyStartupCopyGone));
+
+    public static string SettingsStartupAdmin => Get(nameof(SettingsStartupAdmin));
+
+    public static string SettingsStartupAdminDetail => Get(nameof(SettingsStartupAdminDetail));
+
+    public static string SettingsStartupAdminFolder => Get(nameof(SettingsStartupAdminFolder));
+
+    public static string SettingsStartupAdminChanged => Get(nameof(SettingsStartupAdminChanged));
+
+    public static string SettingsStartupAdminCopyGone(string path) => Format(nameof(SettingsStartupAdminCopyGone), path);
+
+    public static string SettingsStartupAdminUnknown => Get(nameof(SettingsStartupAdminUnknown));
+
+    public static string SettingsStartupAdminDeclined => Get(nameof(SettingsStartupAdminDeclined));
+
+    public static string SettingsStartupAdminFailed => Get(nameof(SettingsStartupAdminFailed));
+
     public static string SettingsOpenStartupApps => Get(nameof(SettingsOpenStartupApps));
 
     public static string SettingsStartupOffer => Get(nameof(SettingsStartupOffer));

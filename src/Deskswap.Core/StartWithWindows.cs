@@ -21,8 +21,8 @@ public enum StartupStatus
 public sealed record StartupState(StartupStatus Status, string? OtherCopy = null);
 
 /// <summary>
-/// Registers Deskswap to start at sign-in (design §6.4, §10). Today it is a value of the Run key; the elevated start
-/// (issue #55) is another way to do the same.
+/// Registers Deskswap to start at sign-in the normal way (design §10): a value of the Run key. The start as administrator
+/// is <see cref="IStartupTask"/>; <see cref="StartupChoices"/> keeps only one of them on.
 /// </summary>
 public interface IStartupRegistration
 {
@@ -156,6 +156,6 @@ public static class StartWithWindows
     public static bool ShouldOfferInSettings(StartupOffer offer, StartupStatus status) =>
         offer != StartupOffer.Done && status == StartupStatus.Off;
 
-    private static bool IsSamePath(string one, string other) =>
+    internal static bool IsSamePath(string one, string other) =>
         string.Equals(Path.GetFullPath(one), Path.GetFullPath(other), StringComparison.OrdinalIgnoreCase);
 }

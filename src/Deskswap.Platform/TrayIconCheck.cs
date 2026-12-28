@@ -1,4 +1,7 @@
 using System.Runtime.InteropServices;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Deskswap.Platform;
 
@@ -14,6 +17,16 @@ public static partial class TrayIconCheck
         var icon = new IconIdentifier { Size = (uint)Marshal.SizeOf<IconIdentifier>(), Window = window, Id = id };
         return GetRect(in icon, out _) >= 0;
     }
+
+    /// <summary>
+    /// Lets the taskbar tell an icon's window that it is new, as after Explorer crashed, so the icon is added again.
+    /// Windows otherwise keeps that message from an app that runs as administrator, since Explorer doesn't.
+    /// </summary>
+    /// <param name="window">The window the icon was added with.</param>
+    /// <returns><see langword="false"/> if Windows refused.</returns>
+    public static bool AllowTaskbarCreated(nint window) =>
+        PInvoke.RegisterWindowMessage("TaskbarCreated") is not 0 and var message
+        && PInvoke.ChangeWindowMessageFilterEx((HWND)window, message, WINDOW_MESSAGE_FILTER_ACTION.MSGFLT_ALLOW);
 
     // By hand: CsWin32 makes this function and its structure only for a fixed CPU architecture, and Deskswap is AnyCPU.
     [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconGetRect")]

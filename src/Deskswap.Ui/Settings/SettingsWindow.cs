@@ -145,12 +145,12 @@ internal sealed class SettingsWindow : Window
 
         // Turned on, the General page shows that it is, or what keeps it off. The button pressed is gone, so the list of
         // pages gets the keyboard.
-        void AnswerOffer(bool turnOn)
+        async void AnswerOffer(bool turnOn)
         {
             _offeringStartup = false;
             if (turnOn)
             {
-                startup.Switch(true);
+                await startup.SwitchAsync(true);
                 _pages.SelectedIndex = 1;
             }
 

@@ -17,7 +17,13 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
     private readonly ToggleSwitch _startupSwitch;
     private readonly Button _openStartupApps;
     private readonly TextBlock _startupDetail;
+    private readonly ToggleSwitch _adminSwitch;
+    private readonly TextBlock _adminDetail;
+    private readonly UIElement _adminCard;
     private bool _showingStartup;
+    private bool _changingStartup;
+    private int _changes;
+    private StartupView? _afterChange;
     private readonly IDesktopActions _desktops;
     private readonly DesktopsRow _row;
 
@@ -61,7 +67,7 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
         {
             if (!_showingStartup)
             {
-                ShowStartup(startup.Switch(on));
+                ChangeStartup(startup.SwitchAsync(on));
             }
         });
         AutomationProperties.SetName(_startupSwitch, text.Startup);
@@ -72,6 +78,21 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
             text.Startup,
             text.StartupDetail,
             new StackPanel { Orientation = Orientation.Horizontal, Children = { _openStartupApps, _startupSwitch } });
+        _adminSwitch = Switch(false, on =>
+        {
+            if (!_showingStartup)
+            {
+                ChangeStartup(startup.SwitchTaskAsync(on));
+            }
+        });
+        _adminDetail = AddRow(Icons.Shield, text.StartupAdmin, text.StartupAdminDetail, _adminSwitch);
+        _adminCard = Children[^1];
+        _adminCard.Visibility = Visibility.Collapsed; // Until it is known that this user can have it.
+        if (startup.Last is { } last)
+        {
+            ShowStartup(last);
+        }
+
         RefreshStartup();
 
         // Coming back to the window refreshes it at once, but Windows doesn't always say so: a window that opened without
@@ -105,14 +126,47 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
     public void RefreshDesktops() => _row.Update(_desktops.Read());
 
     /// <summary>Shows whether Windows starts Deskswap now: its own Startup apps page may have changed it.</summary>
-    public void RefreshStartup() => ShowStartup(_startup.Read());
-
-    private void ShowStartup(StartupState state)
+    public async void RefreshStartup()
     {
+        if (_changingStartup)
+        {
+            return;
+        }
+
+        int changes = _changes;
+        var view = await _startup.ReadAsync();
+        if (changes != _changes)
+        {
+            return; // Read before a change.
+        }
+
+        // How the last change ended stays on the page until something else changes.
+        ShowStartup(_afterChange is { } after && view with { LastChange = after.LastChange } == after ? after : view);
+    }
+
+    /// <summary>Waits for a change, which may be waiting for the user's answer to Windows' question, and shows what is true then.</summary>
+    private async void ChangeStartup(Task<StartupView> change)
+    {
+        _changes++;
+        _changingStartup = true;
+        var focused = _adminSwitch.IsKeyboardFocused ? _adminSwitch : _startupSwitch.IsKeyboardFocused ? _startupSwitch : null;
+        _startupSwitch.IsEnabled = _adminSwitch.IsEnabled = false;
+        var view = await change;
+        _changingStartup = false;
+        _afterChange = view;
+        ShowStartup(view);
+        focused?.Focus(); // Disabled, it lost the keyboard.
+    }
+
+    private void ShowStartup(StartupView view)
+    {
+        var state = view.Any;
+
         // Off in Windows can only be undone there, so the switch is only shown and a button leads to that page.
         bool offInWindows = state.Status == StartupStatus.OffInWindows;
         _showingStartup = true;
         _startupSwitch.IsChecked = state.Status == StartupStatus.On;
+        _adminSwitch.IsChecked = view.IsTaskOn;
         _showingStartup = false;
         _startupSwitch.IsEnabled = !offInWindows;
         _openStartupApps.Visibility = offInWindows ? Visibility.Visible : Visibility.Collapsed;
@@ -121,6 +175,21 @@ internal sealed class GeneralPage : SettingsPage, IShowsDesktops
             : _text.StartupDetail;
         AutomationProperties.SetHelpText(_startupSwitch, _startupDetail.Text);
         AutomationProperties.SetHelpText(_openStartupApps, _startupDetail.Text);
+
+        _adminSwitch.IsEnabled = true;
+        _adminCard.Visibility = view.ShowsTask ? Visibility.Visible : Visibility.Collapsed;
+        string admin = view.Message switch
+        {
+            StartupTaskMessage.OtherCopy => _text.StartupOtherCopy(view.Task.OtherCopy!),
+            StartupTaskMessage.Changed => _text.StartupAdminChanged,
+            StartupTaskMessage.CopyGone => _text.StartupAdminCopyGone(view.Task.OtherCopy!),
+            StartupTaskMessage.Unknown => _text.StartupAdminUnknown,
+            StartupTaskMessage.Declined => _text.StartupAdminDeclined,
+            StartupTaskMessage.Failed => _text.StartupAdminFailed,
+            _ => _text.StartupAdminDetail,
+        };
+        _adminDetail.Text = view.CanBeTamperedWith ? admin + "\n" + _text.StartupAdminFolder : admin;
+        AutomationProperties.SetHelpText(_adminSwitch, _adminDetail.Text);
     }
 
     private static ComboBox Choice<T>((T Value, string Name)[] options, T chosen, Action<T> changed)

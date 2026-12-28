@@ -28,6 +28,17 @@ internal static class Program
             return 0;
         }
 
+        // Run as administrator by the settings window: change the scheduled task and exit (design §6.4).
+        if (args is [StartupTaskCommand.Switch, ..])
+        {
+            var exit = StartupTaskCommand.TryParse(args, out var command) && Environment.ProcessPath is { } executable
+                ? command.Run(executable, Log.Info)
+                : StartupTaskExit.BadCommand;
+            Log.Info($"{string.Join(' ', args.Take(2))}: {exit}.");
+            AppFiles.Flush();
+            return (int)exit;
+        }
+
         // Restarted as administrator: let the old instance finish exiting (it shows every window) before starting.
         if (args.Length == 2 && args[0] == RestartSwitch
             && int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int previousProcessId))
@@ -36,8 +47,8 @@ internal static class Program
         }
 
         bool startedByWindows = args is [StartWithWindows.Switch];
-        using var singleInstance = new Mutex(initiallyOwned: true, $@"Local\{ProductInfo.Name}.SingleInstance", out bool isFirstInstance);
-        if (!isFirstInstance)
+        using var singleInstance = SingleInstance.TryTake($@"Local\{ProductInfo.Name}.SingleInstance");
+        if (singleInstance is null)
         {
             return 0;
         }

@@ -145,6 +145,15 @@ To use shortcuts here, choose "Restart as administrator" in Deskswap's tray menu
   <data name="SettingsStartupDetail" xml:space="preserve"><value>Deskswap opens by itself when you sign in, so your desktops are ready.</value></data>
   <data name="SettingsStartupOffInWindows" xml:space="preserve"><value>Off in Windows' Startup apps, so Deskswap doesn't open when you sign in. You can turn it on there.</value></data>
   <data name="SettingsStartupOtherCopy" xml:space="preserve"><value>Windows opens another copy of Deskswap: {0}. To use this one, turn this off and on again.</value></data>
+  <data name="NotifyStartupCopyGone" xml:space="preserve"><value>Deskswap was moved, so Windows no longer starts it as administrator. Click here to fix it.</value></data>
+  <data name="SettingsStartupAdmin" xml:space="preserve"><value>Start as administrator</value></data>
+  <data name="SettingsStartupAdminDetail" xml:space="preserve"><value>Your shortcuts also work over administrator windows, and Deskswap manages those too. The cost: it runs with full rights over this PC. It takes effect the next time you sign in, and Windows may ask for permission to change it.</value></data>
+  <data name="SettingsStartupAdminFolder" xml:space="preserve"><value>Any program can change the folder Deskswap is in, and could get full rights that way. Move it to Program Files before you turn this on.</value></data>
+  <data name="SettingsStartupAdminChanged" xml:space="preserve"><value>Its task was turned off or changed in Task Scheduler, so Deskswap doesn't start as administrator. Turn this on to set it up again.</value></data>
+  <data name="SettingsStartupAdminCopyGone" xml:space="preserve"><value>The copy of Deskswap it starts is gone: {0}. Turn this on to start this copy as administrator.</value></data>
+  <data name="SettingsStartupAdminUnknown" xml:space="preserve"><value>Windows didn't say whether this is on. The log has the reason.</value></data>
+  <data name="SettingsStartupAdminDeclined" xml:space="preserve"><value>Nothing changed: Windows didn't get your permission.</value></data>
+  <data name="SettingsStartupAdminFailed" xml:space="preserve"><value>The change didn't work. The log has the reason.</value></data>
   <data name="SettingsOpenStartupApps" xml:space="preserve"><value>Open Startup apps</value></data>
   <data name="SettingsStartupOffer" xml:space="preserve"><value>Start Deskswap with Windows?</value></data>
   <data name="SettingsStartupOfferDetail" xml:space="preserve"><value>It opens by itself when you sign in, so your desktops are ready. You can change this later in General.</value></data>

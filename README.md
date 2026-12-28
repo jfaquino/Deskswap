@@ -87,7 +87,9 @@ dotnet run --project src/Deskswap.App
 
 Deskswap runs in the system tray. Left-click the tray icon to open the overview; right-click it for
 *Show all windows and pause*, *Resume*, *Settings…* and *Exit*. To open it when you sign in, turn on *Settings… →
-General → Start Deskswap with Windows*.
+General → Start Deskswap with Windows*. On an administrator account, *Start as administrator* there also makes the
+shortcuts work over administrator windows; keep Deskswap in Program Files if you use it, because it then runs with full
+rights.
 
 **Before you try it:** close other tools that use `Win+Ctrl+arrow` shortcuts or manage virtual
 desktops, so they don't fight over the same keys. Keep a single Windows desktop; Deskswap manages
@@ -99,7 +101,7 @@ The UI is in English and Spanish and follows your Windows display language.
 
 Deskswap works offline. It has no account, no telemetry and makes no network requests. Everything it
 stores stays in `%LOCALAPPDATA%\Deskswap\`, apart from one value in your Windows startup apps if you turn on *Start
-Deskswap with Windows* in its settings:
+Deskswap with Windows* in its settings, or one scheduled task if you turn on *Start as administrator*:
 
 | File | Contents |
 |---|---|
@@ -114,7 +116,8 @@ Deskswap with Windows* in its settings:
   For the best taskbar experience, set *Settings → Personalization → Taskbar → Taskbar behaviors →
   Show my taskbar apps on → Taskbar where window is open*.
 - Windows of apps running as administrator can't be hidden by a non-elevated app, so they stay
-  visible on every desktop (Deskswap tells you once per session).
+  visible on every desktop (Deskswap tells you once per session). *Start as administrator* in its settings, or
+  *Restart as administrator* in the tray menu, lifts this.
 
 ## Roadmap
 
@@ -123,7 +126,7 @@ Deskswap with Windows* in its settings:
 | **M1** | Shared desktop pool with swap, per-monitor shortcuts, crash-safe hiding, indicator, tray menu, English and Spanish | ✅ Done |
 | **M2** | Instant placement of new windows, switch to a window's desktop when it asks for attention, move-window shortcuts, pin windows to all desktops, monitor connect/disconnect | ✅ Done |
 | **M3** | `Win+Tab` overview with live previews, drag and drop, add/remove/rename/reorder desktops, Windows 11 Fluent look, slide animation | ✅ Done |
-| **M4** | Desktops and windows back where they were after a restart, settings window with shortcut editor, start with Windows, desktops and rename in the tray menu | Planned |
+| **M4** | Desktops and windows back where they were after a restart, settings window with shortcut editor, start with Windows, also as administrator | Planned |
 | **M5** | Installer, signed releases, auto-update | Planned |
 | **Later** | Workspaces (open a saved set of apps on a desktop), app rules, group windows by app in the overview, per-desktop wallpaper and icons | Ideas |
 

@@ -217,3 +217,12 @@ SYSTEM_METRICS_INDEX
 OpenInputDesktop
 CloseDesktop
 GetUserObjectInformation
+
+// Starting as administrator (design §6.4): the scheduled task, the account's kind, and the tray icon's window
+ITaskService
+TaskScheduler
+IRegisteredTask
+TOKEN_ELEVATION_TYPE
+TOKEN_USER
+ChangeWindowMessageFilterEx
+RegisterWindowMessage

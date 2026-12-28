@@ -16,6 +16,33 @@ public static class Elevation
     /// typed into other administrator apps and can manage their windows (design §6.4).
     /// </summary>
     public static bool IsElevated => ProcessInfo.CurrentIntegrityLevel >= 0x3000;
+
+    /// <summary>
+    /// Gets a value indicating whether Deskswap was given full rights that the user's apps don't get by themselves, by
+    /// Windows' question or the scheduled task. With UAC off every app of an administrator has them.
+    /// </summary>
+    public static bool IsRaised => ProcessInfo.CurrentElevationType == TOKEN_ELEVATION_TYPE.TokenElevationTypeFull;
+
+    /// <summary>Gets the security identifier of the user Deskswap runs as.</summary>
+    public static string UserSid { get; } = ReadUserSid();
+
+    /// <summary>
+    /// Gets a value indicating whether the signed-in user is an administrator whose apps get normal rights unless asked.
+    /// Windows gives such a user two tokens, a limited and a full one; a standard user, or anyone with UAC off, has one.
+    /// Running as administrator with someone else's password doesn't count: the user at the screen isn't one.
+    /// </summary>
+    public static bool CanBeAdministrator => ProcessInfo.CurrentElevationType switch
+    {
+        TOKEN_ELEVATION_TYPE.TokenElevationTypeLimited => true,
+        TOKEN_ELEVATION_TYPE.TokenElevationTypeFull => ProcessInfo.ShellUserSid() == UserSid,
+        _ => false,
+    };
+
+    private static string ReadUserSid()
+    {
+        using var user = System.Security.Principal.WindowsIdentity.GetCurrent();
+        return user.User!.Value;
+    }
 }
 
 /// <summary>Reads process details needed for window identity (start time) and, later, rules (image path).</summary>
@@ -76,6 +103,50 @@ internal static class ProcessInfo
 
     /// <summary>Gets the mandatory integrity level of the current process (e.g. 0x2000 medium, 0x3000 high).</summary>
     public static int CurrentIntegrityLevel { get; } = ReadIntegrityLevel(new SafeFileHandle(PInvoke.GetCurrentProcess(), ownsHandle: false)) ?? 0x2000;
+
+    /// <summary>Gets the kind of token the current process has, or 0 if Windows didn't say.</summary>
+    public static unsafe TOKEN_ELEVATION_TYPE CurrentElevationType
+    {
+        get
+        {
+            using var process = new SafeFileHandle(PInvoke.GetCurrentProcess(), ownsHandle: false);
+            if (!PInvoke.OpenProcessToken(process, TOKEN_ACCESS_MASK.TOKEN_QUERY, out var token))
+            {
+                return default;
+            }
+
+            using (token)
+            {
+                TOKEN_ELEVATION_TYPE type = default;
+                return PInvoke.GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenElevationType, &type, sizeof(TOKEN_ELEVATION_TYPE), out _) ? type : default;
+            }
+        }
+    }
+
+    /// <summary>Gets the security identifier of the user whose taskbar and desktop are on screen.</summary>
+    /// <returns>The identifier, or <see langword="null"/> if there is no shell or it could not be queried.</returns>
+    public static unsafe string? ShellUserSid()
+    {
+        uint processId = 0;
+        if (PInvoke.GetWindowThreadProcessId(PInvoke.GetShellWindow(), &processId) == 0)
+        {
+            return null;
+        }
+
+        using var process = Open(processId);
+        if (process.IsInvalid || !PInvoke.OpenProcessToken(process, TOKEN_ACCESS_MASK.TOKEN_QUERY, out var token))
+        {
+            return null;
+        }
+
+        using (token)
+        {
+            byte* buffer = stackalloc byte[256]; // TOKEN_USER and the longest identifier (68 bytes).
+            return PInvoke.GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenUser, buffer, 256, out _)
+                ? new System.Security.Principal.SecurityIdentifier((nint)((TOKEN_USER*)buffer)->User.Sid.Value).Value
+                : null;
+        }
+    }
 
     /// <summary>
     /// Gets a value indicating whether a process runs at a higher integrity level than Deskswap (e.g. an app run as

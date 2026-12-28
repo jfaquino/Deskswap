@@ -70,7 +70,7 @@ public sealed class RunKeyStartup : IStartupRegistration
     }
 
     /// <summary>Tells whether a file is gone, rather than on a drive or share that can't be reached now.</summary>
-    private static bool IsGone(string path) => !File.Exists(path) && Directory.Exists(Path.GetPathRoot(path));
+    internal static bool IsGone(string path) => !File.Exists(path) && Directory.Exists(Path.GetPathRoot(path));
 
     private string? ReadCommand()
     {
