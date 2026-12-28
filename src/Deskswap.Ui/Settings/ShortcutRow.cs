@@ -295,6 +295,8 @@ internal sealed class ShortcutRow : Grid
         _message.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCautionBrush");
         if (message is not null)
         {
+            _message.UpdateLayout();
+            _message.BringIntoView(); // In the last row it can open under the window's edge.
             Announce(message);
         }
     }
