@@ -540,8 +540,9 @@ name, apart from the settings window's button.
   off, or the button was clicked with the middle button), the new copy passes the click on and exits (`OverviewRequest`), also to
   a copy that runs as administrator. The pin's icon is `Overview.ico`, next to the program. Turning the setting off
   leaves the pin, which still works.
-- **Unpinned, it doesn't keep its place:** a switch takes the windows' buttons off and puts them back at the end (§9), and
-  the overview button stays, so it ends up to their left. Deskswap never moves it; pinning it is what fixes its place.
+- **Its place:** Deskswap never moves it. A new button goes to the end of the taskbar, but a switch takes the windows'
+  buttons off and puts them back at the end (§9), so after the first one it is to their left. Unpinned, it goes to the end
+  again each time Deskswap starts; a pin stays where it is, and can be dragged next to the other pins.
 - **In each state:**
   - *Paused* (also by "Show all windows and pause"): the button stays, and a click says on screen that Deskswap is paused and how to
     resume. It doesn't resume by itself, because that hides windows.
