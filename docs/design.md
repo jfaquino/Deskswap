@@ -292,6 +292,11 @@ low-level keyboard hook.
   change applies at once.
   - It refuses, with the reason: a key alone or with only Shift, what Windows never gives up (`Win+L`,
     `Ctrl+Alt+Del`), and a shortcut another command has.
+  - **Typing with AltGr always wins.** Windows reports AltGr (right Alt on many layouts) as Ctrl+Alt, so `Ctrl+Alt+E`
+    would otherwise take the é of US-International or the € of Spanish. The Ctrl that Windows adds has a scan code of its
+    own (`0x21D`; undocumented, seen on build 26300), so AltGr never matches a Ctrl+Alt shortcut and can't be recorded as
+    one. With a Ctrl that is really held, Windows adds none, so Ctrl with either Alt runs it, on every layout. With Win
+    held nothing is typed, and AltGr counts as Alt.
   - **There is always a shortcut that pauses Deskswap and shows every window.** Its last one can be changed but not
     removed. If a settings file leaves none that works, the pause command gets `Win+Ctrl+Shift+F12` back at startup; if
     another command has it, the first free one from `Win+Ctrl+Shift+F11` down to `F1`. A notice says which.

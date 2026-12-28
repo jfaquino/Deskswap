@@ -84,7 +84,7 @@ To use shortcuts here, choose "Restart as administrator" in Deskswap's tray menu
   <data name="ShortcutsReplacesWindows" xml:space="preserve"><value>Replaces a Windows shortcut</value></data>
   <data name="ShortcutsUsedByAnotherApp" xml:space="preserve"><value>Another app uses this shortcut. Deskswap takes it over while it runs.</value></data>
   <data name="ShortcutsDoesNotWork" xml:space="preserve"><value>Doesn't work: another command has it, or Windows keeps it.</value></data>
-  <data name="ShortcutsNeedsModifier" xml:space="preserve"><value>Add Win, Ctrl or Alt: a key alone, or with Shift, is for typing.</value></data>
+  <data name="ShortcutsNeedsModifier" xml:space="preserve"><value>Add Win, Ctrl or Alt: a key alone, or with Shift or AltGr, is for typing.</value></data>
   <data name="ShortcutsKeptByWindows" xml:space="preserve"><value>{0} can't be used: Windows always keeps it for itself.</value></data>
   <data name="ShortcutsAlreadyHere" xml:space="preserve"><value>{0} is already a shortcut for this.</value></data>
   <data name="ShortcutsUsedByCommand" xml:space="preserve"><value>{0} is already used here: {1}. Change it there first.</value></data>

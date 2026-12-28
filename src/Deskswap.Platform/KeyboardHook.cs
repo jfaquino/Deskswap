@@ -132,7 +132,7 @@ public sealed class KeyboardHook : IDisposable
         if (code >= 0)
         {
             var data = (KBDLLHOOKSTRUCT*)lParam.Value;
-            if (data->dwExtraInfo != InjectedMarker && Decide(data->vkCode, (uint)wParam.Value))
+            if (data->dwExtraInfo != InjectedMarker && Decide(data->vkCode, data->scanCode, (uint)wParam.Value))
             {
                 return (LRESULT)1;
             }
@@ -142,7 +142,7 @@ public sealed class KeyboardHook : IDisposable
     }
 
     /// <summary>Matches the key and returns whether to swallow it. Never throws into native code.</summary>
-    private bool Decide(uint virtualKey, uint message)
+    private bool Decide(uint virtualKey, uint scanCode, uint message)
     {
         try
         {
@@ -164,7 +164,7 @@ public sealed class KeyboardHook : IDisposable
                 recording = null;
             }
 
-            var decision = _matcher.OnKey((int)virtualKey, isDown, isDown ? PhysicalModifiers() : null, recording is not null);
+            var decision = _matcher.OnKey((int)virtualKey, isDown, isDown ? PhysicalModifiers() : null, recording is not null, (int)scanCode);
             if (decision.SuppressStartMenu)
             {
                 InjectUnassignedKey();
@@ -224,7 +224,7 @@ public sealed class KeyboardHook : IDisposable
 
     /// <summary>
     /// Presses and releases an unassigned key. Windows opens the Start menu when the Windows key is released with
-    /// no other key seen in between; the swallowed shortcut key doesn't count, this one does.
+    /// no other key seen in between, and a window's menu when Alt is; the swallowed shortcut key doesn't count, this one does.
     /// </summary>
     private static unsafe void InjectUnassignedKey()
     {

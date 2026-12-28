@@ -74,7 +74,7 @@ internal sealed class ShortcutRecorder : ContentControl
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        int key = KeyInterop.VirtualKeyFromKey(e.Key == Key.System ? e.SystemKey : e.Key);
+        int key = CodeOf(e);
         var held = Held();
         if (key == VirtualKeys.Tab && (held & ~KeyModifiers.Shift) == KeyModifiers.None)
         {
@@ -88,11 +88,11 @@ internal sealed class ShortcutRecorder : ContentControl
         }
         else if (VirtualKeys.ModifierOf(key) != KeyModifiers.None)
         {
-            ShowHeld(held | VirtualKeys.ModifierOf(key));
+            ShowHeld(held);
         }
         else if (key != 0 && !e.IsRepeat)
         {
-            // A key alone; any chord too, if the keyboard hook couldn't be installed.
+            // A key that types, alone or with AltGr; any chord too, if the keyboard hook couldn't be installed.
             Pressed?.Invoke(this, new KeyChord(held, key));
         }
     }
@@ -101,7 +101,7 @@ internal sealed class ShortcutRecorder : ContentControl
     protected override void OnPreviewKeyUp(KeyEventArgs e)
     {
         base.OnPreviewKeyUp(e);
-        if (VirtualKeys.ModifierOf(KeyInterop.VirtualKeyFromKey(e.Key == Key.System ? e.SystemKey : e.Key)) != KeyModifiers.None)
+        if (VirtualKeys.ModifierOf(CodeOf(e)) != KeyModifiers.None)
         {
             e.Handled = true; // Alt alone would open the window's menu.
             ShowHeld(Held());
@@ -111,6 +111,17 @@ internal sealed class ShortcutRecorder : ContentControl
     /// <inheritdoc/>
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
+    private static int CodeOf(KeyEventArgs e) => KeyInterop.VirtualKeyFromKey(e.Key switch
+    {
+        Key.System => e.SystemKey,
+        Key.DeadCharProcessed => e.DeadCharProcessedKey,
+        _ => e.Key,
+    });
+
+    /// <summary>
+    /// Reads the modifiers that make a shortcut. The hook keeps a held Ctrl and Alt from the window but lets AltGr through
+    /// (<see cref="ShortcutMatcher.OnKey"/>), so Ctrl with right Alt is AltGr here, which types.
+    /// </summary>
     private static KeyModifiers Held()
     {
         var held = KeyModifiers.None;
@@ -123,7 +134,9 @@ internal sealed class ShortcutRecorder : ContentControl
             held |= Keyboard.IsKeyDown(key) ? modifier : KeyModifiers.None;
         }
 
-        return held;
+        return Keyboard.IsKeyDown(Key.RightAlt) && held.HasFlag(KeyModifiers.Ctrl | KeyModifiers.Alt)
+            ? held & (held.HasFlag(KeyModifiers.Win) ? ~KeyModifiers.Ctrl : ~(KeyModifiers.Ctrl | KeyModifiers.Alt))
+            : held;
     }
 
     private void ShowHeld(KeyModifiers held) =>

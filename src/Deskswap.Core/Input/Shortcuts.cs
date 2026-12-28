@@ -253,7 +253,8 @@ public sealed class ShortcutMap
 /// <param name="Swallow">Whether to stop the event reaching Windows and other apps.</param>
 /// <param name="Action">The action to run, if the event completed a shortcut.</param>
 /// <param name="SuppressStartMenu">
-/// Whether to inject a harmless key now, so that releasing the Windows key later doesn't open the Start menu.
+/// Whether to inject a harmless key now, so that releasing the Windows key later doesn't open the Start menu, nor
+/// releasing Alt the menu of the window in use.
 /// </param>
 /// <param name="Recorded">The chord that was pressed, if it was for the shortcut editor instead.</param>
 public readonly record struct KeyDecision(bool Swallow, ShortcutAction? Action, bool SuppressStartMenu, KeyChord? Recorded = null)
@@ -272,6 +273,15 @@ public sealed class ShortcutMatcher(ShortcutMap map)
     private readonly HashSet<int> _heldModifierKeys = [];
     private readonly HashSet<int> _swallowedKeys = [];
     private readonly HashSet<int> _recordedKeys = [];
+
+    /// <summary>
+    /// Whether the Ctrl that is down is the one Windows presses together with AltGr. A Ctrl the user holds makes Windows
+    /// leave that one out, so the two never mix.
+    /// </summary>
+    private bool _ctrlIsFromAltGr;
+
+    /// <summary>The scan code of the Ctrl that Windows adds when right Alt is AltGr on the layout in use; no real key has it.</summary>
+    public const int AltGrCtrlScanCode = 0x21D;
 
     /// <summary>Gets or sets the bindings to match.</summary>
     public ShortcutMap Map { get; set; } = map ?? throw new ArgumentNullException(nameof(map));
@@ -303,12 +313,17 @@ public sealed class ShortcutMatcher(ShortcutMap map)
     /// (<see cref="KeyDecision.Recorded"/>) and nowhere else, so neither Deskswap, Windows nor another app acts on it. The
     /// pause toggle still works. Other keys pass, for the editor's window to handle: Esc, Tab, or a key alone.
     /// </param>
+    /// <param name="scanCode">The event's scan code, which tells AltGr from a held Ctrl and Alt (<see cref="AltGrCtrlScanCode"/>).</param>
     /// <returns>What to do with the event.</returns>
-    public KeyDecision OnKey(int virtualKey, bool isDown, KeyModifiers? physicalModifiers = null, bool recording = false)
+    /// <remarks>
+    /// Typing with AltGr always wins: Windows reports AltGr as Ctrl+Alt, but <c>AltGr+E</c> is a letter on many layouts and
+    /// never matches a <c>Ctrl+Alt+E</c> shortcut. With Win held nothing is typed, and AltGr counts as Alt.
+    /// </remarks>
+    public KeyDecision OnKey(int virtualKey, bool isDown, KeyModifiers? physicalModifiers = null, bool recording = false, int scanCode = 0)
     {
         if (VirtualKeys.ModifierOf(virtualKey) != KeyModifiers.None)
         {
-            Observe(virtualKey, isDown);
+            Observe(virtualKey, isDown, scanCode);
             return KeyDecision.PassThrough;
         }
 
@@ -320,6 +335,18 @@ public sealed class ShortcutMatcher(ShortcutMap map)
         }
 
         var held = physicalModifiers ?? HeldModifiers;
+        if (_ctrlIsFromAltGr && held.HasFlag(KeyModifiers.Ctrl | KeyModifiers.Alt))
+        {
+            if (!held.HasFlag(KeyModifiers.Win))
+            {
+                _swallowedKeys.Remove(virtualKey);
+                _recordedKeys.Remove(virtualKey);
+                return KeyDecision.PassThrough;
+            }
+
+            held &= ~KeyModifiers.Ctrl;
+        }
+
         if (_recordedKeys.Contains(virtualKey) && held != KeyModifiers.None)
         {
             // Still held after it was recorded: whatever the chord does now, or does in Windows, waits for a new press.
@@ -336,9 +363,7 @@ public sealed class ShortcutMatcher(ShortcutMap map)
 
             _recordedKeys.Add(virtualKey);
             _swallowedKeys.Add(virtualKey);
-
-            // Alt released with no other key seen in between opens a window's menu, as Win does Start.
-            return new KeyDecision(true, null, (held & (KeyModifiers.Win | KeyModifiers.Alt)) != KeyModifiers.None, new KeyChord(held, virtualKey));
+            return new KeyDecision(true, null, OpensMenu(held), new KeyChord(held, virtualKey));
         }
 
         if (_swallowedKeys.Contains(virtualKey))
@@ -359,7 +384,7 @@ public sealed class ShortcutMatcher(ShortcutMap map)
         }
 
         _swallowedKeys.Add(virtualKey);
-        return new KeyDecision(true, action, held.HasFlag(KeyModifiers.Win));
+        return new KeyDecision(true, action, OpensMenu(held));
     }
 
     /// <summary>
@@ -368,8 +393,14 @@ public sealed class ShortcutMatcher(ShortcutMap map)
     /// </summary>
     /// <param name="virtualKey">The virtual-key code.</param>
     /// <param name="isDown"><see langword="true"/> for key down, <see langword="false"/> for key up.</param>
-    public void Observe(int virtualKey, bool isDown)
+    /// <param name="scanCode">The event's scan code.</param>
+    public void Observe(int virtualKey, bool isDown, int scanCode = 0)
     {
+        if (VirtualKeys.ModifierOf(virtualKey) == KeyModifiers.Ctrl)
+        {
+            _ctrlIsFromAltGr = isDown && scanCode == AltGrCtrlScanCode;
+        }
+
         if (VirtualKeys.ModifierOf(virtualKey) != KeyModifiers.None)
         {
             if (isDown)
@@ -388,9 +419,13 @@ public sealed class ShortcutMatcher(ShortcutMap map)
         }
     }
 
+    /// <summary>Tells whether releasing a modifier opens a menu if no key was seen since it was pressed: Win opens Start, Alt the window's.</summary>
+    private static bool OpensMenu(KeyModifiers held) => (held & (KeyModifiers.Win | KeyModifiers.Alt)) != KeyModifiers.None;
+
     /// <summary>Forgets all held keys, e.g. after the session was locked and key releases may have been missed.</summary>
     public void Reset()
     {
+        _ctrlIsFromAltGr = false;
         _heldModifierKeys.Clear();
         _recordedKeys.Clear();
         _swallowedKeys.Clear();

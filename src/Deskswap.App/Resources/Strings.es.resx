@@ -84,7 +84,7 @@ Para usar los atajos aquí, elige «Reiniciar como administrador» en el menú d
   <data name="ShortcutsReplacesWindows" xml:space="preserve"><value>Reemplaza un atajo de Windows</value></data>
   <data name="ShortcutsUsedByAnotherApp" xml:space="preserve"><value>Otra aplicación usa este atajo. Deskswap se queda con él mientras está abierto.</value></data>
   <data name="ShortcutsDoesNotWork" xml:space="preserve"><value>No funciona: lo tiene otra acción o Windows lo reserva.</value></data>
-  <data name="ShortcutsNeedsModifier" xml:space="preserve"><value>Agrega Win, Ctrl o Alt: una tecla sola, o con Mayús, sirve para escribir.</value></data>
+  <data name="ShortcutsNeedsModifier" xml:space="preserve"><value>Agrega Win, Ctrl o Alt: una tecla sola, o con Mayús o AltGr, sirve para escribir.</value></data>
   <data name="ShortcutsKeptByWindows" xml:space="preserve"><value>{0} no se puede usar: Windows siempre lo reserva.</value></data>
   <data name="ShortcutsAlreadyHere" xml:space="preserve"><value>{0} ya es un atajo para esto.</value></data>
   <data name="ShortcutsUsedByCommand" xml:space="preserve"><value>{0} ya se usa aquí: {1}. Cámbialo allí primero.</value></data>
