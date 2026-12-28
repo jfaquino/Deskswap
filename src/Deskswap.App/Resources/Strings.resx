@@ -29,6 +29,14 @@
   <data name="ElevatedInFrontDetail" xml:space="preserve"><value>It runs as administrator, and Windows keeps its keys from other apps.
 To use shortcuts here, choose "Restart as administrator" in Deskswap's tray menu.</value></data>
   <data name="ElevatedAppFallback" xml:space="preserve"><value>this app</value></data>
+  <data name="OverviewButtonName" xml:space="preserve"><value>Deskswap overview</value></data>
+  <data name="PausedTitle" xml:space="preserve"><value>Deskswap is paused</value></data>
+  <data name="PausedDetail" xml:space="preserve"><value>To use the overview, choose "Resume" in Deskswap's tray menu.</value></data>
+  <data name="SettingsOverviewButton" xml:space="preserve"><value>Show the overview button on the taskbar</value></data>
+  <data name="SettingsOverviewButtonDetail" xml:space="preserve"><value>A click opens the overview. To keep the button in its place, right-click it and choose "Pin to taskbar". Pinned, it also starts Deskswap.</value></data>
+  <data name="SettingsTaskView" xml:space="preserve"><value>Windows' own Task View button</value></data>
+  <data name="SettingsTaskViewDetail" xml:space="preserve"><value>You can hide it in Windows' taskbar settings, so that there is only one overview button.</value></data>
+  <data name="SettingsOpenTaskbarSettings" xml:space="preserve"><value>Open taskbar settings</value></data>
   <data name="MenuRestartAsAdministrator" xml:space="preserve"><value>Restart as administrator</value></data>
   <data name="IndicatorPinned" xml:space="preserve"><value>Window pinned to every desktop</value></data>
   <data name="IndicatorUnpinned" xml:space="preserve"><value>Window unpinned</value></data>

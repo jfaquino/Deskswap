@@ -133,6 +133,7 @@ internal sealed partial class DeskswapController : IDisposable
             Log.Info("Some window event hooks could not be installed; relying on the periodic sweep.");
         }
 
+        NoteInFront(WindowInspector.ForegroundWindow);
         StartTaskbarLearning();
     }
 
@@ -328,6 +329,11 @@ internal sealed partial class DeskswapController : IDisposable
         if (e.Kind == WindowEventKind.Hidden)
         {
             _applier.NoteHidden(e.Window);
+        }
+
+        if (e.Kind == WindowEventKind.Foreground)
+        {
+            NoteInFront(e.Window); // While paused too: the overview button gives the keyboard back then as well.
         }
 
         if (IsPaused)

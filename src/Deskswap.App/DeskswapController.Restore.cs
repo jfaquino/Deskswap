@@ -194,6 +194,17 @@ internal sealed partial class DeskswapController
         }
     }
 
+    /// <summary>The overview button was clicked: that press is used, also if it hasn't been read yet.</summary>
+    private void NoteOverviewPressForRestore()
+    {
+        if (_pressTimer.Enabled)
+        {
+            OnPressTick();
+        }
+
+        _restore?.NotePressWasForOverview();
+    }
+
     private void NoteForegroundForRestore(nint window)
     {
         if (_restore is not null && WindowInspector.TryGetId(window, out var id))

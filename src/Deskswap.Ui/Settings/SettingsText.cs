@@ -123,6 +123,21 @@ public sealed record SettingsText
     /// <summary>Gets the choice that shows a minimized window's app icon.</summary>
     public required string MinimizedAppIcon { get; init; }
 
+    /// <summary>Gets the name of the setting that puts an overview button on the taskbar.</summary>
+    public required string OverviewButton { get; init; }
+
+    /// <summary>Gets its description, which says how to pin it.</summary>
+    public required string OverviewButtonDetail { get; init; }
+
+    /// <summary>Gets the name of the row about Windows' own Task View button.</summary>
+    public required string TaskView { get; init; }
+
+    /// <summary>Gets its description.</summary>
+    public required string TaskViewDetail { get; init; }
+
+    /// <summary>Gets the button that opens Windows' taskbar settings.</summary>
+    public required string OpenTaskbarSettings { get; init; }
+
     /// <summary>Gets the heading of the settings for after a restart.</summary>
     public required string RestartSection { get; init; }
 

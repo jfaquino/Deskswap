@@ -19,6 +19,7 @@ public sealed class SettingsHost : IDisposable
     private readonly IDesktopActions _desktops;
     private readonly IStartWithWindows _startup;
     private readonly IShortcutKeys _keys;
+    private readonly Action _openTaskbarSettings;
     private readonly BitmapSource? _icon;
     private SettingsWindow? _window;
 
@@ -29,9 +30,19 @@ public sealed class SettingsHost : IDisposable
     /// <param name="desktops">What the Desktops page shows and does.</param>
     /// <param name="startup">Turns starting with Windows on and off.</param>
     /// <param name="keys">Records shortcuts.</param>
+    /// <param name="openTaskbarSettings">Opens Windows' taskbar settings.</param>
     /// <param name="icon">The window's icon (an <c>HICON</c>, copied), or 0.</param>
-    public SettingsHost(SettingsText text, Func<DeskswapSettings> current, Action<DeskswapSettings> update, IDesktopActions desktops, IStartWithWindows startup, IShortcutKeys keys, nint icon)
+    public SettingsHost(
+        SettingsText text,
+        Func<DeskswapSettings> current,
+        Action<DeskswapSettings> update,
+        IDesktopActions desktops,
+        IStartWithWindows startup,
+        IShortcutKeys keys,
+        Action openTaskbarSettings,
+        nint icon)
     {
+        _openTaskbarSettings = openTaskbarSettings ?? throw new ArgumentNullException(nameof(openTaskbarSettings));
         _text = text ?? throw new ArgumentNullException(nameof(text));
         _current = current ?? throw new ArgumentNullException(nameof(current));
         _update = update ?? throw new ArgumentNullException(nameof(update));
@@ -47,6 +58,9 @@ public sealed class SettingsHost : IDisposable
 
     /// <summary>Raised with a line for the log saying how long the window took to open.</summary>
     public event EventHandler<string>? Measured;
+
+    /// <summary>Raised when the window comes to the front.</summary>
+    public event EventHandler? Activated;
 
     /// <summary>Gets a value indicating whether the window is open.</summary>
     public bool IsOpen => _window is not null;
@@ -65,8 +79,9 @@ public sealed class SettingsHost : IDisposable
         }
 
         long asked = Stopwatch.GetTimestamp();
-        _window = new SettingsWindow(_text, _current, _update, _desktops, _startup, _keys, notice, Theme.Current()) { Icon = _icon };
+        _window = new SettingsWindow(_text, _current, _update, _desktops, _startup, _keys, _openTaskbarSettings, notice, Theme.Current()) { Icon = _icon };
         _window.Closed += (_, _) => _window = null;
+        _window.Activated += (_, _) => Activated?.Invoke(this, EventArgs.Empty);
         _window.ContentRendered += (_, _) => Measured?.Invoke(
             this,
             FormattableString.Invariant($"Settings window opened in {Stopwatch.GetElapsedTime(asked).TotalMilliseconds:0} ms."));

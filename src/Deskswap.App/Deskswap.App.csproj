@@ -16,4 +16,10 @@
     <ProjectReference Include="..\Deskswap.Ui\Deskswap.Ui.csproj" />
   </ItemGroup>
 
+  <!-- The overview button's icon: inside the program for the button, and next to it for its pin (design §6.5). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\Overview.ico" LogicalName="Overview.ico" />
+    <Content Include="Resources\Overview.ico" Link="Overview.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -36,6 +36,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _saveTimer = new() { Interval = SaveIntervalMs };
     private ShortcutMap _shortcuts;
     private readonly SessionEndWindow _sessionEnd;
+    private readonly OverviewButtonWindows _overviewButton;
+    private readonly OverviewRequest _overviewRequest;
+    private MonitorLayout? _overviewButtonLayout;
     private Process? _watchdog;
     private SettingsHost? _settingsWindow;
     private Action? _noticeClicked;
@@ -43,7 +46,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     /// <summary>Initializes a new instance of the <see cref="TrayApplicationContext"/> class: Deskswap starts working.</summary>
     /// <param name="startedByWindows">Whether Windows started this instance at sign-in.</param>
-    public TrayApplicationContext(bool startedByWindows)
+    /// <param name="openOverview">Whether the pinned overview button started it, so the overview opens as soon as it can.</param>
+    public TrayApplicationContext(bool startedByWindows, bool openOverview)
     {
         _ = _dispatcher.Handle; // Create the handle now so the hook thread can post to the UI thread.
 
@@ -108,6 +112,23 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // The overview's windows are created after startup settles, so the first Win+Tab is quick.
         _dispatcher.BeginInvoke(_controller.PrewarmOverview);
 
+        _overviewButton = new OverviewButtonWindows(_controller.ClickOverviewButton);
+        _overviewRequest = new OverviewRequest(_controller.ClickOverviewButton);
+        UpdateOverviewButton();
+        _controller.DesktopsChanged += (_, _) =>
+        {
+            // Raised at every switch: only new monitors matter here.
+            if (!ReferenceEquals(_overviewButtonLayout, _controller.Layout))
+            {
+                UpdateOverviewButton();
+            }
+        };
+        if (openOverview)
+        {
+            Log.Info("Started by the pinned overview button.");
+            _dispatcher.BeginInvoke(_controller.ClickOverviewButton);
+        }
+
         _keyboardHook = new KeyboardHook(_shortcuts, action =>
         {
             long pressed = Stopwatch.GetTimestamp(); // For the log: how long a switch takes from the key (design §12).
@@ -129,6 +150,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             _controller.Tick();
             _trayIconKeeper.Check();
+            UpdateOverviewButton(); // Windows' taskbar settings may have changed, or there was no taskbar yet.
         };
         _saveTimer.Tick += (_, _) => _controller.SaveLayout();
         _reconcileTimer.Start();
@@ -185,6 +207,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _reconcileTimer.Stop();
         _saveTimer.Stop();
         _keyboardHook.Dispose();
+        _overviewRequest.Dispose();
+        _overviewButton.Dispose();
         _settingsWindow?.Dispose();
         _controller.Shutdown();
         _controller.Dispose();
@@ -251,8 +275,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsHost(CreateSettingsText(), () => _settings.Current, _settings.Update, _controller, _startup, new ShortcutKeys(_keyboardHook, _dispatcher), _icon.Handle);
+            _settingsWindow = new SettingsHost(
+                CreateSettingsText(),
+                () => _settings.Current,
+                _settings.Update,
+                _controller,
+                _startup,
+                new ShortcutKeys(_keyboardHook, _dispatcher),
+                () => WindowsSettingsPage.Open(WindowsSettingsPage.Taskbar),
+                _icon.Handle);
             _controller.SettingsWindow = () => _settingsWindow.Handle;
+            _settingsWindow.Activated += (_, _) => _controller.NoteInFront(_settingsWindow.Handle);
             _controller.DesktopsChanged += (_, _) => _settingsWindow.RefreshDesktops();
             _controller.PausedChanged += (_, _) => _settingsWindow.RefreshDesktops();
             _settingsWindow.Measured += (_, line) => Log.Info(line);
@@ -308,6 +341,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         MinimizedDetail = Strings.SettingsMinimizedDetail,
         MinimizedLastContent = Strings.SettingsMinimizedLastContent,
         MinimizedAppIcon = Strings.SettingsMinimizedAppIcon,
+        OverviewButton = Strings.SettingsOverviewButton,
+        OverviewButtonDetail = Strings.SettingsOverviewButtonDetail,
+        TaskView = Strings.SettingsTaskView,
+        TaskViewDetail = Strings.SettingsTaskViewDetail,
+        OpenTaskbarSettings = Strings.SettingsOpenTaskbarSettings,
         RestartSection = Strings.SettingsRestartSection,
         Startup = Strings.SettingsStartup,
         StartupDetail = Strings.SettingsStartupDetail,
@@ -385,6 +423,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _controller.Settings = EffectiveSettings(_settings.Current);
         _shortcuts = _settings.Current.Shortcuts.ToMap();
         UpdateShortcutMap();
+        UpdateOverviewButton();
+    }
+
+    private void UpdateOverviewButton()
+    {
+        _overviewButtonLayout = _controller.Layout;
+        _overviewButton.Update(_settings.Current.OverviewButton, _overviewButtonLayout);
     }
 
     // The controller waits for the displays to settle before acting (design §4).

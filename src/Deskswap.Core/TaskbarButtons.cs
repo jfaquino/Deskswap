@@ -29,6 +29,18 @@ public sealed record TaskbarArrangement(
 public static class TaskbarButtons
 {
     /// <summary>
+    /// Leaves out Deskswap's own buttons (the overview's, the settings window's). They stand for no window on a desktop,
+    /// and left in, one could be taken for an app whose ID can't be read.
+    /// </summary>
+    /// <param name="leftToRight">The taskbar's buttons, first first.</param>
+    /// <returns>The other apps' buttons, in the same order.</returns>
+    public static IReadOnlyList<TaskbarButton> WithoutOwn(IReadOnlyList<TaskbarButton> leftToRight)
+    {
+        ArgumentNullException.ThrowIfNull(leftToRight);
+        return [.. leftToRight.Where(b => !OverviewButton.OwnAppIds.Contains(b.AppId, StringComparer.OrdinalIgnoreCase))];
+    }
+
+    /// <summary>
     /// Puts windows in the order of their taskbar's buttons. Each button stands for the windows of its app; a combined
     /// button for all of them, in the order given. When an app has several buttons (not combined), a button whose name is
     /// the title of exactly one of the app's windows stands for that window, and the others take the app's windows in

@@ -323,6 +323,27 @@ public class LayoutRestoreTests
         Assert.Equal((left, 2), scene.Shown);
     }
 
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 1)]
+    public void A_click_on_the_overview_button_opened_no_app(bool onOverviewButton, int left)
+    {
+        var scene = new Scene([On(3, Chrome("Inbox"))]);
+        scene.Pass(0, ReconcileMode.Enforce);
+        scene.Press(20);
+        if (onOverviewButton)
+        {
+            scene.Restore.NotePressWasForOverview();
+            scene.Hold(20.03);
+        }
+
+        scene.Open(1, Chrome("Inbox"), Left); // Windows opens it again, a moment later.
+        scene.Foreground = W(1);
+        scene.Pass(22);
+
+        Assert.Equal((left, 2), scene.Shown);
+    }
+
     [Fact]
     public void A_press_held_long_still_switches_when_it_is_released()
     {

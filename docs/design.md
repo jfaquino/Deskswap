@@ -244,7 +244,8 @@ choose one (m4-plan.md §2.0). Deskswap recognizes the windows from outside, so 
     Overlays and the touch keyboard never take the keyboard, so they don't count; nor does the lock screen.
     - One press opens one app. A press that brought another open window to the front opened none. It stays used while it
       is held; only a new press counts again, and a held key's repeats and its release are no new press.
-    - What was pressed before Deskswap started, or is still held then, doesn't count.
+    - What was pressed before Deskswap started, or is still held then, doesn't count. Nor does a click on the overview
+      button (§6.5), although it is on the taskbar.
     - A launcher closes as soon as it gets the press, so the window in front one reading earlier counts too.
     - Still possible: the user opens an app, and an app Windows reopens comes to the front first.
   - **Clicks and Enter** are read every 30 ms, only during the restore period and for 10 s after a window appears. That
@@ -436,6 +437,7 @@ low-level keyboard hook.
     "Animation effects" off, the picture fades instead, in half the time.
 - **Desktop names:** set in the overview or in the settings window (§10). Shown in the indicator, the overview and the
   settings window. The tray menu has no desktops (dropped, #8).
+- **Overview button:** optional, on the taskbar (§6.5).
 
 ### 6.3 Overview (`Win+Tab`)
 
@@ -510,6 +512,52 @@ to make it permanent:
 - **M5:** UI Access (`uiAccess="true"` in the manifest), which lets a normal-rights app receive input over
   elevated windows. Windows grants it only to signed apps installed in a secure location (Program Files), so it
   comes with the signed installer.
+
+### 6.5 The overview button on the taskbar
+
+Settings → General → "Show the overview button on the taskbar" (off by default, #68) puts a button on the taskbar that
+opens the overview, where Windows has its Task View button. A click does what `Win+Tab` does. It has its own icon and
+name, apart from the settings window's button.
+
+- **How:** the button belongs to a window that never opens (`OverviewButtonWindows` in App, `TaskbarTab` in Platform).
+  - The window is minimized and has `WS_EX_NOACTIVATE`, so Windows gives it no button; `ITaskbarList.AddTab` adds it.
+    That is the one kind of window found that has a button but isn't in `Alt+Tab` or Task View. `WS_EX_APPWINDOW`, a
+    hidden owner and cloaking all give a button and an `Alt+Tab` entry. Nothing documents the difference, so a Windows
+    update may change it; then the button would also show in `Alt+Tab`, and nothing else would break.
+  - It is never seen. Windows parks other minimized windows at -32000, but gives a minimized `WS_EX_NOACTIVATE` window a
+    place at the bottom left of the main monitor, where its title bar shows. So the window changes that place to -32000 as
+    Windows asks about it (`WM_WINDOWPOSCHANGING`), before it is drawn. `SetWindowPlacement` can't: Windows moves such a
+    place back onto the screen. Its normal place stays on its monitor, which decides the taskbar its button is on.
+  - A click asks the window to open (`WM_SYSCOMMAND`), which it refuses. The first click with an administrator's window in
+    front sometimes only brings it to the front (`WM_ACTIVATE`), so that counts too when the mouse is on a taskbar. Both
+    usually come, a millisecond apart, and count once.
+  - It has its own AppUserModelID (`Deskswap.Overview`), and the settings window has another (`Deskswap.Settings`), or it
+    would join the button of the pin that started Deskswap. These IDs must not change: pins are tied to them.
+- **One per taskbar, or one in all.** When Windows shows buttons only on the "taskbar where window is open", each
+  monitor with a taskbar gets a button window. Otherwise there is one, on the main monitor: two on one taskbar would share
+  a button, and a click would open Windows' list of windows. Which of the two applies is read from the registry
+  (`MMTaskbarMode`, undocumented) every 5 s, since nothing announces a change.
+- **The keyboard goes back** to the window the user was in when the overview is closed. By the time of the click the
+  button's own window is in front, so Deskswap remembers the last window in front that wasn't a taskbar or a flyout.
+- **Pinning** is up to the user: apps aren't allowed to do it, and the setting says how. A pinned button keeps its place,
+  and starts `Deskswap.exe --overview`, which opens the overview once it can. If Deskswap runs already (the setting is
+  off, or the button was clicked with the middle button), the new copy passes the click on and exits (`OverviewRequest`), also to
+  a copy that runs as administrator. The pin's icon is `Overview.ico`, next to the program. Turning the setting off
+  leaves the pin, which still works.
+- **Its place:** Deskswap never moves it. A new button goes to the end of the taskbar, but a switch takes the windows'
+  buttons off and puts them back at the end (§9), so after the first one it is to their left. Unpinned, it goes to the end
+  again each time Deskswap starts; a pin stays where it is, and can be dragged next to the other pins.
+- **In each state:**
+  - *Paused* (also by "Show all windows and pause"): the button stays, and a click says on screen that Deskswap is paused and how to
+    resume. It doesn't resume by itself, because that hides windows.
+  - *Displays changing, or the session ending*: a click does nothing. After a display change the buttons follow the monitors.
+  - *Explorer restarts*: the button is added again when Windows announces the new taskbar.
+  - *"Close window"* in its menu does nothing: the setting takes the button away.
+  - *Deskswap exits*: the button goes, and a pin stays.
+- **It is no app window:** it isn't managed (§7), saved in the layout or used for the taskbar order (§9,
+  `TaskbarButtons.WithoutOwn`). A click on it isn't a launch press (§5.3): it opened no app.
+- **Windows' own Task View button** can be hidden in Windows' taskbar settings, which the settings page opens. Deskswap
+  doesn't change it.
 
 ## 7. Window eligibility
 
@@ -649,8 +697,8 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
       app's), else its executable's path, which is how the taskbar names apps without an ID (`AppIds`). What is
       left without a match is matched by other evidence, below (an app can set an ID for its whole process that
       no API can read). A button of an app whose windows Deskswap hid doesn't count: Windows keeps a button for a
-      hidden Store app's frame. The matched windows then take, among themselves, the places they had, in the order read
-      (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
+      hidden Store app's frame. Nor do Deskswap's own buttons (§6.5). The matched windows then take, among themselves,
+      the places they had, in the order read (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
       Deskswap hid or showed windows); it is tried again, 3 times at most.
     - **Apps whose ID can't be read** (Telegram, for one). A taskbar also has buttons without a window
       (pinned apps that aren't running), so counting what is left isn't enough. Only buttons and apps without a match
@@ -745,6 +793,7 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
     "schemaVersion": 1,
     "slideAnimation": true,
     "minimizedWindows": "lastContent",
+    "overviewButton": false,
     "restoreWindows": true,
     "restorePeriodSeconds": 120,
     "startWithWindowsOffer": "done",
@@ -809,7 +858,8 @@ a `schemaVersion`. The journal is the exception: a mapped file holding two JSON 
     operations as in the overview. It follows switches made elsewhere, and says so when Deskswap is paused.
   - The miniatures are the overview's window pictures (§12, overview-ux.md §9). Fresh ones are taken right before the
     window opens. A window under it keeps the picture it has, since a new one would show the settings window.
-  - **General** has the desktops at a glance and the settings. Under "After a restart"
+  - **General** has the desktops at a glance and the settings. Among them is the overview button (§6.5), with how to pin
+    it and a button that opens Windows' taskbar settings. Under "After a restart"
     comes starting with Windows, then the restore settings, which are saved but do nothing until #53.
   - **Shortcuts** is the shortcut editor (§6.1), with help on touchpad gestures and other keyboard tools.
 

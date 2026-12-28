@@ -161,6 +161,16 @@ public class TaskbarButtonsTests
     }
 
     [Fact]
+    public void Deskswaps_own_buttons_are_left_out_so_the_elimination_still_works()
+    {
+        var buttons = TaskbarButtons.WithoutOwn([B("deskswap.overview"), B("Telegram.TelegramDesktop"), B("Chrome"), B("Deskswap.Settings")]);
+
+        Assert.Equal([B("Telegram.TelegramDesktop"), B("Chrome")], buttons);
+        var result = TaskbarButtons.Arrange(buttons, [T(1, "Chrome"), T(2, "C:\\Telegram\\Telegram.exe")]);
+        Assert.Equal([W(2), W(1)], result.LeftToRight);
+    }
+
+    [Fact]
     public void A_button_Windows_kept_for_a_hidden_window_does_not_block_the_elimination()
     {
         var result = TaskbarButtons.Arrange(

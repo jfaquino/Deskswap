@@ -46,17 +46,7 @@ internal sealed class StartupSwitch : IStartWithWindows
     public Task<StartupView> SwitchTaskAsync(bool turnOn) => ChangeAsync("Start as administrator", turnOn, _choices.SwitchTask);
 
     /// <inheritdoc/>
-    public void OpenWindowsPage()
-    {
-        try
-        {
-            using var page = Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true });
-        }
-        catch (Win32Exception ex)
-        {
-            Log.Error("Could not open Windows' Startup apps page.", ex);
-        }
-    }
+    public void OpenWindowsPage() => WindowsSettingsPage.Open(WindowsSettingsPage.StartupApps);
 
     /// <inheritdoc/>
     public bool TakeOffer()

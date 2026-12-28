@@ -25,6 +25,9 @@ public sealed class WindowInspector
         "TopLevelWindowForOverflowXamlIsland",
     };
 
+    /// <summary>The shell's desktop, which unlike the other shell windows can be what the user is in.</summary>
+    private static readonly HashSet<string> DesktopClasses = new(StringComparer.Ordinal) { "Progman", "WorkerW" };
+
     private readonly uint _ownProcessId = (uint)Environment.ProcessId;
 
     /// <summary>Per process instance: whether it runs at a higher integrity level than Deskswap.</summary>
@@ -58,6 +61,15 @@ public sealed class WindowInspector
 
     /// <summary>Gets the current foreground window.</summary>
     public static nint ForegroundWindow => ToNint(PInvoke.GetForegroundWindow());
+
+    /// <summary>
+    /// Gets a value indicating whether a window is a taskbar or one of Windows' flyouts (Start, the clock, <c>Alt+Tab</c>):
+    /// the user passes through it on the way to another.
+    /// </summary>
+    /// <param name="window">The window handle.</param>
+    /// <returns><see langword="true"/> if it is; the desktop isn't.</returns>
+    public static bool IsTaskbarOrFlyout(nint window) =>
+        GetClassName(window) is var name && ShellClasses.Contains(name) && !DesktopClasses.Contains(name);
 
     /// <summary>Gets a value indicating whether a window is visible (it may be minimized).</summary>
     /// <param name="window">The window handle.</param>

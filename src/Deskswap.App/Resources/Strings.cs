@@ -49,6 +49,22 @@ internal static class Strings
 
     public static string ElevatedAppFallback => Get(nameof(ElevatedAppFallback));
 
+    public static string OverviewButtonName => Get(nameof(OverviewButtonName));
+
+    public static string PausedTitle => Get(nameof(PausedTitle));
+
+    public static string PausedDetail => Get(nameof(PausedDetail));
+
+    public static string SettingsOverviewButton => Get(nameof(SettingsOverviewButton));
+
+    public static string SettingsOverviewButtonDetail => Get(nameof(SettingsOverviewButtonDetail));
+
+    public static string SettingsTaskView => Get(nameof(SettingsTaskView));
+
+    public static string SettingsTaskViewDetail => Get(nameof(SettingsTaskViewDetail));
+
+    public static string SettingsOpenTaskbarSettings => Get(nameof(SettingsOpenTaskbarSettings));
+
     public static string MenuRestartAsAdministrator => Get(nameof(MenuRestartAsAdministrator));
 
     public static string ElevatedInFrontTitle(string app) => Format(nameof(ElevatedInFrontTitle), app);
