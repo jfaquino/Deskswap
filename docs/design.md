@@ -1055,7 +1055,7 @@ Each item needs a Core unit test, or a manual smoke-test step for Platform behav
 - [x] A slide cut short says why in the log: by the next switch, or by windows changing while it ran (§6.2).
 - [x] Deskswap killed with windows hidden. The watchdog restores them; so does a restart.
 - [ ] Signing out with an unsaved document on a hidden desktop. Its prompt can be seen; cancelling hides it again (§8.5).
-- [ ] Reboot. Layout restores within the restore period; a new window afterwards stays where it opened.
+- [x] Reboot. Layout restores within the restore period; a new window afterwards stays where it opened.
 - [x] Two windows of the same app with different titles restore to their own desktops.
 - [x] Corrupt `settings.json`. Backup and defaults; shortcuts aren't silently lost on upgrade.
 - [x] A shortcut already registered by another app. Report the conflict in Settings.
