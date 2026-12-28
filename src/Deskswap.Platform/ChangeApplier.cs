@@ -273,6 +273,17 @@ public sealed class ChangeApplier(HiddenWindowJournal journal) : IDisposable
     /// <returns>The AppUserModelID or executable path; <see langword="null"/> if unknown.</returns>
     public string? AppIdOf(WindowId window) => _appIds.Of(window);
 
+    /// <summary>Gets the windows' app ids, read once per window and shared with the layout's fingerprints (design §5.3).</summary>
+    public AppIds AppIds => _appIds;
+
+    /// <summary>
+    /// Gets where a window was last seen on screen while the displays were settled (<see cref="NotePlacements"/>), for
+    /// the layout snapshot (design §5.3).
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <returns>Its monitor and placement, or <see langword="null"/> if it hasn't been seen on screen.</returns>
+    public (MonitorId Monitor, WindowPlacement Placement)? LastSeen(WindowId window) => _placements.LastSeen(window);
+
     /// <summary>Forgets the app IDs of windows not in a set (they closed).</summary>
     /// <param name="windows">The windows still followed.</param>
     public void RetainAppIds(IReadOnlySet<WindowId> windows) => _appIds.Retain(windows);

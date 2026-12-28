@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Deskswap.Core;
 using Deskswap.Platform;
 
@@ -9,19 +8,25 @@ namespace Deskswap.App;
 /// <summary>
 /// Saves and loads the desktop layout (design §5.3, §10): atomic writes, no write when nothing changed, and a
 /// corrupt file is kept as a backup rather than overwritten. Saves are written by <paramref name="writer"/>'s thread,
-/// never on the caller's (smoke-test P10).
+/// never on the caller's (smoke-test P10). The file's text is <see cref="LayoutFormat"/>'s; when to save is
+/// <see cref="LayoutSaveCadence"/>'s.
 /// </summary>
 /// <param name="path">The layout file.</param>
 /// <param name="writer">Writes the file.</param>
 internal sealed class LayoutStore(string path, BackgroundFileWriter writer)
 {
-    /// <summary>The current file format version.</summary>
-    public const int SchemaVersion = 1;
-
     private string? _lastWritten;
+    private int _writeFailed;
 
     /// <summary>Gets the backup path if the file was corrupt when loaded, otherwise <see langword="null"/>.</summary>
     public string? QuarantinedPath { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether a write failed since the last save was asked for, so the next periodic check
+    /// should save again even if nothing changed since. Clears it.
+    /// </summary>
+    /// <returns><see langword="true"/> if a write failed.</returns>
+    public bool TakeWriteFailed() => Interlocked.Exchange(ref _writeFailed, 0) != 0;
 
     /// <summary>Loads the saved layout.</summary>
     /// <returns>The snapshot, or <see langword="null"/> if there is none or it was unreadable.</returns>
@@ -35,9 +40,9 @@ internal sealed class LayoutStore(string path, BackgroundFileWriter writer)
         try
         {
             string json = File.ReadAllText(path);
-            var file = JsonSerializer.Deserialize(json, AppJsonContext.Default.LayoutFile);
+            var snapshot = LayoutFormat.Read(json);
             _lastWritten = json;
-            return file?.Pool;
+            return snapshot;
         }
         catch (JsonException)
         {
@@ -55,7 +60,7 @@ internal sealed class LayoutStore(string path, BackgroundFileWriter writer)
     /// <param name="snapshot">The layout to save.</param>
     public void SaveIfChanged(PoolSnapshot snapshot)
     {
-        string json = JsonSerializer.Serialize(new LayoutFile(SchemaVersion, snapshot), AppJsonContext.Default.LayoutFile);
+        string json = LayoutFormat.Write(snapshot);
         if (json == Volatile.Read(ref _lastWritten))
         {
             return;
@@ -65,17 +70,8 @@ internal sealed class LayoutStore(string path, BackgroundFileWriter writer)
         writer.Replace(path, json, ex =>
         {
             Interlocked.CompareExchange(ref _lastWritten, null, json); // Not on disk after all: the next save writes it.
+            Volatile.Write(ref _writeFailed, 1);
             Log.Error("Could not save the layout.", ex);
         });
     }
 }
-
-/// <summary>The on-disk format of <c>layout.json</c>.</summary>
-/// <param name="SchemaVersion">The file format version.</param>
-/// <param name="Pool">The saved pool.</param>
-internal sealed record LayoutFile(int SchemaVersion, PoolSnapshot Pool);
-
-/// <summary>Source-generated JSON metadata for App files.</summary>
-[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(LayoutFile))]
-internal sealed partial class AppJsonContext : JsonSerializerContext;

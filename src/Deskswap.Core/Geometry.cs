@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Deskswap.Core;
 
 /// <summary>A rectangle in physical screen pixels; <see cref="Right"/> and <see cref="Bottom"/> are exclusive.</summary>
@@ -8,9 +10,11 @@ namespace Deskswap.Core;
 public readonly record struct ScreenRect(int Left, int Top, int Right, int Bottom)
 {
     /// <summary>Gets the width.</summary>
+    [JsonIgnore]
     public int Width => Right - Left;
 
     /// <summary>Gets the height.</summary>
+    [JsonIgnore]
     public int Height => Bottom - Top;
 
     /// <summary>Creates a rectangle from a position and a size.</summary>

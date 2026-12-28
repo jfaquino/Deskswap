@@ -192,3 +192,10 @@ MonitorFromWindow
 CoTaskMemFree
 // The journal's mapped pages, kept in memory (HiddenWindowJournal).
 VirtualLock
+
+// Layout snapshot (M4): the sign-in a snapshot was taken in
+ProcessIdToSessionId
+WTSQuerySessionInformation
+WTSFreeMemory
+WTSINFOW
+SetWindowText

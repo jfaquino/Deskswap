@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Deskswap.Core;
 
 /// <summary>Whether a window is shown normally, minimized or maximized.</summary>
@@ -23,6 +25,7 @@ public enum WindowShowState
 public readonly record struct WindowPlacement(ScreenRect Bounds, WindowShowState State, bool RestoresToMaximized = false)
 {
     /// <summary>Gets whether the window was maximized, or minimized from maximized.</summary>
+    [JsonIgnore]
     public bool IsMaximized => State == WindowShowState.Maximized || (State == WindowShowState.Minimized && RestoresToMaximized);
 }
 
@@ -112,6 +115,17 @@ public sealed class WindowPlacements
         _parked.Remove(window);
         return parked.Monitor == monitor ? parked.Placement : null;
     }
+
+    /// <summary>
+    /// Gets where a window was last seen on screen: on a connected monitor, or on one that is gone (where it goes back
+    /// when that monitor returns). A hidden window was last seen before it was hidden.
+    /// </summary>
+    /// <param name="window">The window.</param>
+    /// <returns>Its monitor and placement, or <see langword="null"/> if it hasn't been seen on screen.</returns>
+    public (MonitorId Monitor, WindowPlacement Placement)? LastSeen(WindowId window) =>
+        _parked.TryGetValue(window, out var parked) ? parked
+        : _seen.TryGetValue(window, out var seen) ? seen
+        : null;
 
     /// <summary>Forgets everything.</summary>
     public void Clear()
