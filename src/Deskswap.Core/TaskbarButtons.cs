@@ -5,7 +5,11 @@ namespace Deskswap.Core;
 /// The app it stands for: an AppUserModelID, or an executable's full path for apps without one. Compared ignoring case.
 /// </param>
 /// <param name="Name">The button's name: the app's name, or the window's title when buttons aren't combined.</param>
-public readonly record struct TaskbarButton(string AppId, string Name);
+/// <param name="Target">
+/// The executable the app's Start menu entry starts, as a full path; <see langword="null"/> if unknown. It tells which
+/// app an AppUserModelID stands for when the app's windows don't.
+/// </param>
+public readonly record struct TaskbarButton(string AppId, string Name, string? Target = null);
 
 /// <summary>A window that may have a button on a taskbar.</summary>
 /// <param name="Id">The window.</param>
@@ -16,8 +20,10 @@ public readonly record struct TaskbarWindow(WindowId Id, string? AppId, string T
 /// <summary>Which window each button of a taskbar stands for (<see cref="TaskbarButtons.Arrange"/>).</summary>
 /// <param name="LeftToRight">The windows with a button, in the buttons' order.</param>
 /// <param name="WithoutButton">The windows no button was found for: they keep their places.</param>
+/// <param name="ByTarget">The apps matched to the button that starts their executable (for the log).</param>
 /// <param name="ByElimination">The app matched to the one button left over, if any (for the log).</param>
-public sealed record TaskbarArrangement(IReadOnlyList<WindowId> LeftToRight, IReadOnlyList<WindowId> WithoutButton, string? ByElimination);
+public sealed record TaskbarArrangement(
+    IReadOnlyList<WindowId> LeftToRight, IReadOnlyList<WindowId> WithoutButton, IReadOnlyList<string> ByTarget, string? ByElimination);
 
 /// <summary>Matches a taskbar's buttons to the windows they stand for (design §9).</summary>
 public static class TaskbarButtons
@@ -26,8 +32,9 @@ public static class TaskbarButtons
     /// Puts windows in the order of their taskbar's buttons. Each button stands for the windows of its app; a combined
     /// button for all of them, in the order given. When an app has several buttons (not combined), a button whose name is
     /// the title of exactly one of the app's windows stands for that window, and the others take the app's windows in
-    /// the order given. When exactly one button and one app are left without a match, they are matched to each other:
-    /// some apps set an ID no API can read (design §9).
+    /// the order given. Some apps set an ID no API can read (design §9). Such an app is matched to the button that starts
+    /// its executable; else, when it is the only app left without a match, to the only button left that isn't known to
+    /// be another app's. In doubt, nothing is matched.
     /// </summary>
     /// <param name="leftToRight">The taskbar's buttons, first first.</param>
     /// <param name="windows">The windows that may have a button there, in Deskswap's current order.</param>
@@ -62,15 +69,33 @@ public static class TaskbarButtons
         var hidden = new HashSet<string>(hiddenApps ?? [], StringComparer.OrdinalIgnoreCase);
         leftToRight = [.. leftToRight.Where(b => byApp.ContainsKey(b.AppId) || !hidden.Contains(b.AppId))];
 
-        // Some apps' IDs can't be read: one button and one app left over belong together.
-        var leftOverButtons = leftToRight.Select(b => b.AppId).Where(id => !byApp.ContainsKey(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // Some apps' IDs can't be read. The executable a button starts tells which app it is; what is left is matched by
+        // elimination, among the buttons not known to be another app's (idle pins are buttons without a window).
+        var leftOverButtons = leftToRight.Where(b => !byApp.ContainsKey(b.AppId)).DistinctBy(b => b.AppId, StringComparer.OrdinalIgnoreCase).ToList();
         var leftOverApps = byApp.Keys.Where(id => !leftToRight.Any(b => string.Equals(b.AppId, id, StringComparison.OrdinalIgnoreCase))).ToList();
-        string? byElimination = null;
         var buttonApp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (leftOverButtons.Count == 1 && leftOverApps.Count == 1)
+        var byTarget = new List<string>();
+        MatchByTarget(IsSamePath);
+        MatchByTarget(IsVersionOf);
+
+        string? byElimination = null;
+        if (leftOverApps.Count == 1 && leftOverButtons.Where(b => CouldBe(b, leftOverApps[0])).ToList() is [var only])
         {
-            buttonApp[leftOverButtons[0]] = leftOverApps[0];
-            byElimination = leftOverApps[0];
+            byElimination = buttonApp[only.AppId] = leftOverApps[0];
+        }
+
+        // Only pairs that fit no other way: two buttons may start the same executable (Java apps, browser profiles).
+        void MatchByTarget(Func<string, string, bool> fits)
+        {
+            var pairs = leftOverButtons.Where(b => b.Target is not null)
+                .SelectMany(b => leftOverApps.Where(app => fits(b.Target!, app)).Select(app => (Button: b, App: app))).ToList();
+            foreach (var (button, app) in pairs.Where(p => pairs.Count(q => q.Button == p.Button || q.App == p.App) == 1))
+            {
+                buttonApp[button.AppId] = app;
+                byTarget.Add(app);
+                leftOverButtons.Remove(button);
+                leftOverApps.Remove(app);
+            }
         }
 
         var buttonsOf = leftToRight.GroupBy(b => buttonApp.GetValueOrDefault(b.AppId, b.AppId), StringComparer.OrdinalIgnoreCase)
@@ -108,6 +133,36 @@ public static class TaskbarButtons
         }
 
         var withoutButton = windows.Select(w => w.Id).Distinct().Where(w => !done.Contains(w)).ToList();
-        return new TaskbarArrangement(placed, withoutButton, byElimination);
+        return new TaskbarArrangement(placed, withoutButton, byTarget, byElimination);
+    }
+
+    private static bool IsSamePath(string target, string app) => string.Equals(target, app, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether an app is its launcher's namesake in a folder below it (<c>Discord\app-1.0\Discord.exe</c>).</summary>
+    private static bool IsVersionOf(string target, string app) =>
+        IsBelowFolderOf(target, app) && string.Equals(FileName(target), FileName(app), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsBelowFolderOf(string target, string app) =>
+        app.StartsWith(target[..(target.LastIndexOf('\\') + 1)], StringComparison.OrdinalIgnoreCase);
+
+    private static string FileName(string path) => path[(path.LastIndexOf('\\') + 1)..];
+
+    /// <summary>
+    /// Whether a button without a match may be the button of an app without one: not if it is known to be another app's.
+    /// </summary>
+    private static bool CouldBe(TaskbarButton button, string app)
+    {
+        if (button.Target is { } target)
+        {
+            return IsBelowFolderOf(target, app); // The launcher may start another executable next to it or below it.
+        }
+
+        if (button.AppId.Contains('!', StringComparison.Ordinal))
+        {
+            // A Store app's ID can be read, except its frame's until it has found the app it hosts.
+            return string.Equals(FileName(app), "ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return !button.AppId.Contains(":\\", StringComparison.Ordinal); // An app without an ID is named by its path, which would have matched.
     }
 }

@@ -12,7 +12,7 @@ namespace Deskswap.Platform;
 /// Finds the app a window's taskbar button stands for, the way the taskbar groups buttons (design §9): the window's own
 /// AppUserModelID; else its package's, for a Store app's frame the hosted app's; else its executable's path. An ID an
 /// app sets for its whole process (<c>SetCurrentProcessExplicitAppUserModelID</c>) can't be read: such a window gets
-/// its executable's path, which <see cref="TaskbarButtons"/> may still match by elimination. Not thread-safe.
+/// its executable's path, which <see cref="TaskbarButtons"/> matches to the button that starts it. Not thread-safe.
 /// </summary>
 /// <remarks>
 /// A Store app's frame (<c>ApplicationFrameWindow</c>) shows up a moment before the app it hosts, and loses it again

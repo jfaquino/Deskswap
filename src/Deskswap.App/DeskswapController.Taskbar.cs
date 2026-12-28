@@ -143,6 +143,7 @@ internal sealed partial class DeskswapController
         {
             Log.Info($"Taskbar order learned on {monitor.DeviceName} ({reading.Ms:0} ms to read): {Titles(arranged.LeftToRight)}"
                 + (arranged.WithoutButton.Count > 0 ? $"; no button found for: {Titles(arranged.WithoutButton)}" : string.Empty)
+                + (arranged.ByTarget.Count > 0 ? $"; matched by executable: {string.Join(", ", arranged.ByTarget)}" : string.Empty)
                 + (arranged.ByElimination is { } app ? $"; matched by elimination: {app}" : string.Empty) + ".");
         }
     }
@@ -166,21 +167,31 @@ internal sealed partial class DeskswapController
         return false;
     }
 
-    /// <summary>Logs whether a switch put the buttons back in the intended order: apps, left to right.</summary>
+    /// <summary>
+    /// Logs whether a switch put the buttons back in the intended order: apps, left to right. Windows no button was found
+    /// for can't be checked, and the line says so.
+    /// </summary>
     private static void LogTaskbarCheck(DisplayMonitor monitor, IReadOnlyList<WindowId> intended, TaskbarArrangement read, List<TaskbarWindow> windows)
     {
         var appOf = windows.ToDictionary(w => w.Id, w => w.AppId ?? $"#{w.Id.Handle:X}");
         var placed = read.LeftToRight.ToHashSet();
         var expected = intended.Where(placed.Contains).Select(w => appOf[w]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var got = read.LeftToRight.Select(w => appOf[w]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        string notChecked = read.WithoutButton.Count > 0 ? $"; not checked, no button found for: {Titles(read.WithoutButton)}" : string.Empty;
+        if (placed.Count == 0 && read.WithoutButton.Count > 0)
+        {
+            Log.Info($"Taskbar order check on {monitor.DeviceName}: nothing checked, no button found for: {Titles(read.WithoutButton)}.");
+            return;
+        }
+
         if (expected.SequenceEqual(got, StringComparer.OrdinalIgnoreCase))
         {
-            Log.Info($"Taskbar order check on {monitor.DeviceName}: as expected.");
+            Log.Info($"Taskbar order check on {monitor.DeviceName}: as expected{notChecked}.");
             return;
         }
 
         string Apps(IEnumerable<WindowId> order) =>
             string.Join(" | ", order.Where(placed.Contains).DistinctBy(w => appOf[w], StringComparer.OrdinalIgnoreCase).Select(w => WindowInspector.GetTitle((nint)w.Handle)));
-        Log.Info($"Taskbar order check on {monitor.DeviceName}: expected {Apps(intended)}; got {Apps(read.LeftToRight)}.");
+        Log.Info($"Taskbar order check on {monitor.DeviceName}: expected {Apps(intended)}; got {Apps(read.LeftToRight)}{notChecked}.");
     }
 }

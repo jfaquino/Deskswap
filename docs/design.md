@@ -646,12 +646,25 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
       leaving a taskbar), and once at startup, Deskswap reads that taskbar's app buttons through UI Automation, on a
       thread of its own (`TaskbarReader`, 15–25 ms a read, 500 ms timeout). Each button is matched to the windows of
       its app (`TaskbarButtons`): the window's AppUserModelID, else its package's (a Store app's frame: the hosted
-      app's), else its executable's path, which is how the taskbar names apps without an ID (`AppIds`). One button
-      and one app left without a match are matched to each other (an app can set an ID for its whole process that
+      app's), else its executable's path, which is how the taskbar names apps without an ID (`AppIds`). What is
+      left without a match is matched by other evidence, below (an app can set an ID for its whole process that
       no API can read). A button of an app whose windows Deskswap hid doesn't count: Windows keeps a button for a
       hidden Store app's frame. The matched windows then take, among themselves, the places they had, in the order read
       (`TaskbarOrder.Learn`). A read is not learned from while a switch's buttons are still moving (600 ms after
       Deskswap hid or showed windows); it is tried again, 3 times at most.
+    - **Apps whose ID can't be read** (Telegram, for one). A taskbar also has buttons without a window
+      (pinned apps that aren't running), so counting what is left isn't enough. Only buttons and apps without a match
+      are looked at, in this order (`TaskbarButtons`):
+      1. *The executable the button starts*: the target of the app's entry in `shell:AppsFolder`, Windows' list of Start
+         menu shortcuts by ID (`AppTargets`; documented shell calls, on the reader's thread, a few ms per app, then
+         cached). It must be the window's executable, or have its name and be in a folder above it
+         (`Discord\Discord.exe` and `Discord\app-1.0\Discord.exe`). File Explorer's entry names a shell folder, so its executable is filled in.
+      2. *Elimination*: the only app left gets the only button left that could be its own. A button can't be if it
+         starts an executable in an unrelated folder, is named by a path, or is a Store app's (those IDs can be read;
+         only a Store app's frame that hasn't found its app yet may take one).
+
+      In doubt (two buttons that start the same executable, two apps left), nothing is matched: those windows keep the
+      order they had, and the log says "no button found for". Button names aren't used, since they are localized.
     - **An app with windows on both desktops** of a monitor keeps its button in place: Windows takes an app's button
       off only when its last window there is hidden, so one of its incoming windows is shown before the switch's
       hides, and the button never leaves (`SharedButtons`). Walking the incoming desktop's apps from the left, apps
@@ -661,7 +674,7 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
       others, so stacking is unchanged; for a moment both of the app's windows may show, under the slide's cover when
       it slides. The log says "kept in place". `DESKSWAP_KEEP_SHARED_BUTTONS=off` turns it off, for diagnosis.
     - About 700 ms after a switch's last window has shown, its taskbar is read once more, only to log whether the
-      buttons came back as intended ("Taskbar order check").
+      buttons came back as intended ("Taskbar order check"). Windows without a button are named as not checked.
     - A switch then shows its windows one after another in that order, each once the one before has shown.
     - The stacking order stays exact (§3.3).
     - A window slower than 50 ms to show (a busy or hung app) doesn't hold up the rest: the next goes ahead, and the
@@ -695,6 +708,8 @@ unmanaged (always visible, like elevated windows, §6.4), so that the window and
       desktops belong to different processes.
     - Whatever order the taskbar shows when the user presses it is what Deskswap learns, including a button that
       landed at the end because its app was slow to show.
+    - An app whose ID can't be read and that has no Start menu shortcut with that ID (a portable copy) is matched by
+      elimination only. If a pin of the same executable under another ID is idle, that pin is taken for its button.
     - "Show all windows", pause and exit show windows in stacking order, and their buttons follow that order.
     - Pinned apps keep their slot whatever Deskswap does. With buttons combined, the order of an app's windows
       inside its button follows the same rule; that order and *Combine taskbar buttons → never* are checked on

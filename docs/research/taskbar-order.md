@@ -164,6 +164,7 @@ The promise, in one sentence for the docs:
 
   Computed once per window and cached by `(pid, start time)`.
   - A button no window maps to is **matched by elimination**: one unmatched button and one unmatched app on that taskbar. That is Telegram's case.
+    **Not enough** (2026-12-28): a pinned app that isn't running is an unmatched button too, so with idle pins Telegram was never matched. Its button is now found by the executable its `shell:AppsFolder` entry starts (`System.Link.TargetParsingPath`; 3 ms for Telegram on this machine), and elimination comes after that (design §9).
   - Otherwise those windows keep their current order.
   - With uncombined buttons, windows of one app are told apart by button name = window title, when unique.
 - **When to learn.** Only when the read is a calm picture of what the user arranged:
@@ -236,7 +237,7 @@ There is nothing to find or turn on. Users drag buttons as they always have, and
 | Explorer hung or slow | UIA timeout on the reader thread | That read is dropped; the next trigger tries again. The switch is never affected. |
 | Explorer restarted | `TaskbarCreated` message (documented) | Find the taskbars again; don't learn the reshuffle. The next switch restores. |
 | A read during Explorer's add animation or a switch | The rules in §5.3 | Retry, then skip. |
-| An app's ID can't be read | No mapping | Elimination, else keep its current place. |
+| An app's ID can't be read | No mapping | The executable the button starts, then elimination, else keep its current place. |
 | Shared-app trick reaches a multi-process app | Different pids for the pair | The hide waits for the show (≤ 50 ms), or the button is re-appended as today. |
 | A check finds a mismatch | Log line | None automatic; it is diagnostic. |
 
