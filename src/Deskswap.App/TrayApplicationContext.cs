@@ -33,6 +33,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _reconcileTimer = new() { Interval = ReconcileIntervalMs };
     private readonly System.Windows.Forms.Timer _saveTimer = new() { Interval = SaveIntervalMs };
     private ShortcutMap _shortcuts;
+    private readonly SessionEndWindow _sessionEnd;
     private Process? _watchdog;
     private SettingsHost? _settingsWindow;
 
@@ -112,6 +113,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _reconcileTimer.Start();
         _saveTimer.Start();
 
+        _sessionEnd = new SessionEndWindow(_controller.OnSessionEndAsked, OnSessionEnded, OnSessionEndCancelled);
+        if (SessionEndSignals.AskToBeFirst() is not 0 and int error)
+        {
+            Log.Info($"Could not ask to hear of a sign-out before other apps (error {error}).");
+        }
+
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         OnPausedChanged();
@@ -127,6 +134,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _sessionEnd.Dispose();
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _reconcileTimer.Stop();
@@ -313,6 +321,21 @@ internal sealed class TrayApplicationContext : ApplicationContext
     // The controller waits for the displays to settle before acting (design §4).
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
         _dispatcher.BeginInvoke(_controller.OnDisplaysChanged);
+
+    // The Restart Manager waits for the app to exit by itself; Windows may also end it before it gets that far.
+    private void OnSessionEnded(string reason)
+    {
+        _controller.OnSessionEnded(reason);
+        _dispatcher.BeginInvoke(ExitThread);
+    }
+
+    private void OnSessionEndCancelled()
+    {
+        if (_controller.OnSessionEndCancelled())
+        {
+            _dispatcher.BeginInvoke(_controller.ResumeAfterSessionEnd);
+        }
+    }
 
     private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {

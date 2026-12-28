@@ -124,7 +124,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// <summary>Creates the overview windows ahead of time so the first opening is quick.</summary>
     public void PrewarmOverview()
     {
-        if (IsPaused)
+        if (IsIdle)
         {
             return;
         }
@@ -159,7 +159,7 @@ internal sealed partial class DeskswapController : IOverviewActions
             Overview.Close(animate: false);
         }
 
-        if (IsPaused || _displaysSettling)
+        if (IsIdle || _displaysSettling)
         {
             return;
         }
@@ -250,7 +250,7 @@ internal sealed partial class DeskswapController : IOverviewActions
             return;
         }
 
-        if (IsPaused || _displaysSettling)
+        if (IsIdle || _displaysSettling)
         {
             return;
         }
@@ -340,7 +340,7 @@ internal sealed partial class DeskswapController : IOverviewActions
 
     private void RunPoolOperation(Func<PoolChanges> operation)
     {
-        if (IsPaused || _displaysSettling)
+        if (IsIdle || _displaysSettling)
         {
             return;
         }
@@ -417,7 +417,7 @@ internal sealed partial class DeskswapController : IOverviewActions
             return;
         }
 
-        if (IsPaused || _displaysSettling)
+        if (IsIdle || _displaysSettling)
         {
             return;
         }
@@ -816,7 +816,7 @@ internal sealed partial class DeskswapController : IOverviewActions
     /// </summary>
     private void TakeActiveWindowPicture()
     {
-        if (IsPaused || _displaysSettling || _overview?.IsOnScreen == true || _indicators.AnyVisible || CoverMayBeOnScreen)
+        if (IsIdle || _displaysSettling || _overview?.IsOnScreen == true || _indicators.AnyVisible || CoverMayBeOnScreen)
         {
             return;
         }

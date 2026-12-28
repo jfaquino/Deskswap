@@ -28,6 +28,11 @@ internal sealed partial class DeskswapController
     /// </summary>
     public void SaveLayout()
     {
+        if (_sessionEnd.IsSuspended)
+        {
+            return; // Apps are closing: the layout saved when Windows asked is the one to keep (design §8.5).
+        }
+
         var snapshot = TakeSnapshot();
         var now = DateTime.UtcNow;
         if (_layoutStore.TakeWriteFailed())
@@ -43,10 +48,18 @@ internal sealed partial class DeskswapController
     }
 
     /// <summary>
-    /// Saves the layout now if anything changed, titles included. For exit, pause, and session end (#49: it calls this,
-    /// then waits for the writer). The file is written on the writer's thread.
+    /// Saves the layout now if anything changed, titles included. For exit and pause; does nothing while the session is
+    /// ending, when it was saved already (design §8.5). The file is written on the writer's thread.
     /// </summary>
     public void SaveLayoutNow()
+    {
+        if (!_sessionEnd.IsSuspended)
+        {
+            WriteLayout();
+        }
+    }
+
+    private void WriteLayout()
     {
         var snapshot = TakeSnapshot();
         _layoutStore.SaveIfChanged(snapshot);

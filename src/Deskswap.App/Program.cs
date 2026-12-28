@@ -16,6 +16,8 @@ internal static class Program
         if (args.Length == 3 && args[0] == Watchdog.Switch
             && int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int watchedProcessId))
         {
+            // At sign-out it stays until the apps are gone, in case Deskswap is ended with windows still hidden.
+            _ = SessionEndSignals.AskToBeLast();
             int restored = Watchdog.Run(watchedProcessId, args[2]);
             if (restored > 0)
             {

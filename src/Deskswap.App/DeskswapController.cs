@@ -70,7 +70,7 @@ internal sealed partial class DeskswapController : IDisposable
         _eventTimer.Tick += (_, _) =>
         {
             _eventTimer.Stop();
-            if (!IsPaused)
+            if (!IsIdle)
             {
                 Guard(() => Reconcile(ReconcileMode.FollowActivation));
             }
@@ -171,7 +171,7 @@ internal sealed partial class DeskswapController : IDisposable
             return;
         }
 
-        if (IsPaused || _displaysSettling)
+        if (IsIdle || _displaysSettling)
         {
             return; // While displays change, monitors and windows are in flux; acting now would be on stale state.
         }
@@ -231,7 +231,8 @@ internal sealed partial class DeskswapController : IDisposable
     /// <summary>The periodic safety-net sweep (design §12).</summary>
     public void Tick()
     {
-        if (!IsPaused)
+        ResumeIfSessionEndUnanswered();
+        if (!IsIdle)
         {
             Guard(() => Reconcile(ReconcileMode.FollowActivation));
         }
@@ -273,7 +274,11 @@ internal sealed partial class DeskswapController : IDisposable
         IsPaused = false;
         Log.Info("Resumed.");
         PausedChanged?.Invoke(this, EventArgs.Empty);
-        Guard(() => Reconcile(ReconcileMode.Enforce));
+        if (!_sessionEnd.IsSuspended) // Otherwise the windows are hidden again if the session end is cancelled.
+        {
+            Guard(() => Reconcile(ReconcileMode.Enforce));
+        }
+
         UpdatePictureTimer();
     }
 
@@ -321,6 +326,18 @@ internal sealed partial class DeskswapController : IDisposable
             return;
         }
 
+        // Title changes are frequent (browser tabs, timers); for a managed window only its saved title changes.
+        if (e.Kind == WindowEventKind.Renamed && _knownHandles.Contains(e.Window))
+        {
+            NoteRenamed(e.Window);
+            return;
+        }
+
+        if (_sessionEnd.IsSuspended)
+        {
+            return;
+        }
+
         if (e.Kind is WindowEventKind.TaskbarPressed or WindowEventKind.Foreground)
         {
             OnTaskbarEvent(e);
@@ -328,13 +345,6 @@ internal sealed partial class DeskswapController : IDisposable
             {
                 return; // Not a window of an app: nothing to reconcile.
             }
-        }
-
-        // Title changes are frequent (browser tabs, timers); for a managed window only its saved title changes.
-        if (e.Kind == WindowEventKind.Renamed && _knownHandles.Contains(e.Window))
-        {
-            NoteRenamed(e.Window);
-            return;
         }
 
         if (e.Kind == WindowEventKind.Foreground)
@@ -418,7 +428,7 @@ internal sealed partial class DeskswapController : IDisposable
             }
 
             _holdUntil = DateTime.UtcNow + HoldAfterDisplayChange;
-            if (!IsPaused)
+            if (!IsIdle)
             {
                 Reconcile(ReconcileMode.Hold);
             }
@@ -451,7 +461,7 @@ internal sealed partial class DeskswapController : IDisposable
             Log.Info($"Monitors changed: now {layout.Monitors.Count}.");
             _applier.MonitorsChanged(layout);
             var changes = _pool.SetMonitors(layout.Ids);
-            if (!IsPaused)
+            if (!IsIdle)
             {
                 Apply(changes);
                 var cost = _applier.LastCost;

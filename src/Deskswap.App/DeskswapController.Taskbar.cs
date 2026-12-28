@@ -94,7 +94,7 @@ internal sealed partial class DeskswapController
 
     private void OnTaskbarRead(TaskbarReading reading)
     {
-        if (_taskbarReaderOff || IsPaused || _taskbarReader is null)
+        if (_taskbarReaderOff || IsIdle || _taskbarReader is null)
         {
             return;
         }
